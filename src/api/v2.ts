@@ -4,7 +4,6 @@ import type {
   NotificationItem,
   PaginatedResult,
   Reply,
-  TokenInfo,
   TopicDetail,
   TopicSummary,
 } from '@/api/types';
@@ -13,20 +12,7 @@ import { web } from '@/api/web';
 
 export const v2 = {
   auth: {
-    async tokenInfo(tokenOverride?: string): Promise<TokenInfo> {
-      const now = Math.floor(Date.now() / 1000);
-      return {
-        token: tokenOverride ?? '',
-        scope: 'nodeseek:web',
-        expiration: now + 365 * 86400,
-        good_for_days: 365,
-        total_used: 0,
-        last_used: now,
-        created: now,
-      };
-    },
-
-    async me(_tokenOverride?: string): Promise<Member> {
+    async me(): Promise<Member> {
       const status = await web.auth.sessionStatus();
       return web.members.get(status.username || String(status.uid ?? ''));
     },

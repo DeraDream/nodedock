@@ -1,4 +1,4 @@
-export type AuthMode = 'guest' | 'token' | 'web' | 'hybrid';
+export type AuthMode = 'guest' | 'web';
 
 export interface WebSession {
   username: string;
@@ -24,16 +24,6 @@ export interface RateLimitInfo {
   remaining: number;
   reset: number;
   updatedAt: number;
-}
-
-export interface TokenInfo {
-  token: string;
-  scope: string;
-  expiration: number;
-  good_for_days: number;
-  total_used: number;
-  last_used: number;
-  created: number;
 }
 
 export interface Member {

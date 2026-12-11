@@ -73,8 +73,6 @@ import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 const AUTH_MODE_LABEL = {
-  hybrid: 'NodeSeek 网页会话',
-  token: 'NodeSeek 会话模式',
   web: 'NodeSeek 网页会话',
   guest: '游客模式',
 } as const;

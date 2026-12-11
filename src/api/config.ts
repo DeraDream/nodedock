@@ -6,10 +6,6 @@ export type ApiHost = typeof DEFAULT_API_HOST;
 
 export const NODESEEK_RSS_URL = 'https://rss.nodeseek.com/' as const;
 export const NODESEEK_SIGNIN_URL = 'https://www.nodeseek.com/signIn.html' as const;
-export const V2EX_TOKEN_SETTINGS_URL = NODESEEK_SIGNIN_URL;
-
-/** 临时功能开关：多账号切换 */
-export const ENABLE_MULTI_ACCOUNT = false;
 
 /** 功能开关：发帖/回复图片上传（NodeImage 官方配套图床） */
 export const ENABLE_IMAGE_UPLOAD = true;

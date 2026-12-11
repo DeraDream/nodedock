@@ -12,12 +12,10 @@ import type {
   PaginatedResult,
   PrivateMessageThread,
   Reply,
-  TokenInfo,
   TopicDetail,
   TopicSummary,
 } from '@/api/types';
 import { v1 } from '@/api/v1';
-import { v2 } from '@/api/v2';
 import {
   web,
   type CreateTopicParams,
@@ -38,11 +36,7 @@ import { syncNodeTopicsToWidget } from '@/widgets/syncNodeTopicsWidget';
  * NodeSeek 统一语义化 API 门面（HTML / `#temp-script` + 站内 JSON `/api/*` + 官方 RSS `rss.nodeseek.com` 兜底）
  */
 export const auth = {
-  tokenInfo(tokenOverride?: string): Promise<TokenInfo> {
-    return v2.auth.tokenInfo(tokenOverride);
-  },
-
-  async me(_tokenOverride?: string): Promise<Member> {
+  async me(): Promise<Member> {
     const webSession = getWebSession();
     if (webSession?.username) {
       return web.members.get(webSession.username);
@@ -326,17 +320,4 @@ export const messages = {
     }
     throw new V2exApiError('请先登录 NodeSeek 后发送私信', 401, 'UNAUTHORIZED');
   },
-} as const;
-
-export const v2exApi = {
-  auth,
-  nodes,
-  topics,
-  members,
-  notifications,
-  messages,
-  search,
-  v1,
-  v2,
-  web,
 } as const;

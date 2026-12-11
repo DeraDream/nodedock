@@ -17,7 +17,7 @@ const HOT_FOREGROUND_REFRESH_MS = 5 * 60 * 1000;
  */
 export function useHotTopicsWidgetSync(): void {
   const queryClient = useQueryClient();
-  const { hasToken, isHydrated } = useAuth();
+  const { isAuthenticated, isHydrated } = useAuth();
   const { blockedUsers, hiddenTopics, isLoaded: moderationLoaded } = useModeration();
   const prevAppStateRef = useRef<string | null | undefined>(AppState.currentState);
 
@@ -26,7 +26,7 @@ export function useHotTopicsWidgetSync(): void {
       return;
     }
 
-    const hotKey = v2exKeys.feed('hot', hasToken);
+    const hotKey = v2exKeys.feed('hot', isAuthenticated);
 
     const refreshHotIfStale = () => {
       if (!onlineManager.isOnline()) {
@@ -73,18 +73,18 @@ export function useHotTopicsWidgetSync(): void {
     return () => {
       subscription.remove();
     };
-  }, [hasToken, isHydrated, queryClient]);
+  }, [isAuthenticated, isHydrated, queryClient]);
 
   // Re-sync cached hot topics to widget immediately when moderation filters load or change
   useEffect(() => {
     if (!isHydrated || !moderationLoaded) {
       return;
     }
-    const hotKey = v2exKeys.feed('hot', hasToken);
+    const hotKey = v2exKeys.feed('hot', isAuthenticated);
     const cached = queryClient.getQueryData<InfiniteData<PaginatedResult<TopicSummary>>>(hotKey);
     const items = cached?.pages[0]?.items;
     if (items && items.length > 0) {
       syncHotTopicsToWidget(items);
     }
-  }, [blockedUsers, hiddenTopics, moderationLoaded, hasToken, isHydrated, queryClient]);
+  }, [blockedUsers, hiddenTopics, moderationLoaded, isAuthenticated, isHydrated, queryClient]);
 }

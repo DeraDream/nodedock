@@ -1,20 +1,19 @@
 export const v2exKeys = {
   all: ['v2ex'] as const,
-  token: () => [...v2exKeys.all, 'token'] as const,
   me: () => [...v2exKeys.all, 'me'] as const,
   feeds: () => [...v2exKeys.all, 'feed'] as const,
   feed: (feedKey: string, isAuthenticated: boolean) =>
-    [...v2exKeys.feeds(), feedKey, isAuthenticated ? 'v2' : 'v1'] as const,
+    [...v2exKeys.feeds(), feedKey, isAuthenticated ? 'authed' : 'anon'] as const,
   nodes: () => [...v2exKeys.all, 'node'] as const,
   allNodes: () => [...v2exKeys.nodes(), 'all'] as const,
   node: (nodeName: string) => [...v2exKeys.nodes(), nodeName] as const,
   nodeTopics: (nodeName: string, isAuthenticated: boolean) =>
-    [...v2exKeys.nodes(), nodeName, 'topics', isAuthenticated ? 'v2' : 'v1'] as const,
+    [...v2exKeys.nodes(), nodeName, 'topics', isAuthenticated ? 'authed' : 'anon'] as const,
   topics: () => [...v2exKeys.all, 'topic'] as const,
   topic: (topicId: number) => [...v2exKeys.topics(), topicId] as const,
   topicActionState: (topicId: number) => [...v2exKeys.topics(), topicId, 'actionState'] as const,
   topicReplies: (topicId: number, isAuthenticated: boolean) =>
-    [...v2exKeys.topics(), topicId, 'replies', isAuthenticated ? 'v2' : 'v1'] as const,
+    [...v2exKeys.topics(), topicId, 'replies', isAuthenticated ? 'authed' : 'anon'] as const,
   notifications: () => [...v2exKeys.all, 'notifications'] as const,
   notificationUnreadCounts: () => [...v2exKeys.all, 'notifications', 'unreadCounts'] as const,
   messageThread: (uid: number) => [...v2exKeys.all, 'messages', uid] as const,

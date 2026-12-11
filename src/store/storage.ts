@@ -3,10 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 export const STORAGE_KEYS = {
-  TOKEN: 'v2ex_personal_access_token',
-  SAVED_TOKEN_ACCOUNTS: 'v2ex_saved_token_accounts',
   WEB_SESSION: 'v2ex_web_session',
-  API_HOST: 'v2ex_api_host',
   THEME_MODE: 'v2ex_theme_mode',
   VIEW_MODE: 'v2ex_view_mode',
   REPLY_QUOTE_MODE: 'v2ex_reply_quote_mode',
@@ -24,7 +21,6 @@ export const STORAGE_KEYS = {
   BROWSING_HISTORY: 'ns2_browsing_history_v1',
   HOME_TABS: 'ns2_home_tabs_v1',
   IMAGE_SERVICE: 'v2ex_image_service',
-  IMGUR_CLIENT_ID: 'v2ex_imgur_client_id',
   NODEIMAGE_API_KEY: 'ns2_nodeimage_api_key',
   MODERATION: 'v2ex_moderation_v1',
   EULA_ACCEPTED: 'v2ex_eula_accepted_v1',
@@ -134,11 +130,7 @@ export async function setScopedPrefItem(
 }
 
 export async function clearAllStorage(): Promise<void> {
-  await Promise.all([
-    deleteSecureItem(STORAGE_KEYS.TOKEN),
-    deleteSecureItem(STORAGE_KEYS.SAVED_TOKEN_ACCOUNTS),
-    deleteSecureItem(STORAGE_KEYS.WEB_SESSION),
-  ]);
+  await deleteSecureItem(STORAGE_KEYS.WEB_SESSION);
 
   try {
     await AsyncStorage.clear();

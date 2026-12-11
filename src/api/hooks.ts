@@ -29,16 +29,6 @@ import type {
 } from '@/api/web';
 import { useAuth } from '@/store/AuthProvider';
 
-export function useTokenInfo() {
-  const { hasToken } = useAuth();
-  return useQuery({
-    queryKey: v2exKeys.token(),
-    queryFn: () => auth.tokenInfo(),
-    enabled: hasToken,
-    staleTime: QUERY_STALE_TIME.MEMBER,
-  });
-}
-
 export function useCurrentMember() {
   const { isAuthenticated } = useAuth();
   return useQuery({
@@ -50,9 +40,9 @@ export function useCurrentMember() {
 }
 
 export function useTopicsFeed(feedKey: string) {
-  const { hasToken, isHydrated } = useAuth();
+  const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.feed(feedKey, hasToken),
+    queryKey: v2exKeys.feed(feedKey, isAuthenticated),
     queryFn: ({ pageParam }) => topics.feed(feedKey, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -93,9 +83,9 @@ export function useNodeDetail(nodeName: string) {
 }
 
 export function useNodeTopics(nodeName: string) {
-  const { hasToken, isHydrated } = useAuth();
+  const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.nodeTopics(nodeName, hasToken),
+    queryKey: v2exKeys.nodeTopics(nodeName, isAuthenticated),
     queryFn: ({ pageParam }) => nodes.topics(nodeName, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -115,9 +105,9 @@ export function useTopicDetail(topicId: number) {
 }
 
 export function useTopicReplies(topicId: number) {
-  const { hasToken, isHydrated } = useAuth();
+  const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.topicReplies(topicId, hasToken),
+    queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
     queryFn: ({ pageParam }) => topics.replies(topicId, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -203,9 +193,9 @@ export function useThankTopic(topicId: number) {
 
 export function useThankReply(topicId: number) {
   const queryClient = useQueryClient();
-  const { hasToken } = useAuth();
+  const { isAuthenticated } = useAuth();
   const actionStateKey = v2exKeys.topicActionState(topicId);
-  const repliesKey = v2exKeys.topicReplies(topicId, hasToken);
+  const repliesKey = v2exKeys.topicReplies(topicId, isAuthenticated);
 
   return useMutation({
     mutationKey: ['thankReply', topicId],
@@ -353,13 +343,13 @@ export function useThankReply(topicId: number) {
 
 export function useCreateReply(topicId: number) {
   const queryClient = useQueryClient();
-  const { hasToken } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   return useMutation({
     mutationFn: (content: string) => topics.reply(topicId, content),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topicReplies(topicId, hasToken),
+        queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
       });
       void queryClient.invalidateQueries({
         queryKey: v2exKeys.topic(topicId),
@@ -370,14 +360,14 @@ export function useCreateReply(topicId: number) {
 
 export function useEditReply(topicId: number) {
   const queryClient = useQueryClient();
-  const { hasToken } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   return useMutation({
     mutationFn: (params: Omit<EditReplyParams, 'topicId'>) =>
       topics.editReply({ topicId, ...params }),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topicReplies(topicId, hasToken),
+        queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
       });
       void queryClient.invalidateQueries({
         queryKey: v2exKeys.topic(topicId),
@@ -388,7 +378,7 @@ export function useEditReply(topicId: number) {
 
 export function useEditTopic(topicId: number) {
   const queryClient = useQueryClient();
-  const { hasToken } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   return useMutation({
     mutationFn: (params: Omit<EditTopicParams, 'topicId'>) =>
@@ -398,7 +388,7 @@ export function useEditTopic(topicId: number) {
         queryKey: v2exKeys.topic(topicId),
       });
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topicReplies(topicId, hasToken),
+        queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
       });
       void queryClient.invalidateQueries({
         queryKey: v2exKeys.feeds(),

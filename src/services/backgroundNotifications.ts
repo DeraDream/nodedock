@@ -6,8 +6,7 @@ import * as TaskManager from 'expo-task-manager';
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 
-import { configureApiClient, v2, web, type WebSession } from '@/api';
-import { loadModerationSnapshot } from '@/store/ModerationProvider';
+import { configureApiClient, web, type WebSession } from '@/api';
 import {
   deletePrefItem,
   getPrefItem,
@@ -57,14 +56,8 @@ export async function getBackgroundNotificationsEnabled(): Promise<boolean> {
   return saved === '1';
 }
 
-async function hydrateCredentialsForBackground(): Promise<{
-  token: string | null;
-  webSession: WebSession | null;
-}> {
-  const [savedToken, savedWebJson] = await Promise.all([
-    getSecureItem(STORAGE_KEYS.TOKEN),
-    getSecureItem(STORAGE_KEYS.WEB_SESSION),
-  ]);
+async function hydrateCredentialsForBackground(): Promise<WebSession | null> {
+  const savedWebJson = await getSecureItem(STORAGE_KEYS.WEB_SESSION);
 
   let webSession: WebSession | null = null;
   if (savedWebJson) {
@@ -84,11 +77,10 @@ async function hydrateCredentialsForBackground(): Promise<{
   }
 
   configureApiClient({
-    token: savedToken,
     webSession,
   });
 
-  return { token: savedToken, webSession };
+  return webSession;
 }
 
 /**
@@ -100,88 +92,31 @@ export async function checkAndNotifyNewMessages(): Promise<boolean> {
   const enabled = await getBackgroundNotificationsEnabled();
   if (!enabled) return false;
 
-  const { token, webSession } = await hydrateCredentialsForBackground();
-  if (!token && !webSession) return false;
+  const webSession = await hydrateCredentialsForBackground();
+  if (!webSession) return false;
 
   await ensureAndroidChannel();
 
-  // 1. 优先使用 API v2 检查最新提醒 ID（不会清除网页端未读标记）
-  if (token) {
-    const result = await v2.notifications.list(1);
-    const items = result.items;
-    if (items.length === 0) return false;
+  const balance = await web.members.balance();
+  const unread = balance?.unreadNotifications ?? 0;
+  await syncAppBadgeCount(unread);
 
-    const latest = items[0];
-    const lastIdRaw = await getPrefItem(STORAGE_KEYS.LAST_NOTIFIED_ID);
-    const lastId = lastIdRaw ? Number(lastIdRaw) : 0;
+  const prevRaw = await getPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT);
+  const prevUnread = prevRaw ? Number(prevRaw) : 0;
+  await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT, String(unread));
 
-    // 首次仅记录基线 ID，避免把历史提醒全部推送出来
-    if (!lastId) {
-      await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_ID, String(latest.id));
-      return false;
-    }
-
-    const newItems = items.filter((item) => item.id > lastId);
-    if (newItems.length === 0) return false;
-
-    await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_ID, String(latest.id));
-
-    const moderation = await loadModerationSnapshot();
-    const visibleNewItems = newItems.filter(
-      (item) =>
-        !moderation.blockedUsers.has(item.actorUsername.toLowerCase()) &&
-        !(item.topicId && moderation.hiddenTopicIds.has(item.topicId)),
-    );
-    if (visibleNewItems.length === 0) return false;
-
-    const first = visibleNewItems[0];
-    const title =
-      visibleNewItems.length === 1
-        ? `${first.actorUsername}`
-        : `收到 ${visibleNewItems.length} 条 V2EX 新消息`;
-    const body =
-      visibleNewItems.length === 1
-        ? first.payload || first.summary
-        : `${first.actorUsername}：${first.payload || first.summary}`;
-    const route =
-      visibleNewItems.length === 1 && first.topicId ? `/topic/${first.topicId}` : '/notifications';
-
+  if (unread > prevUnread) {
     await Notifications.scheduleNotificationAsync({
       content: {
-        title,
-        body,
+        title: 'V2EX 新消息',
+        body: `你有 ${unread} 条未读提醒`,
         sound: true,
-        badge: visibleNewItems.length,
-        data: { route },
+        badge: unread,
+        data: { route: '/notifications' },
       },
       trigger: null,
     });
     return true;
-  }
-
-  // 2. 仅网页登录态：通过 GET / 解析未读提醒数（不访问 /notifications，避免提前清零未读）
-  if (webSession) {
-    const balance = await web.members.balance();
-    const unread = balance?.unreadNotifications ?? 0;
-    await syncAppBadgeCount(unread);
-
-    const prevRaw = await getPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT);
-    const prevUnread = prevRaw ? Number(prevRaw) : 0;
-    await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT, String(unread));
-
-    if (unread > prevUnread) {
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: 'V2EX 新消息',
-          body: `你有 ${unread} 条未读提醒`,
-          sound: true,
-          badge: unread,
-          data: { route: '/notifications' },
-        },
-        trigger: null,
-      });
-      return true;
-    }
   }
 
   return false;
@@ -226,13 +161,8 @@ export async function enableBackgroundNotifications(): Promise<{
 
   // 初始化基线，避免首次开启把历史消息全部弹出来
   try {
-    const { token, webSession } = await hydrateCredentialsForBackground();
-    if (token) {
-      const res = await v2.notifications.list(1);
-      if (res.items[0]?.id) {
-        await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_ID, String(res.items[0].id));
-      }
-    } else if (webSession) {
+    const webSession = await hydrateCredentialsForBackground();
+    if (webSession) {
       const balance = await web.members.balance();
       const unread = balance?.unreadNotifications ?? 0;
       await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT, String(unread));

@@ -30,7 +30,7 @@ export function FeedTabPanel({
   onSelectTopic,
 }: FeedTabPanelProps) {
   const { colors, viewMode } = useAppTheme();
-  const { hasToken } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { isUserBlocked, isTopicHidden } = useModeration();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
@@ -50,7 +50,7 @@ export function FeedTabPanel({
     void refetch();
 
     if (feedKey !== 'hot') {
-      const hotKey = v2exKeys.feed('hot', hasToken);
+      const hotKey = v2exKeys.feed('hot', isAuthenticated);
       const hotState = queryClient.getQueryState(hotKey);
       const isFetching = hotState?.fetchStatus === 'fetching';
       const isCoolingDown =
@@ -61,7 +61,7 @@ export function FeedTabPanel({
         void queryClient.refetchQueries({ queryKey: hotKey, type: 'active' });
       }
     }
-  }, [feedKey, hasToken, queryClient, refetch]);
+  }, [feedKey, isAuthenticated, queryClient, refetch]);
 
   const topics = useMemo<TopicSummary[]>(() => {
     const all = data?.pages.flatMap((p) => p.items) ?? [];

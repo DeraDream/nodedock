@@ -84,17 +84,14 @@ export interface ObservedNodeSeekAccount {
 }
 
 interface ClientRuntimeConfig {
-  token: string | null;
   webSession: WebSession | null;
   host: ApiHost;
   csrfToken: string | null;
   onRateLimit?: (info: RateLimitInfo) => void;
-  onUnauthorized?: () => void;
   onAccountObserved?: (account: ObservedNodeSeekAccount) => void;
 }
 
 const runtimeConfig: ClientRuntimeConfig = {
-  token: null,
   webSession: null,
   host: DEFAULT_API_HOST,
   csrfToken: null,
@@ -149,16 +146,8 @@ export function notifyAccountObserved(account: ObservedNodeSeekAccount) {
   runtimeConfig.onAccountObserved?.(account);
 }
 
-export function getApiToken(): string | null {
-  return runtimeConfig.token;
-}
-
 export function getWebSession(): WebSession | null {
   return runtimeConfig.webSession;
-}
-
-export function hasApiToken(): boolean {
-  return Boolean(runtimeConfig.token);
 }
 
 export function hasWebSession(): boolean {
@@ -659,27 +648,6 @@ export async function requestNodeSeekRss(timeoutMs = 8_000): Promise<string> {
   }
 
   return res.text();
-}
-
-export interface V2RequestOptions {
-  method?: 'GET' | 'POST' | 'DELETE';
-  body?: Record<string, unknown>;
-  tokenOverride?: string;
-  skipAuthCallback?: boolean;
-}
-
-export async function requestV2<T>(path: string, options: V2RequestOptions = {}): Promise<T> {
-  return requestNodeSeekJson<T>(path, {
-    method: options.method,
-    body: options.body,
-  });
-}
-
-export async function requestV1<T>(path: string, options?: { timeoutMs?: number }): Promise<T> {
-  return requestNodeSeekJson<T>(path, {
-    method: 'GET',
-    timeoutMs: options?.timeoutMs,
-  });
 }
 
 export async function requestWebImageDataUri(
