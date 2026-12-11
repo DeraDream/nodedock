@@ -89,7 +89,7 @@ function RootNavigator() {
       <Stack
         screenOptions={{
           headerShadowVisible: false,
-          headerStyle: { backgroundColor: colors.card },
+          headerStyle: { backgroundColor: colors.tabBarBg },
           headerTintColor: colors.textPrimary,
           contentStyle: { backgroundColor: navigationBackgroundColor },
         }}

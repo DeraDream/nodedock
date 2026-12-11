@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { Appearance, Platform, useColorScheme } from 'react-native';
 
 import { useAuth } from '@/store/AuthProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
@@ -223,6 +223,11 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const resolvedDark = themeMode === 'dark' || (themeMode === 'system' && systemScheme === 'dark');
   const fontScale = FONT_SIZE_SCALE[fontSizeMode];
+
+  useEffect(() => {
+    if (!isThemeReady || Platform.OS === 'web') return;
+    Appearance.setColorScheme(themeMode === 'system' ? 'unspecified' : themeMode);
+  }, [isThemeReady, themeMode]);
 
   const value = useMemo<AppThemeContextValue>(() => {
     const baseColors = resolvedDark ? darkColors : lightColors;

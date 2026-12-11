@@ -12,7 +12,7 @@ export function TabStackLayout() {
     <Stack
       screenOptions={{
         headerShadowVisible: false,
-        headerStyle: { backgroundColor: colors.card },
+        headerStyle: { backgroundColor: colors.tabBarBg },
         headerTintColor: colors.textPrimary,
         headerTitleStyle: { color: colors.textPrimary },
         contentStyle: { backgroundColor: isDuo ? colors.card : colors.canvas },

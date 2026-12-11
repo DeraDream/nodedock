@@ -1,9 +1,10 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useSegments } from 'expo-router';
 import { useDrawerProgress } from 'expo-router/drawer';
 import { NativeTabs } from 'expo-router/native-tabs';
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, type ColorValue } from 'react-native';
+import { Platform, StyleSheet, type ColorValue } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useMyBalance } from '@/api';
@@ -65,6 +66,7 @@ export default function TabsLayout() {
 
   const inactiveColor = colors.isDark ? '#6E7176' : '#A6AAB2';
   const activeColor = colors.brand;
+  const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
   const contentStyle = isDuo ? { backgroundColor: colors.card } : undefined;
   const drawerProgress = useDrawerProgress();
 
@@ -95,10 +97,10 @@ export default function TabsLayout() {
       hidden={isTabBarHidden}
       labelVisibilityMode="labeled"
       tintColor={activeColor}
-      backgroundColor={colors.tabBarBg}
-      blurEffect="none"
-      shadowColor={colors.divider}
-      disableTransparentOnScrollEdge
+      backgroundColor={useLiquidGlass ? undefined : colors.tabBarBg}
+      blurEffect={useLiquidGlass ? undefined : 'none'}
+      shadowColor={useLiquidGlass ? undefined : colors.divider}
+      disableTransparentOnScrollEdge={!useLiquidGlass}
       indicatorColor={colors.surface2}
       iconColor={{ default: inactiveColor, selected: activeColor }}
       labelStyle={{
