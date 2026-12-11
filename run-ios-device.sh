@@ -9,7 +9,7 @@ if [[ -z "${DEVICE_ID:-}" ]]; then
 fi
 CONFIGURATION="${CONFIGURATION:-Release}"
 DERIVED_DATA="${DERIVED_DATA:-ios/.build/DerivedData}"
-BUNDLE_ID="${BUNDLE_ID:-com.dododook.ns2}"
+BUNDLE_ID="${BUNDLE_ID:-com.dododook.nodedock}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"

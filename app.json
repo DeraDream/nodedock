@@ -18,7 +18,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/app-icons/dark-1.png",
-      "bundleIdentifier": "com.dododook.ns2",
+      "bundleIdentifier": "com.dododook.nodedock",
       "buildNumber": "13",
       "supportsTablet": false,
       "infoPlist": {
@@ -51,7 +51,7 @@
         "foregroundImage": "./assets/app-icons/dark-1.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.dododook.ns2"
+      "package": "com.dododook.nodedock"
     },
     "web": {
       "output": "single",
@@ -242,10 +242,10 @@
               "appExtensions": [
                 {
                   "targetName": "ExpoWidgetsTarget",
-                  "bundleIdentifier": "com.dododook.ns2.ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.dododook.nodedock.ExpoWidgetsTarget",
                   "entitlements": {
                     "com.apple.security.application-groups": [
-                      "group.com.dododook.ns2"
+                      "group.com.dododook.nodedock"
                     ]
                   }
                 }
