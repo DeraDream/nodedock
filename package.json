@@ -1,5 +1,5 @@
 {
-  "name": "ns2",
+  "name": "nodedock",
   "version": "1.2.0",
   "main": "expo-router/entry",
   "dependencies": {
