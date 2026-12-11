@@ -1,0 +1,239 @@
+import Ionicons from '@react-native-vector-icons/ionicons';
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import { ActivityIndicator, Platform, Pressable, Switch, Text, View } from 'react-native';
+
+import { typography, type AppColors } from '@/theme/tokens';
+import { openSupportForm } from '@/utils/moderationActions';
+
+import { styles } from './styles';
+
+export interface NotificationsAndAboutSectionProps {
+  colors: AppColors;
+  bgNotifyEnabled: boolean;
+  togglingNotify: boolean;
+  onToggleBgNotifications: (nextValue: boolean) => void;
+  onSendTestNotification: () => void;
+  cacheSizeLabel: string;
+  onOpenStorage: () => void;
+  moderationCount: number;
+  appVersion: string;
+  currentUpdateLabel: string | null;
+  checkingUpdate: boolean;
+  onCheckUpdate: () => void;
+  isAuthenticated: boolean;
+  onLogout: () => void;
+}
+
+export function NotificationsAndAboutSection({
+  colors,
+  bgNotifyEnabled,
+  togglingNotify,
+  onToggleBgNotifications,
+  onSendTestNotification,
+  cacheSizeLabel,
+  onOpenStorage,
+  moderationCount,
+  appVersion,
+  currentUpdateLabel,
+  checkingUpdate,
+  onCheckUpdate,
+  isAuthenticated,
+  onLogout,
+}: NotificationsAndAboutSectionProps) {
+  return (
+    <>
+      {Platform.OS !== 'web' ? (
+        <>
+          {/* Notifications */}
+          <Text
+            style={[
+              typography.sectionHeader,
+              styles.sectionTitle,
+              { color: colors.textSecondary },
+            ]}
+          >
+            消息通知
+          </Text>
+          <View style={[styles.card, { backgroundColor: colors.card }]}>
+            <View style={styles.actionRow}>
+              <Ionicons name="notifications-outline" size={18} color={colors.textSecondary} />
+              <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+                后台消息通知
+              </Text>
+              <Switch
+                value={bgNotifyEnabled}
+                disabled={togglingNotify}
+                onValueChange={onToggleBgNotifications}
+                trackColor={{ false: colors.surface2, true: colors.brand }}
+                ios_backgroundColor={colors.surface2}
+              />
+            </View>
+            <Text style={[typography.metadata, { color: colors.textTertiary }]}>
+              由系统在后台定时检查新消息并弹出本地通知，同步更新桌面角标，账号凭证仅保存在本机。
+            </Text>
+            {__DEV__ && bgNotifyEnabled ? (
+              <>
+                <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+                <Pressable
+                  onPress={onSendTestNotification}
+                  style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+                >
+                  <Ionicons name="paper-plane-outline" size={18} color={colors.brand} />
+                  <Text style={[typography.body, { color: colors.brand, flex: 1 }]}>
+                    发送示例通知
+                  </Text>
+                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        </>
+      ) : null}
+
+      {/* Data & Cache */}
+      <Text
+        style={[typography.sectionHeader, styles.sectionTitle, { color: colors.textSecondary }]}
+      >
+        数据与缓存
+      </Text>
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
+        <Pressable
+          onPress={onOpenStorage}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="trash-bin-outline" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>清理缓存</Text>
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+            {cacheSizeLabel}
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        </Pressable>
+      </View>
+
+      {/* Safety & Legal */}
+      <Text
+        style={[typography.sectionHeader, styles.sectionTitle, { color: colors.textSecondary }]}
+      >
+        安全与关于
+      </Text>
+      <View style={[styles.card, { backgroundColor: colors.card }]}>
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            router.push('/moderation');
+          }}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="shield-checkmark-outline" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>屏蔽管理</Text>
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+            {moderationCount > 0 ? `${moderationCount} 项` : '无'}
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        </Pressable>
+
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            router.push({ pathname: '/legal', params: { tab: 'privacy' } });
+          }}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>隐私政策</Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        </Pressable>
+
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            router.push({ pathname: '/legal', params: { tab: 'terms' } });
+          }}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="document-text-outline" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+            用户协议与社区规范
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        </Pressable>
+
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            void openSupportForm();
+          }}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="chatbox-ellipses-outline" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+            反馈与举报
+          </Text>
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>在线表单</Text>
+          <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
+        </Pressable>
+
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <View style={styles.kvRow}>
+          <Text style={[typography.body, { color: colors.textPrimary }]}>当前版本</Text>
+          <Text style={[typography.body, { color: colors.textSecondary }]}>
+            v{appVersion}
+            {currentUpdateLabel ? ` (${currentUpdateLabel})` : ''}
+          </Text>
+        </View>
+
+        {Platform.OS === 'android' ? (
+          <>
+            <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+            <Pressable
+              onPress={onCheckUpdate}
+              disabled={checkingUpdate}
+              style={({ pressed }) => [
+                styles.actionRow,
+                { opacity: pressed || checkingUpdate ? 0.6 : 1 },
+              ]}
+            >
+              <Ionicons name="cloud-download-outline" size={18} color={colors.textSecondary} />
+              <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+                检查更新
+              </Text>
+              {checkingUpdate ? (
+                <ActivityIndicator size="small" color={colors.brand} />
+              ) : (
+                <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+              )}
+            </Pressable>
+          </>
+        ) : null}
+      </View>
+
+      <Text style={[typography.metadata, styles.disclaimerText, { color: colors.textTertiary }]}>
+        ns2 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
+      </Text>
+
+      {isAuthenticated ? (
+        <Pressable
+          onPress={onLogout}
+          style={({ pressed }) => [
+            styles.bottomLogoutBtn,
+            {
+              backgroundColor: colors.card,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="log-out-outline" size={18} color={colors.alert} />
+          <Text style={[typography.button, { color: colors.alert }]}>退出登录</Text>
+        </Pressable>
+      ) : null}
+    </>
+  );
+}
