@@ -36,6 +36,7 @@ import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { promptEulaConsent } from '@/utils/moderationActions';
+import { logger } from '@/utils/logger';
 import {
   insertNodeSeekStickerToken,
   type NodeSeekStickerItem,
@@ -181,7 +182,9 @@ export default function CreateTopicScreen() {
         () => {
           void acceptEula()
             .then(() => submitTopicNow(trimmedTitle))
-            .catch(() => {
+            .catch((err) => {
+              // submitTopicNow 内部已弹窗提示错误，此处仅重置提交锁避免按钮卡死
+              logger.warn('[create-topic] EULA consent + submit failed:', err);
               submittingRef.current = false;
             });
         },

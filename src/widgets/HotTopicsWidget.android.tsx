@@ -11,6 +11,8 @@ import {
 } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type Widget, type WidgetEnvironment } from 'expo-widgets';
 
+import { logger } from '@/utils/logger';
+
 import {
   HOT_TOPICS_WIDGET_NAME,
   type HotTopicsWidgetHandle,
@@ -127,7 +129,7 @@ function getWidgetInstance(): Widget<HotTopicsWidgetProps> | null {
   } catch (error) {
     if (__DEV__) {
       const err = error as { code?: string; message?: string };
-      console.warn(
+      logger.warn(
         '[HotTopicsWidget.android] createWidget failed:',
         err?.code,
         err?.message,

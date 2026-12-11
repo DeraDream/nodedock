@@ -2,6 +2,8 @@ import { File } from 'expo-file-system';
 import { widgetsDirectory } from 'expo-widgets';
 import { Platform } from 'react-native';
 
+import { logger } from '@/utils/logger';
+
 import { DailyCheckinWidget } from './DailyCheckinWidget';
 import type { CheckinWidgetStatus, DailyCheckinWidgetProps, WidgetBalance } from './types';
 
@@ -100,7 +102,7 @@ async function ensureLocalAvatarUri(
     })
     .catch((error) => {
       if (__DEV__) {
-        console.warn('[DailyCheckinWidget] Failed to cache avatar for widget:', error);
+        logger.warn('[DailyCheckinWidget] Failed to cache avatar for widget:', error);
       }
       try {
         return targetFile.exists ? targetFile.uri : undefined;
@@ -183,7 +185,7 @@ function pushWidgetState(input: SyncDailyCheckinWidgetInput, avatarUri?: string)
     DailyCheckinWidget.updateSnapshot(baseProps);
   } catch (error) {
     if (__DEV__) {
-      console.warn('[DailyCheckinWidget] Failed to sync widget state:', error);
+      logger.warn('[DailyCheckinWidget] Failed to sync widget state:', error);
     }
   }
 }

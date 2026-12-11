@@ -11,6 +11,8 @@ import {
 } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type Widget, type WidgetEnvironment } from 'expo-widgets';
 
+import { logger } from '@/utils/logger';
+
 import {
   NODE_TOPICS_WIDGET_NAME,
   type NodeTopicsWidgetConfiguration,
@@ -138,7 +140,7 @@ function getWidgetInstance(): Widget<NodeTopicsWidgetProps, NodeTopicsWidgetConf
   } catch (error) {
     if (__DEV__) {
       const err = error as { code?: string; message?: string };
-      console.warn('[NodeTopicsWidget.android] createWidget failed:', err?.code, err?.message);
+      logger.warn('[NodeTopicsWidget.android] createWidget failed:', err?.code, err?.message);
     }
     return null;
   }

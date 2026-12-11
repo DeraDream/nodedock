@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import { logger } from '@/utils/logger';
+
 export const MIGRATION_VERSION_KEY = 'ns2_migration_version';
 const CURRENT_MIGRATION_VERSION = '1';
 
@@ -66,7 +68,7 @@ async function migrateSecureKey(oldKey: string, newKey: string): Promise<boolean
       await rawSetSecure(newKey, oldVal);
       const verifiedVal = await rawGetSecure(newKey);
       if (verifiedVal !== oldVal) {
-        console.warn(`[migrations] SecureStore read-back mismatch for "${newKey}", keeping "${oldKey}"`);
+        logger.warn(`[migrations] SecureStore read-back mismatch for "${newKey}", keeping "${oldKey}"`);
         return false;
       }
     }
@@ -74,7 +76,7 @@ async function migrateSecureKey(oldKey: string, newKey: string): Promise<boolean
     await rawDeleteSecure(oldKey);
     return true;
   } catch (err) {
-    console.warn(`[migrations] Failed to migrate SecureStore key "${oldKey}" -> "${newKey}":`, err);
+    logger.warn(`[migrations] Failed to migrate SecureStore key "${oldKey}" -> "${newKey}":`, err);
     return false;
   }
 }
@@ -91,7 +93,7 @@ async function migratePrefKey(oldKey: string, newKey: string): Promise<boolean> 
       await AsyncStorage.setItem(newKey, oldVal);
       const verifiedVal = await AsyncStorage.getItem(newKey);
       if (verifiedVal !== oldVal) {
-        console.warn(`[migrations] AsyncStorage read-back mismatch for "${newKey}", keeping "${oldKey}"`);
+        logger.warn(`[migrations] AsyncStorage read-back mismatch for "${newKey}", keeping "${oldKey}"`);
         return false;
       }
     }
@@ -99,7 +101,7 @@ async function migratePrefKey(oldKey: string, newKey: string): Promise<boolean> 
     await AsyncStorage.removeItem(oldKey);
     return true;
   } catch (err) {
-    console.warn(`[migrations] Failed to migrate AsyncStorage key "${oldKey}" -> "${newKey}":`, err);
+    logger.warn(`[migrations] Failed to migrate AsyncStorage key "${oldKey}" -> "${newKey}":`, err);
     return false;
   }
 }
@@ -125,7 +127,7 @@ async function runMigrations(): Promise<void> {
       try {
         await rawDeleteSecure(obsoleteKey);
       } catch (err) {
-        console.warn(`[migrations] Failed to delete legacy SecureStore key "${obsoleteKey}":`, err);
+        logger.warn(`[migrations] Failed to delete legacy SecureStore key "${obsoleteKey}":`, err);
         allSucceeded = false;
       }
     }
@@ -154,7 +156,7 @@ async function runMigrations(): Promise<void> {
     }
   } catch (err) {
     // 迁移失败绝不中断应用启动
-    console.warn('[migrations] Storage migration failed:', err);
+    logger.warn('[migrations] Storage migration failed:', err);
   }
 }
 

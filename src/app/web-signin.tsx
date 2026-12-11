@@ -22,6 +22,7 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { getNativeCookieHeader, syncWebViewCookies } from '@/utils/cookieBridge';
 import { normalizeAvatarUrl } from '@/utils/format';
+import { logger } from '@/utils/logger';
 import { promptEulaConsent } from '@/utils/moderationActions';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -47,7 +48,9 @@ function isAllowedSigninUrl(rawUrl: string): boolean {
     if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
     return isNodeSeekHost(host) || isCloudflareHost(host);
-  } catch {
+  } catch (err) {
+    // 非法 URL 字符串直接拒绝放行（安全：fail-closed）
+    logger.debug('[web-signin] Rejected unparseable URL:', rawUrl, err);
     return false;
   }
 }
@@ -219,8 +222,9 @@ export default function WebSigninScreen() {
             csrfToken: parsed.csrfToken,
           });
         }
-      } catch {
-        // ignore unrelated webview messages
+      } catch (err) {
+        // WebView 页面可能发出非 JSON 的第三方消息，忽略安全
+        logger.debug('[web-signin] Ignored non-JSON WebView message:', err);
       }
     },
     [handleCompleteWithConsent],

@@ -14,6 +14,7 @@ import {
   setPrefItem,
   STORAGE_KEYS,
 } from '@/store/storage';
+import { logger } from '@/utils/logger';
 
 // 保留历史字符串值不改，避免已安装用户的后台任务注册或 Android 通知渠道失效
 export const NOTIFICATION_BG_TASK = 'V2EX_BACKGROUND_NOTIFICATIONS_TASK';
@@ -129,9 +130,7 @@ if (Platform.OS !== 'web' && !TaskManager.isTaskDefined(NOTIFICATION_BG_TASK)) {
       await checkAndNotifyNewMessages();
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch (err) {
-      if (__DEV__) {
-        console.warn('[BackgroundNotifications] task failed:', err);
-      }
+      logger.warn('[BackgroundNotifications] task failed:', err);
       return BackgroundTask.BackgroundTaskResult.Failed;
     }
   });
@@ -186,9 +185,7 @@ export async function enableBackgroundNotifications(): Promise<{
       }
     }
   } catch (err) {
-    if (__DEV__) {
-      console.warn('[BackgroundNotifications] register failed:', err);
-    }
+    logger.warn('[BackgroundNotifications] register failed:', err);
   }
 
   return { granted: true, backgroundAvailable };

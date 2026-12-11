@@ -24,6 +24,7 @@ import {
   STORAGE_KEYS,
 } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { logger } from '@/utils/logger';
 import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
 import { syncDailyCheckinWidget } from '@/widgets/syncDailyCheckinWidget';
 
@@ -93,7 +94,9 @@ export function isWidgetCheckinUrl(url: string | null | undefined): boolean {
       return flag.some((v) => v === '1' || v === 'true');
     }
     return flag === '1' || flag === 'true';
-  } catch {
+  } catch (err) {
+    // Linking.parse 异常时退化到正则匹配 checkin 参数（安全兜底）
+    logger.debug('[autoCheckin] Linking.parse failed, falling back to regex:', err);
     return /[?&]checkin=(1|true)(?:&|$)/i.test(url);
   }
 }
@@ -230,8 +233,9 @@ function navigateToHomeForWidgetCheckin(): void {
       router.dismissAll();
     }
     router.navigate('/');
-  } catch {
-    // Expo Router 自身也会响应 ns2://?checkin=1 跳转至首页
+  } catch (err) {
+    // Expo Router 自身也会响应 ns2://?checkin=1 跳转至首页，导航异常不阻塞签到
+    logger.debug('[autoCheckin] Widget checkin navigation skipped:', err);
   }
 }
 
@@ -347,8 +351,9 @@ export function useAutoCheckin(): void {
       inFlightCheckin = entry;
 
       void promise
-        .catch(() => {
-          // 错误由调用方按需处理
+        .catch((err) => {
+          // 共享签到 Promise 的错误已由具体调用方捕获处理，此处防止 unhandled rejection
+          logger.debug('[autoCheckin] Shared in-flight checkin rejected:', err);
         })
         .finally(() => {
           if (inFlightCheckin === entry) {
@@ -637,8 +642,9 @@ export function useAutoCheckin(): void {
         .then((initialUrl) => {
           handleIncomingUrl(initialUrl);
         })
-        .catch(() => {
-          // 忽略获取初始 URL 异常
+        .catch((err) => {
+          // 读取冷启动初始 URL 失败仅影响小组件深链唤醒，不阻断正常启动
+          logger.warn('[autoCheckin] Failed to read initial URL:', err);
         });
     }
 

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import type { TopicSummary } from '@/api/types';
 import { v1 } from '@/api/v1';
 import { isTopicModeratedSnapshot } from '@/store/ModerationProvider';
+import { logger } from '@/utils/logger';
 
 import { HotTopicsWidget } from './HotTopicsWidget';
 import type { WidgetHotTopic } from './types';
@@ -56,7 +57,7 @@ export function syncHotTopicsToWidget(topics: TopicSummary[]): void {
     lastSyncedAt = now.getTime();
   } catch (error) {
     if (__DEV__) {
-      console.warn('[HotTopicsWidget] Failed to update widget snapshot:', error);
+      logger.warn('[HotTopicsWidget] Failed to update widget snapshot:', error);
     }
   }
 }
@@ -87,7 +88,7 @@ export function fetchAndSyncHotTopicsWidget(options?: { force?: boolean }): Prom
     })
     .catch((error) => {
       if (__DEV__) {
-        console.warn('[HotTopicsWidget] Failed to fetch hot topics for widget:', error);
+        logger.warn('[HotTopicsWidget] Failed to fetch hot topics for widget:', error);
       }
     })
     .finally(() => {

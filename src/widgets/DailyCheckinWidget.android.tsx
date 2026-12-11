@@ -13,6 +13,8 @@ import {
 } from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget, type Widget, type WidgetEnvironment } from 'expo-widgets';
 
+import { logger } from '@/utils/logger';
+
 import {
   DAILY_CHECKIN_WIDGET_NAME,
   type DailyCheckinWidgetHandle,
@@ -231,7 +233,7 @@ function getWidgetInstance(): Widget<DailyCheckinWidgetProps> | null {
   } catch (error) {
     if (__DEV__) {
       const err = error as { code?: string; message?: string };
-      console.warn('[DailyCheckinWidget.android] createWidget failed:', err?.code, err?.message);
+      logger.warn('[DailyCheckinWidget.android] createWidget failed:', err?.code, err?.message);
     }
     return null;
   }

@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import type { NodeSummary, TopicSummary } from '@/api/types';
 import { isTopicModeratedSnapshot } from '@/store/ModerationProvider';
 import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
+import { logger } from '@/utils/logger';
 
 import { NodeTopicsWidget } from './NodeTopicsWidget';
 import {
@@ -249,7 +250,7 @@ function pushSnapshotToWidget(): void {
     NodeTopicsWidget.updateSnapshot(buildWidgetProps());
   } catch (error) {
     if (__DEV__) {
-      console.warn('[NodeTopicsWidget] Failed to update widget snapshot:', error);
+      logger.warn('[NodeTopicsWidget] Failed to update widget snapshot:', error);
     }
   }
 }
@@ -465,7 +466,7 @@ export async function syncNodeWidgetPickerOptions(
         NodeTopicsWidget.setConfigurationParameterEnum('node', options);
       } catch (error) {
         if (__DEV__) {
-          console.warn('[NodeTopicsWidget] Failed to set picker options:', error);
+          logger.warn('[NodeTopicsWidget] Failed to set picker options:', error);
         }
       }
     }
