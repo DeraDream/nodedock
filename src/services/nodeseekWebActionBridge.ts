@@ -1,0 +1,1466 @@
+import { V2exApiError } from '@/api/client';
+import { DEFAULT_API_HOST, getNodeSeekCategory } from '@/api/config';
+import { syncWebViewCookies } from '@/utils/cookieBridge';
+
+export interface WebActionBridgeResult<T = Record<string, unknown>> {
+  ok: boolean;
+  statusCode?: number;
+  reason?: string;
+  message?: string | null;
+  data?: T;
+}
+
+export interface WebActionTask {
+  requestId: string;
+  targetUrl: string;
+  reuseAnyNodeSeekPage?: boolean;
+  captureTopFrameNavigation?: boolean;
+  buildScript: (requestId: string, timeoutMs: number) => string;
+  timeoutMs: number;
+  refreshAfterSuccess?: boolean;
+}
+
+export interface WebActionHostDriver {
+  isReady: () => boolean;
+  prewarm: (targetUrl: string) => void;
+  execute: (task: WebActionTask) => Promise<WebActionBridgeResult>;
+}
+
+let activeDriver: WebActionHostDriver | null = null;
+let pendingQueue: Promise<unknown> = Promise.resolve();
+let requestCounter = 0;
+
+function nextRequestId(): string {
+  requestCounter += 1;
+  return `ns_act_${Date.now()}_${requestCounter}`;
+}
+
+export function registerNodeSeekWebActionDriver(driver: WebActionHostDriver | null) {
+  activeDriver = driver;
+}
+
+export function isNodeSeekWebActionHostMounted(): boolean {
+  return Boolean(activeDriver?.isReady());
+}
+
+export function prewarmNodeSeekActionPage(path: string) {
+  if (!activeDriver?.isReady()) return;
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  activeDriver.prewarm(`${DEFAULT_API_HOST}${normalizedPath}`);
+}
+
+function enqueueWebAction<T>(fn: () => Promise<T>): Promise<T> {
+  const next = pendingQueue.then(fn, fn);
+  pendingQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+function throwForBridgeFailure(
+  result: WebActionBridgeResult,
+  fallbackMessage: string,
+): never {
+  const reason = result.reason || '';
+  const msg = (result.message || '').trim();
+
+  if (reason === 'challenge_required') {
+    throw new V2exApiError(
+      msg || '触发 Cloudflare 安全验证，请前往登录页完成验证后重试',
+      403,
+      'CHALLENGE_REQUIRED',
+    );
+  }
+
+  if (reason === 'login_required' || result.statusCode === 401) {
+    throw new V2exApiError(
+      msg || '登录状态已失效，请重新登录 NodeSeek',
+      401,
+      'UNAUTHORIZED',
+    );
+  }
+
+  if (reason === 'editor_not_found') {
+    throw new V2exApiError(
+      msg || '未找到编辑器（该主题可能已锁定、无回复权限或登录已过期）',
+      403,
+      'API_ERROR',
+    );
+  }
+
+  throw new V2exApiError(
+    msg || fallbackMessage,
+    result.statusCode && result.statusCode >= 400 ? result.statusCode : 400,
+    'API_ERROR',
+  );
+}
+
+/**
+ * 构造页面合规环境预检片段：
+ * 绝不尝试自动点击、绕过或等待 Cloudflare Turnstile / 人机验证；一旦检测到验证页立即中止并提示用户。
+ */
+const PAGE_GUARD_JS_SNIPPET = `
+  const checkPageGuard = () => {
+    const href = String(window.location && window.location.href || '');
+    const pathname = String(window.location && window.location.pathname || '');
+    const title = String(document.title || '');
+    const html = String(document.documentElement && document.documentElement.innerHTML || '');
+    const hasNskBody = Boolean(
+      document.getElementById('nsk-body') ||
+      document.querySelector('.nsk-container, .nsk-post, .post-list')
+    );
+
+    if (
+      !hasNskBody &&
+      (
+        /Just a moment|请稍候|Attention Required/i.test(title) ||
+        Boolean(document.querySelector('#challenge-form, .cf-turnstile, iframe[src*="challenges.cloudflare.com"]')) ||
+        html.includes('_cf_chl_opt') ||
+        html.includes('cf-browser-verification') ||
+        href.includes('challenges.cloudflare.com')
+      )
+    ) {
+      return { blocked: true, reason: 'challenge_required', message: '需要完成安全验证，请在登录页面完成验证后重试' };
+    }
+
+    if (/\\/signIn\\.html/i.test(pathname)) {
+      return { blocked: true, reason: 'login_required', message: '登录状态已失效，请重新登录 NodeSeek' };
+    }
+
+    const guestSignInLink = document.querySelector('a[href="/signIn.html"], a[href="signIn.html"]');
+    const configUser = window.__config__ && window.__config__.user;
+    if (!configUser && guestSignInLink && !document.querySelector('.user-card a[href^="/space/"]')) {
+      return { blocked: true, reason: 'login_required', message: '当前未检测到有效登录态，请先登录 NodeSeek' };
+    }
+
+    return { blocked: false };
+  };
+`;
+
+/**
+ * 通过与网页同源的已登录 WebView 真实编辑器环境提交回复（彻底解决 `/api/content/new-comment` 的 `csrf check error`）
+ */
+export async function submitCommentViaWebView(params: {
+  topicId: number;
+  content: string;
+  timeoutMs?: number;
+}): Promise<{ commentId?: number; message?: string | null }> {
+  const driver = activeDriver;
+  if (!driver?.isReady()) {
+    throw new V2exApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
+  }
+
+  const requestId = nextRequestId();
+  const timeoutMs = params.timeoutMs ?? 18_000;
+  const targetUrl = `${DEFAULT_API_HOST}/post-${params.topicId}-1`;
+  const serializedRequestId = JSON.stringify(requestId);
+  const serializedContent = JSON.stringify(params.content);
+
+  const result = await enqueueWebAction(() =>
+    driver.execute({
+      requestId,
+      targetUrl,
+      timeoutMs,
+      refreshAfterSuccess: true,
+      buildScript: (_id, budgetMs) => `
+(function() {
+  const requestId = ${serializedRequestId};
+  const commentText = ${serializedContent};
+  const timeoutMs = ${Math.max(6000, budgetMs - 2000)};
+
+  let resolved = false;
+  let timer = null;
+  const originalFetch = window.fetch;
+  const originalXHROpen = window.XMLHttpRequest && window.XMLHttpRequest.prototype.open;
+  const originalXHRSend = window.XMLHttpRequest && window.XMLHttpRequest.prototype.send;
+
+  const postBack = (payload) => {
+    if (resolved) return;
+    resolved = true;
+    if (timer) window.clearTimeout(timer);
+    if (originalFetch) window.fetch = originalFetch;
+    if (originalXHROpen) window.XMLHttpRequest.prototype.open = originalXHROpen;
+    if (originalXHRSend) window.XMLHttpRequest.prototype.send = originalXHRSend;
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+      __nsBridge: true,
+      requestId,
+      payload
+    }));
+  };
+
+  ${PAGE_GUARD_JS_SNIPPET}
+
+  (async () => {
+    try {
+      const guard = checkPageGuard();
+      if (guard.blocked) {
+        postBack({ ok: false, reason: guard.reason, message: guard.message });
+        return;
+      }
+
+      const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+      const visible = (el) => {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+      };
+
+      const findCodeMirror5 = () => {
+        const cms = Array.from(document.querySelectorAll('.comment-container .CodeMirror, .CodeMirror'));
+        return cms.find((el) => el && el.CodeMirror && typeof el.CodeMirror.setValue === 'function') || null;
+      };
+
+      const findEditor = () =>
+        document.querySelector(".comment-container textarea[tabindex='2']") ||
+        document.querySelector("textarea[tabindex='2']") ||
+        document.querySelector(".comment-container .cm-content[contenteditable='true']") ||
+        document.querySelector(".cm-content[contenteditable='true']") ||
+        document.querySelector(".CodeMirror textarea") ||
+        document.querySelector(".vditor textarea") ||
+        document.querySelector(".vditor [contenteditable='true']") ||
+        document.querySelector(".milkdown .editor") ||
+        document.querySelector(".milkdown [contenteditable='true']") ||
+        document.querySelector(".ProseMirror") ||
+        document.querySelector(".comment-container [contenteditable='true']") ||
+        document.querySelector(".comment-container textarea") ||
+        document.querySelector("textarea:not([name='q'])");
+
+      const findSubmitButton = () => {
+        const direct = document.querySelector(".comment-container button.submit.btn:not(:disabled), button.submit.btn:not(:disabled)");
+        if (direct && !direct.disabled) return direct;
+        const buttons = Array.from(document.querySelectorAll("button, input[type='button'], input[type='submit']"));
+        return buttons.find((btn) => {
+          const text = String(btn.innerText || btn.textContent || btn.value || '').trim();
+          return visible(btn) && !btn.disabled && /发送|提交|评论|回复|发布|submit|send|comment|reply/i.test(text);
+        }) || null;
+      };
+
+      const waitFor = async (finder, ms) => {
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline) {
+          const found = finder();
+          if (found) return found;
+          await sleep(120);
+        }
+        return finder();
+      };
+
+      const cm5El = await waitFor(() => findCodeMirror5() || findEditor(), Math.min(6000, timeoutMs));
+      const cm5 = findCodeMirror5();
+      const editor = findEditor();
+
+      if (!cm5 && !editor) {
+        const guardRetry = checkPageGuard();
+        if (guardRetry.blocked) {
+          postBack({ ok: false, reason: guardRetry.reason, message: guardRetry.message });
+          return;
+        }
+        postBack({ ok: false, reason: 'editor_not_found', message: '未找到回复输入框，该主题可能已关闭回复' });
+        return;
+      }
+
+      const readAllEditorText = () => {
+        const parts = [];
+        if (cm5 && cm5.CodeMirror && typeof cm5.CodeMirror.getValue === 'function') {
+          parts.push(cm5.CodeMirror.getValue() || '');
+        }
+        if (editor) {
+          parts.push('value' in editor ? (editor.value || '') : (editor.innerText || editor.textContent || ''));
+        }
+        parts.push(document.querySelector('.cm-content')?.innerText || '');
+        parts.push(document.querySelector('.vditor-reset')?.innerText || '');
+        parts.push(document.querySelector('.ProseMirror')?.innerText || '');
+        return parts.join('\\n');
+      };
+
+      if (cm5 && cm5.CodeMirror) {
+        cm5.CodeMirror.focus();
+        cm5.CodeMirror.setValue(commentText);
+        await sleep(80);
+      }
+
+      if (editor && !readAllEditorText().includes(commentText)) {
+        editor.focus();
+        editor.click();
+
+        const assignNativeValue = (target, val) => {
+          if ('value' in target) {
+            const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value');
+            if (desc && desc.set) desc.set.call(target, val);
+            else target.value = val;
+          } else {
+            target.textContent = val;
+          }
+          target.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: val, bubbles: true, cancelable: true }));
+          target.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+
+        assignNativeValue(editor, '');
+        try {
+          const dt = new DataTransfer();
+          dt.setData('text/plain', commentText);
+          editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        } catch (_) {}
+
+        await sleep(100);
+
+        if (!readAllEditorText().includes(commentText)) {
+          assignNativeValue(editor, commentText);
+          await sleep(100);
+        }
+
+        if (!readAllEditorText().includes(commentText)) {
+          try {
+            if ('select' in editor) editor.select();
+            document.execCommand('selectAll', false, null);
+            document.execCommand('insertText', false, commentText);
+          } catch (_) {}
+          await sleep(100);
+        }
+      }
+
+      if (!readAllEditorText().includes(commentText)) {
+        postBack({ ok: false, reason: 'fill_failed', message: '未能写入回复内容，请稍后重试' });
+        return;
+      }
+
+      const isCommentReq = (url) => String(url || '').includes('/api/content/new-comment');
+      const handleCommentResponse = (statusCode, rawBody) => {
+        let json = {};
+        try { json = JSON.parse(rawBody || '{}'); } catch (_) {}
+        const msg = json.message || json.msg || json.error || null;
+        const ok = statusCode >= 200 && statusCode < 300 && json.success !== false;
+        postBack({
+          ok,
+          statusCode,
+          reason: ok ? 'submitted' : 'server_error',
+          message: msg,
+          data: json
+        });
+      };
+
+      if (originalFetch) {
+        window.fetch = function(input, init) {
+          const reqUrl = typeof input === 'string' ? input : (input && input.url);
+          const p = originalFetch.apply(this, arguments);
+          if (isCommentReq(reqUrl)) {
+            p.then((res) => res.clone().text()
+              .then((body) => handleCommentResponse(res.status, body))
+              .catch(() => handleCommentResponse(res.status, '')))
+              .catch((err) => postBack({ ok: false, reason: 'network_error', message: String(err && err.message || err) }));
+          }
+          return p;
+        };
+      }
+
+      if (originalXHROpen && originalXHRSend) {
+        window.XMLHttpRequest.prototype.open = function(method, url) {
+          this.__nsReqUrl = url;
+          return originalXHROpen.apply(this, arguments);
+        };
+        window.XMLHttpRequest.prototype.send = function() {
+          if (isCommentReq(this.__nsReqUrl)) {
+            this.addEventListener('loadend', () => handleCommentResponse(this.status, this.responseText || ''));
+            this.addEventListener('error', () => postBack({ ok: false, reason: 'network_error', message: '网络请求失败' }));
+          }
+          return originalXHRSend.apply(this, arguments);
+        };
+      }
+
+      const submitBtn = await waitFor(findSubmitButton, Math.min(4500, timeoutMs));
+      if (!submitBtn || submitBtn.disabled) {
+        postBack({ ok: false, reason: 'submit_button_not_found', message: '未找到回复发布按钮' });
+        return;
+      }
+
+      timer = window.setTimeout(() => {
+        postBack({ ok: false, reason: 'submit_timeout', message: '发送回复超时，请稍后重试' });
+      }, timeoutMs);
+
+      submitBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      submitBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      submitBtn.click();
+    } catch (err) {
+      postBack({ ok: false, reason: 'js_exception', message: String(err && err.message || err) });
+    }
+  })();
+})();
+true;
+`,
+    }),
+  );
+
+  void syncWebViewCookies('nodeseek.com');
+
+  if (!result.ok) {
+    throwForBridgeFailure(result, '发表回复失败');
+  }
+
+  const rawCommentId = result.data?.commentId ?? result.data?.id;
+  return {
+    commentId: rawCommentId ? Number(rawCommentId) : undefined,
+    message: result.message,
+  };
+}
+
+/**
+ * 通过 `/new-discussion` 同源页面环境发布新主题（保留方案 A 原生表单体验并消除 `csrf check error`）
+ */
+export async function submitNewDiscussionViaWebView(params: {
+  title: string;
+  content: string;
+  category: string;
+  timeoutMs?: number;
+}): Promise<{ topicId?: number }> {
+  const driver = activeDriver;
+  if (!driver?.isReady()) {
+    throw new V2exApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
+  }
+
+  const catMeta = getNodeSeekCategory(params.category);
+  const categoryKey = catMeta?.name ?? (params.category || 'daily');
+  const categoryTitle = catMeta?.title ?? categoryKey;
+
+  const requestId = nextRequestId();
+  const timeoutMs = params.timeoutMs ?? 22_000;
+  const targetUrl = `${DEFAULT_API_HOST}/new-discussion`;
+
+  const sReqId = JSON.stringify(requestId);
+  const sTitle = JSON.stringify(params.title.trim());
+  const sContent = JSON.stringify(params.content);
+  const sCatKey = JSON.stringify(categoryKey);
+  const sCatTitle = JSON.stringify(categoryTitle);
+
+  const result = await enqueueWebAction(() =>
+    driver.execute({
+      requestId,
+      targetUrl,
+      timeoutMs,
+      refreshAfterSuccess: false,
+      buildScript: (_id, budgetMs) => `
+(function() {
+  const requestId = ${sReqId};
+  const postTitle = ${sTitle};
+  const postContent = ${sContent};
+  const categoryKey = ${sCatKey};
+  const categoryTitle = ${sCatTitle};
+  const timeoutMs = ${Math.max(8000, budgetMs - 2000)};
+
+  let resolved = false;
+  let timer = null;
+  let navPoll = null;
+  const originalFetch = window.fetch;
+  const originalXHROpen = window.XMLHttpRequest && window.XMLHttpRequest.prototype.open;
+  const originalXHRSend = window.XMLHttpRequest && window.XMLHttpRequest.prototype.send;
+
+  const postBack = (payload) => {
+    if (resolved) return;
+    resolved = true;
+    if (timer) window.clearTimeout(timer);
+    if (navPoll) window.clearInterval(navPoll);
+    if (originalFetch) window.fetch = originalFetch;
+    if (originalXHROpen) window.XMLHttpRequest.prototype.open = originalXHROpen;
+    if (originalXHRSend) window.XMLHttpRequest.prototype.send = originalXHRSend;
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+      __nsBridge: true,
+      requestId,
+      payload
+    }));
+  };
+
+  ${PAGE_GUARD_JS_SNIPPET}
+
+  (async () => {
+    try {
+      const guard = checkPageGuard();
+      if (guard.blocked) {
+        postBack({ ok: false, reason: guard.reason, message: guard.message });
+        return;
+      }
+
+      const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+      const visible = (el) => {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+      };
+
+      const setNativeInputValue = (target, val) => {
+        const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value');
+        if (desc && desc.set) desc.set.call(target, val);
+        else target.value = val;
+        target.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: val, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      const findTitleInput = () =>
+        document.querySelector("#nsk-body input[placeholder*='标题']") ||
+        document.querySelector("input[placeholder*='标题']") ||
+        document.querySelector("input[tabindex='1']") ||
+        Array.from(document.querySelectorAll("#nsk-body input[type='text'], #nsk-body input:not([type])"))
+          .find((el) => el.name !== 'q' && el.id !== 'search-site2' && visible(el)) ||
+        null;
+
+      const findCodeMirror5 = () => {
+        const cms = Array.from(document.querySelectorAll('#nsk-body .CodeMirror, .CodeMirror'));
+        return cms.find((el) => el && el.CodeMirror && typeof el.CodeMirror.setValue === 'function') || null;
+      };
+
+      const findEditor = () =>
+        document.querySelector("#nsk-body textarea[tabindex='2']") ||
+        document.querySelector("textarea[tabindex='2']") ||
+        document.querySelector("#nsk-body .cm-content[contenteditable='true']") ||
+        document.querySelector(".cm-content[contenteditable='true']") ||
+        document.querySelector(".CodeMirror textarea") ||
+        document.querySelector(".vditor textarea") ||
+        document.querySelector(".milkdown [contenteditable='true']") ||
+        document.querySelector(".ProseMirror") ||
+        document.querySelector("#nsk-body [contenteditable='true']") ||
+        document.querySelector("#nsk-body textarea");
+
+      const waitFor = async (finder, ms) => {
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline) {
+          const el = finder();
+          if (el) return el;
+          await sleep(120);
+        }
+        return finder();
+      };
+
+      const titleInput = await waitFor(findTitleInput, 6000);
+      if (!titleInput) {
+        postBack({ ok: false, reason: 'editor_not_found', message: '未找到主题标题输入框' });
+        return;
+      }
+
+      titleInput.focus();
+      setNativeInputValue(titleInput, postTitle);
+      await sleep(80);
+
+      // Select category via <select> or custom category selector
+      const selects = Array.from(document.querySelectorAll('#nsk-body select, select'));
+      let categoryMatched = false;
+      for (const sel of selects) {
+        const opts = Array.from(sel.options || []);
+        const hit = opts.find((o) =>
+          o.value === categoryKey ||
+          String(o.textContent || '').trim() === categoryTitle ||
+          String(o.textContent || '').includes(categoryTitle)
+        );
+        if (hit) {
+          setNativeInputValue(sel, hit.value);
+          categoryMatched = true;
+          break;
+        }
+      }
+
+      if (!categoryMatched) {
+        const trigger = document.querySelector('#nsk-body .category-select, #nsk-body .nsk-select, #nsk-body [class*="category"]');
+        if (trigger && typeof trigger.click === 'function') {
+          trigger.click();
+          await sleep(100);
+        }
+        const candidates = Array.from(document.querySelectorAll('#nsk-body li, #nsk-body .option, #nsk-body span, #nsk-body div, #nsk-body button'));
+        const item = candidates.find((el) => {
+          const dataCat = el.getAttribute && (el.getAttribute('data-category') || el.getAttribute('data-value'));
+          if (dataCat === categoryKey) return true;
+          const txt = String(el.textContent || '').trim();
+          return txt === categoryTitle && el.children.length <= 2 && visible(el);
+        });
+        if (item && typeof item.click === 'function') {
+          item.click();
+          await sleep(80);
+        }
+      }
+
+      const cm5 = findCodeMirror5();
+      const editor = findEditor();
+      if (!cm5 && !editor) {
+        postBack({ ok: false, reason: 'editor_not_found', message: '未找到主题正文编辑器' });
+        return;
+      }
+
+      if (cm5 && cm5.CodeMirror) {
+        cm5.CodeMirror.focus();
+        cm5.CodeMirror.setValue(postContent);
+        await sleep(80);
+      } else if (editor) {
+        editor.focus();
+        editor.click();
+        try {
+          const dt = new DataTransfer();
+          dt.setData('text/plain', postContent);
+          editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        } catch (_) {}
+        await sleep(100);
+        const cur = ('value' in editor ? editor.value : editor.innerText) || '';
+        if (!cur.includes(postContent)) {
+          setNativeInputValue(editor, postContent);
+          await sleep(80);
+        }
+        const cur2 = ('value' in editor ? editor.value : editor.innerText) || '';
+        if (!cur2.includes(postContent)) {
+          try {
+            document.execCommand('selectAll', false, null);
+            document.execCommand('insertText', false, postContent);
+          } catch (_) {}
+          await sleep(80);
+        }
+      }
+
+      const isPublishReq = (url) => String(url || '').includes('/api/content/new-discussion');
+      const handlePublishResponse = (statusCode, rawBody) => {
+        let json = {};
+        try { json = JSON.parse(rawBody || '{}'); } catch (_) {}
+        const msg = json.message || json.msg || json.error || null;
+        const ok = statusCode >= 200 && statusCode < 300 && json.success !== false;
+        postBack({
+          ok,
+          statusCode,
+          reason: ok ? 'submitted' : 'server_error',
+          message: msg,
+          data: json
+        });
+      };
+
+      if (originalFetch) {
+        window.fetch = function(input, init) {
+          const reqUrl = typeof input === 'string' ? input : (input && input.url);
+          const p = originalFetch.apply(this, arguments);
+          if (isPublishReq(reqUrl)) {
+            p.then((res) => res.clone().text()
+              .then((body) => handlePublishResponse(res.status, body))
+              .catch(() => handlePublishResponse(res.status, '')))
+              .catch((err) => postBack({ ok: false, reason: 'network_error', message: String(err && err.message || err) }));
+          }
+          return p;
+        };
+      }
+
+      if (originalXHROpen && originalXHRSend) {
+        window.XMLHttpRequest.prototype.open = function(method, url) {
+          this.__nsPubUrl = url;
+          return originalXHROpen.apply(this, arguments);
+        };
+        window.XMLHttpRequest.prototype.send = function() {
+          if (isPublishReq(this.__nsPubUrl)) {
+            this.addEventListener('loadend', () => handlePublishResponse(this.status, this.responseText || ''));
+            this.addEventListener('error', () => postBack({ ok: false, reason: 'network_error', message: '网络请求失败' }));
+          }
+          return originalXHRSend.apply(this, arguments);
+        };
+      }
+
+      navPoll = window.setInterval(() => {
+        const m = String(window.location.pathname || '').match(/\\/post-(\\d+)-/);
+        if (m) {
+          postBack({ ok: true, statusCode: 200, reason: 'submitted', data: { postId: Number(m[1]) } });
+        }
+      }, 200);
+
+      const findPublishBtn = () => {
+        const direct = document.querySelector("#nsk-body button.submit.btn:not(:disabled), button.submit.btn:not(:disabled)");
+        if (direct && !direct.disabled) return direct;
+        const buttons = Array.from(document.querySelectorAll("#nsk-body button, button, input[type='submit']"));
+        return buttons.find((btn) => {
+          const txt = String(btn.innerText || btn.textContent || btn.value || '').trim();
+          return visible(btn) && !btn.disabled && /发布|发帖|提交|发表|publish|submit/i.test(txt);
+        }) || null;
+      };
+
+      const publishBtn = await waitFor(findPublishBtn, 4500);
+      if (!publishBtn) {
+        postBack({ ok: false, reason: 'submit_button_not_found', message: '未找到发布主题按钮' });
+        return;
+      }
+
+      timer = window.setTimeout(() => {
+        postBack({ ok: false, reason: 'submit_timeout', message: '发布主题超时，请稍后重试' });
+      }, timeoutMs);
+
+      publishBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      publishBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      publishBtn.click();
+    } catch (err) {
+      postBack({ ok: false, reason: 'js_exception', message: String(err && err.message || err) });
+    }
+  })();
+})();
+true;
+`,
+    }),
+  );
+
+  void syncWebViewCookies('nodeseek.com');
+
+  if (!result.ok) {
+    throwForBridgeFailure(result, '发布主题失败');
+  }
+
+  const data = (result.data ?? {}) as Record<string, unknown>;
+  const nested = (data.data ?? {}) as Record<string, unknown>;
+  const rawId =
+    data.postId ?? data.post_id ?? data.id ?? nested.postId ?? nested.post_id ?? nested.id;
+  if (rawId && Number(rawId) > 0) {
+    return { topicId: Number(rawId) };
+  }
+
+  const urlStr = String(data.url ?? nested.url ?? '');
+  const urlMatch = urlStr.match(/post[-/](\d+)/i);
+  if (urlMatch) {
+    return { topicId: Number(urlMatch[1]) };
+  }
+
+  return {};
+}
+
+/**
+ * 在已登录的同源 NodeSeek 页面上下文内发起 JSON POST 请求（适用于收藏、点赞、加鸡腿、签到、通知已读等写操作）
+ */
+export async function fetchNodeSeekJsonViaWebView<T = Record<string, unknown>>(params: {
+  pagePath: string;
+  apiPath: string;
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  reuseAnyNodeSeekPage?: boolean;
+  timeoutMs?: number;
+}): Promise<T> {
+  const driver = activeDriver;
+  if (!driver?.isReady()) {
+    throw new V2exApiError('页面组件尚未就绪', 503, 'API_ERROR');
+  }
+
+  const requestId = nextRequestId();
+  const timeoutMs = params.timeoutMs ?? 15_000;
+  const pagePath = params.pagePath.startsWith('/') ? params.pagePath : `/${params.pagePath}`;
+  const targetUrl = `${DEFAULT_API_HOST}${pagePath}`;
+
+  const sReqId = JSON.stringify(requestId);
+  const sApiPath = JSON.stringify(params.apiPath);
+  const sMethod = JSON.stringify(params.method ?? 'POST');
+  const sBody = params.body !== undefined ? JSON.stringify(JSON.stringify(params.body)) : 'null';
+
+  const result = await enqueueWebAction(() =>
+    driver.execute({
+      requestId,
+      targetUrl,
+      reuseAnyNodeSeekPage: params.reuseAnyNodeSeekPage ?? false,
+      timeoutMs,
+      refreshAfterSuccess: false,
+      buildScript: (_id, budgetMs) => `
+(function() {
+  const requestId = ${sReqId};
+  const apiPath = ${sApiPath};
+  const method = ${sMethod};
+  const bodyJson = ${sBody};
+  const timeoutMs = ${Math.max(5000, budgetMs - 1500)};
+
+  let resolved = false;
+  let timer = null;
+
+  const postBack = (payload) => {
+    if (resolved) return;
+    resolved = true;
+    if (timer) window.clearTimeout(timer);
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+      __nsBridge: true,
+      requestId,
+      payload
+    }));
+  };
+
+  ${PAGE_GUARD_JS_SNIPPET}
+
+  (async () => {
+    try {
+      const guard = checkPageGuard();
+      if (guard.blocked) {
+        postBack({ ok: false, reason: guard.reason, message: guard.message });
+        return;
+      }
+
+      timer = window.setTimeout(() => {
+        postBack({ ok: false, reason: 'submit_timeout', message: '请求超时，请稍后重试' });
+      }, timeoutMs);
+
+      const headers = { 'Accept': 'application/json' };
+      const init = { method, credentials: 'include', headers };
+      if (bodyJson !== null && method !== 'GET') {
+        headers['Content-Type'] = 'application/json';
+        init.body = bodyJson;
+      }
+
+      const response = await window.fetch(apiPath, init);
+      const rawText = await response.text();
+      let json = {};
+      try { json = JSON.parse(rawText || '{}'); } catch (_) {}
+      const ok = response.status >= 200 && response.status < 300;
+      postBack({
+        ok,
+        statusCode: response.status,
+        reason: ok ? 'submitted' : 'server_error',
+        message: json.message || json.msg || json.error || null,
+        data: json
+      });
+    } catch (err) {
+      postBack({ ok: false, reason: 'network_error', message: String(err && err.message || err) });
+    }
+  })();
+})();
+true;
+`,
+    }),
+  );
+
+  void syncWebViewCookies('nodeseek.com');
+
+  if (!result.ok) {
+    throwForBridgeFailure(result, '操作失败，请稍后重试');
+  }
+
+  return (result.data ?? {}) as T;
+}
+
+/**
+ * 通过同源已登录 WebView 真实触发目标楼层或主帖的「编辑」流程并保存修改：
+ * 同时兼容页面内联 / 底部编辑器直改（如编辑评论）与跳转到独立编辑页（如编辑主帖 `/new-discussion?...`）。
+ */
+export async function editNodeSeekContentViaWebView(params: {
+  topicId: number;
+  commentId?: number;
+  floor: number;
+  page?: number;
+  title?: string;
+  content: string;
+  timeoutMs?: number;
+}): Promise<void> {
+  const driver = activeDriver;
+  if (!driver?.isReady()) {
+    throw new V2exApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
+  }
+
+  const normalizedContent = params.content.replace(/\r\n/g, '\n');
+  const normalizedTitle = typeof params.title === 'string' ? params.title.trim() : '';
+  const targetPage = Math.max(
+    1,
+    params.page ?? (params.floor > 0 ? Math.ceil(params.floor / 10) : 1),
+  );
+  const postPageUrl = `${DEFAULT_API_HOST}/post-${params.topicId}-${targetPage}`;
+  const timeoutMs = params.timeoutMs ?? 22_000;
+
+  await enqueueWebAction(async () => {
+    const stage1Id = nextRequestId();
+    const sStage1Id = JSON.stringify(stage1Id);
+    const sCommentId = JSON.stringify(params.commentId ? String(params.commentId) : '');
+    const sFloor = JSON.stringify(String(params.floor));
+    const sTitle = JSON.stringify(normalizedTitle);
+    const sContent = JSON.stringify(normalizedContent);
+
+    const stage1Result = await driver.execute({
+      requestId: stage1Id,
+      targetUrl: postPageUrl,
+      timeoutMs,
+      captureTopFrameNavigation: true,
+      refreshAfterSuccess: false,
+      buildScript: (_id, budgetMs) => `
+(function() {
+  const requestId = ${sStage1Id};
+  const targetCommentId = ${sCommentId};
+  const targetFloor = ${sFloor};
+  const nextTitle = ${sTitle};
+  const nextContent = ${sContent};
+  const timeoutMs = ${Math.max(8000, budgetMs - 2000)};
+
+  let resolved = false;
+  let timer = null;
+  let interceptedEditUrl = '';
+  const originalFetch = window.fetch;
+  const originalXHROpen = window.XMLHttpRequest && window.XMLHttpRequest.prototype.open;
+  const originalXHRSend = window.XMLHttpRequest && window.XMLHttpRequest.prototype.send;
+  const originalWindowOpen = window.open;
+
+  const cleanupHooks = () => {
+    if (timer) window.clearTimeout(timer);
+    if (originalFetch) window.fetch = originalFetch;
+    if (originalXHROpen) window.XMLHttpRequest.prototype.open = originalXHROpen;
+    if (originalXHRSend) window.XMLHttpRequest.prototype.send = originalXHRSend;
+    if (originalWindowOpen) window.open = originalWindowOpen;
+  };
+
+  const postBack = (payload) => {
+    if (resolved) return;
+    resolved = true;
+    cleanupHooks();
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+      __nsBridge: true,
+      requestId,
+      payload
+    }));
+  };
+
+  ${PAGE_GUARD_JS_SNIPPET}
+
+  (async () => {
+    try {
+      const guard = checkPageGuard();
+      if (guard.blocked) {
+        postBack({ ok: false, reason: guard.reason, message: guard.message });
+        return;
+      }
+
+      const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+      const visible = (el) => {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+      };
+
+      const waitFor = async (finder, ms) => {
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline) {
+          const found = finder();
+          if (found) return found;
+          await sleep(120);
+        }
+        return finder();
+      };
+
+      const findContainer = () => {
+        if (targetCommentId) {
+          const byCid = document.querySelector('[data-comment-id="' + targetCommentId + '"]');
+          if (byCid) return byCid;
+        }
+        return document.getElementById(targetFloor);
+      };
+
+      const container = await waitFor(findContainer, 3500);
+      if (!container) {
+        postBack({ ok: false, reason: 'target_not_found', message: '未在页面定位到该条内容，请刷新后重试' });
+        return;
+      }
+
+      const findEditTrigger = () => {
+        // Only look at the floor's own action menu, never at links inside the post body.
+        const nodes = Array.from(
+          container.querySelectorAll('.comment-menu .menu-item, .comment-menu a, .comment-menu button, .menu-item')
+        ).filter((el) => !(el.closest && el.closest('article.post-content')));
+        return nodes.find((el) => {
+          const txt = String(el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+          const titleAttr = String((el.getAttribute && el.getAttribute('title')) || '').trim();
+          const hrefAttr = String((el.getAttribute && el.getAttribute('href')) || '').trim();
+          const hasEditIcon = Boolean(el.querySelector && el.querySelector('use[href="#edit"], use[href*="#edit-"], use[href="#write"]'));
+          return (
+            txt === '编辑' ||
+            titleAttr === '编辑' ||
+            /^edit$/i.test(txt) ||
+            hasEditIcon ||
+            (hrefAttr && /\\/new-discussion|[/?&]edit/i.test(hrefAttr))
+          );
+        }) || null;
+      };
+
+      const editTrigger = await waitFor(findEditTrigger, 4500);
+      if (!editTrigger) {
+        postBack({
+          ok: false,
+          reason: 'edit_not_available',
+          message: '未找到编辑按钮（仅支持编辑本人内容，或该帖已锁定）'
+        });
+        return;
+      }
+
+      const anchor = (editTrigger.tagName === 'A' ? editTrigger : (editTrigger.closest && editTrigger.closest('a'))) || null;
+      if (anchor) {
+        const rawHref = String(anchor.getAttribute('href') || '').trim();
+        if (rawHref && !rawHref.startsWith('#') && !rawHref.toLowerCase().startsWith('javascript:') && /\\/new-discussion|[/?&]edit/i.test(rawHref)) {
+          postBack({
+            ok: true,
+            reason: 'follow_edit_url',
+            data: { editUrl: new URL(rawHref, window.location.origin).href }
+          });
+          return;
+        }
+      }
+
+      window.open = function(url) {
+        if (url && typeof url === 'string' && /\\/new-discussion|[/?&]edit/i.test(url)) {
+          try {
+            interceptedEditUrl = new URL(url, window.location.origin).href;
+          } catch (_) {}
+        }
+        return null;
+      };
+
+      const isContentMutationReq = (url) => /\\/api\\/content\\//i.test(String(url || ''));
+      // Hard safety net: an edit must never be sent as a brand-new reply/topic.
+      const isUnsafeNewContentReq = (url, rawBody) => {
+        if (!/\\/api\\/content\\/new-(comment|discussion)/i.test(String(url || ''))) return false;
+        let mode = '';
+        try {
+          const parsed = typeof rawBody === 'string' ? JSON.parse(rawBody) : null;
+          mode = String((parsed && parsed.mode) || '');
+        } catch (_) {}
+        return !/edit/i.test(mode);
+      };
+      const blockUnsafe = () => postBack({
+        ok: false,
+        reason: 'edit_mode_not_entered',
+        message: '未能进入编辑模式，已阻止提交以免重复发帖'
+      });
+      const handleMutationResponse = (statusCode, rawBody) => {
+        let json = {};
+        try { json = JSON.parse(rawBody || '{}'); } catch (_) {}
+        const msg = json.message || json.msg || json.error || null;
+        const ok = statusCode >= 200 && statusCode < 300 && json.success !== false;
+        postBack({
+          ok,
+          statusCode,
+          reason: ok ? 'submitted' : 'server_error',
+          message: msg,
+          data: json
+        });
+      };
+
+      if (originalFetch) {
+        window.fetch = function(input, init) {
+          const reqUrl = typeof input === 'string' ? input : (input && input.url);
+          if (isUnsafeNewContentReq(reqUrl, init && init.body)) {
+            blockUnsafe();
+            return Promise.reject(new Error('blocked_unsafe_new_content'));
+          }
+          const p = originalFetch.apply(this, arguments);
+          if (isContentMutationReq(reqUrl)) {
+            p.then((res) => res.clone().text()
+              .then((body) => handleMutationResponse(res.status, body))
+              .catch(() => handleMutationResponse(res.status, '')))
+              .catch((err) => postBack({ ok: false, reason: 'network_error', message: String(err && err.message || err) }));
+          }
+          return p;
+        };
+      }
+
+      if (originalXHROpen && originalXHRSend) {
+        window.XMLHttpRequest.prototype.open = function(method, url) {
+          this.__nsEditUrl = url;
+          return originalXHROpen.apply(this, arguments);
+        };
+        window.XMLHttpRequest.prototype.send = function(body) {
+          if (isUnsafeNewContentReq(this.__nsEditUrl, body)) {
+            blockUnsafe();
+            return undefined;
+          }
+          if (isContentMutationReq(this.__nsEditUrl)) {
+            this.addEventListener('loadend', () => handleMutationResponse(this.status, this.responseText || ''));
+            this.addEventListener('error', () => postBack({ ok: false, reason: 'network_error', message: '网络请求失败' }));
+          }
+          return originalXHRSend.apply(this, arguments);
+        };
+      }
+
+      // Snapshot every editor before clicking 编辑, so we can tell which one is the edit editor.
+      const EDITOR_SELECTOR = ".CodeMirror, textarea:not([name='q']), .cm-content[contenteditable='true'], .ProseMirror, [contenteditable='true']";
+      const readEditorValue = (el) => {
+        if (el && el.CodeMirror && typeof el.CodeMirror.getValue === 'function') return el.CodeMirror.getValue() || '';
+        if (el && 'value' in el) return el.value || '';
+        return (el && (el.innerText || el.textContent)) || '';
+      };
+      const preEditors = new Map();
+      Array.from(document.querySelectorAll(EDITOR_SELECTOR)).forEach((el) => preEditors.set(el, readEditorValue(el)));
+
+      editTrigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      editTrigger.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      editTrigger.click();
+
+      for (let i = 0; i < 5; i += 1) {
+        await sleep(110);
+        if (interceptedEditUrl) {
+          postBack({
+            ok: true,
+            reason: 'follow_edit_url',
+            data: { editUrl: interceptedEditUrl }
+          });
+          return;
+        }
+      }
+
+      const setNativeValue = (target, val) => {
+        if ('value' in target) {
+          const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value');
+          if (desc && desc.set) desc.set.call(target, val);
+          else target.value = val;
+        } else {
+          target.textContent = val;
+        }
+        target.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: val, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      if (nextTitle) {
+        const titleInput =
+          container.querySelector("input[placeholder*='标题']") ||
+          document.querySelector(".modal input[placeholder*='标题'], #nsk-body input[placeholder*='标题']");
+        if (titleInput && visible(titleInput)) {
+          titleInput.focus();
+          setNativeValue(titleInput, nextTitle);
+          await sleep(60);
+        }
+      }
+
+      // The edit editor is either a NEW editor that appeared after clicking 编辑,
+      // or an existing editor whose content was just replaced with the old text (edit mode loaded).
+      const findEditEditor = () => {
+        const all = Array.from(document.querySelectorAll(EDITOR_SELECTOR)).filter((el) => visible(el) || (el.CodeMirror));
+        const preferCm = (list) => list.find((el) => el.CodeMirror) || list[0] || null;
+        const fresh = all.filter((el) => !preEditors.has(el) && !(el.closest && el.closest('.CodeMirror') && !el.CodeMirror));
+        if (fresh.length) return preferCm(fresh);
+        const changed = all.filter((el) => {
+          if (!preEditors.has(el)) return false;
+          const nowVal = readEditorValue(el);
+          return nowVal.trim().length > 0 && nowVal !== preEditors.get(el);
+        });
+        return preferCm(changed);
+      };
+
+      const editEditor = await waitFor(findEditEditor, 4500);
+      if (!editEditor) {
+        postBack({ ok: false, reason: 'edit_mode_not_entered', message: '未能进入编辑模式，已取消提交（内容可能已超过可编辑时间）' });
+        return;
+      }
+
+      const cm5 = editEditor.CodeMirror ? editEditor : null;
+      const editor = cm5 ? null : editEditor;
+
+      let wroteOk = false;
+      if (cm5 && cm5.CodeMirror) {
+        cm5.CodeMirror.focus();
+        cm5.CodeMirror.setValue(nextContent);
+        await sleep(80);
+        if (typeof cm5.CodeMirror.getValue === 'function' && cm5.CodeMirror.getValue() === nextContent) {
+          wroteOk = true;
+        }
+      }
+
+      if (!wroteOk && editor) {
+        editor.focus();
+        editor.click();
+        setNativeValue(editor, '');
+        try {
+          const dt = new DataTransfer();
+          dt.setData('text/plain', nextContent);
+          editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        } catch (_) {}
+        await sleep(90);
+        setNativeValue(editor, nextContent);
+        await sleep(80);
+        const curVal = ('value' in editor ? editor.value : (editor.innerText || editor.textContent)) || '';
+        if (curVal.trim().length > 0 || nextContent.trim().length === 0) {
+          wroteOk = true;
+        }
+      }
+
+      if (!wroteOk) {
+        postBack({ ok: false, reason: 'fill_failed', message: '写入修改内容失败，请重试' });
+        return;
+      }
+
+      const isSaveButtonLabel = (txt) =>
+        /保存|修改|更新|确认|提交|发布|发送|评论|回复|编辑|save|update|submit|publish/i.test(txt) &&
+        !/取消|关闭|放弃|预览|cancel|close|preview/i.test(txt);
+
+      // Only search buttons that live next to the edit editor (walk up a few ancestors).
+      const findSaveButton = () => {
+        let scope = editEditor.parentElement;
+        for (let depth = 0; scope && depth < 7; depth += 1) {
+          const btns = Array.from(scope.querySelectorAll("button, input[type='submit'], input[type='button']"));
+          const hit = btns.find((btn) => visible(btn) && !btn.disabled && isSaveButtonLabel(String(btn.innerText || btn.textContent || btn.value || '').trim()));
+          if (hit) return hit;
+          if (scope === document.body) break;
+          scope = scope.parentElement;
+        }
+        return null;
+      };
+
+      const saveBtn = await waitFor(findSaveButton, 4000);
+      if (!saveBtn) {
+        postBack({ ok: false, reason: 'submit_button_not_found', message: '未找到保存修改按钮' });
+        return;
+      }
+
+      timer = window.setTimeout(() => {
+        postBack({ ok: false, reason: 'submit_timeout', message: '保存修改超时，请稍后重试' });
+      }, timeoutMs);
+
+      saveBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      saveBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      saveBtn.click();
+    } catch (err) {
+      postBack({ ok: false, reason: 'js_exception', message: String(err && err.message || err) });
+    }
+  })();
+})();
+true;
+`,
+    });
+
+    if (!stage1Result.ok) {
+      throwForBridgeFailure(stage1Result, '保存修改失败');
+    }
+
+    const followEditUrl =
+      stage1Result.reason === 'follow_edit_url' &&
+      typeof stage1Result.data?.editUrl === 'string' &&
+      stage1Result.data.editUrl
+        ? stage1Result.data.editUrl
+        : null;
+
+    if (!followEditUrl) {
+      // Stage 1 already completed the inline/bottom edit directly!
+      driver.prewarm(postPageUrl);
+      void syncWebViewCookies('nodeseek.com');
+      return;
+    }
+
+    if (!/\/new-discussion|[/?&]edit/i.test(followEditUrl) || /\/post-\d+/i.test(new URL(followEditUrl).pathname)) {
+      throw new V2exApiError('未能进入编辑页面，已取消提交', 400, 'API_ERROR');
+    }
+
+    // Stage 2: Dedicated edit page (e.g. /new-discussion?... for main post or standalone edit route)
+    const stage2Id = nextRequestId();
+    const sStage2Id = JSON.stringify(stage2Id);
+
+    const stage2Result = await driver.execute({
+      requestId: stage2Id,
+      targetUrl: followEditUrl,
+      timeoutMs,
+      refreshAfterSuccess: false,
+      buildScript: (_id, budgetMs) => `
+(function() {
+  const requestId = ${sStage2Id};
+  const nextTitle = ${sTitle};
+  const nextContent = ${sContent};
+  const timeoutMs = ${Math.max(8000, budgetMs - 2000)};
+
+  let resolved = false;
+  let timer = null;
+  let navPoll = null;
+  const originalFetch = window.fetch;
+  const originalXHROpen = window.XMLHttpRequest && window.XMLHttpRequest.prototype.open;
+  const originalXHRSend = window.XMLHttpRequest && window.XMLHttpRequest.prototype.send;
+
+  const postBack = (payload) => {
+    if (resolved) return;
+    resolved = true;
+    if (timer) window.clearTimeout(timer);
+    if (navPoll) window.clearInterval(navPoll);
+    if (originalFetch) window.fetch = originalFetch;
+    if (originalXHROpen) window.XMLHttpRequest.prototype.open = originalXHROpen;
+    if (originalXHRSend) window.XMLHttpRequest.prototype.send = originalXHRSend;
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+      __nsBridge: true,
+      requestId,
+      payload
+    }));
+  };
+
+  ${PAGE_GUARD_JS_SNIPPET}
+
+  (async () => {
+    try {
+      const guard = checkPageGuard();
+      if (guard.blocked) {
+        postBack({ ok: false, reason: guard.reason, message: guard.message });
+        return;
+      }
+
+      if (/\\/post-\\d+/.test(String(window.location.pathname || ''))) {
+        postBack({ ok: false, reason: 'edit_mode_not_entered', message: '未能进入编辑页面，已取消提交' });
+        return;
+      }
+      let sawMutation = false;
+
+      const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
+      const visible = (el) => {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+      };
+
+      const waitFor = async (finder, ms) => {
+        const deadline = Date.now() + ms;
+        while (Date.now() < deadline) {
+          const el = finder();
+          if (el) return el;
+          await sleep(120);
+        }
+        return finder();
+      };
+
+      const setNativeInputValue = (target, val) => {
+        const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), 'value');
+        if (desc && desc.set) desc.set.call(target, val);
+        else target.value = val;
+        target.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: val, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      const findCodeMirror5 = () => {
+        const cms = Array.from(document.querySelectorAll('#nsk-body .CodeMirror, .CodeMirror'));
+        return cms.find((el) => el && el.CodeMirror && typeof el.CodeMirror.setValue === 'function') || null;
+      };
+
+      const findEditor = () =>
+        document.querySelector("#nsk-body textarea[tabindex='2']") ||
+        document.querySelector("textarea[tabindex='2']") ||
+        document.querySelector("#nsk-body .cm-content[contenteditable='true']") ||
+        document.querySelector(".cm-content[contenteditable='true']") ||
+        document.querySelector(".CodeMirror textarea, .vditor textarea, .ProseMirror, #nsk-body textarea");
+
+      await waitFor(() => findCodeMirror5() || findEditor(), 6000);
+
+      if (nextTitle) {
+        const titleInput =
+          document.querySelector("#nsk-body input[placeholder*='标题']") ||
+          document.querySelector("input[placeholder*='标题']") ||
+          document.querySelector("input[tabindex='1']");
+        if (titleInput && visible(titleInput)) {
+          titleInput.focus();
+          setNativeInputValue(titleInput, nextTitle);
+          await sleep(80);
+        }
+      }
+
+      const cm5 = findCodeMirror5();
+      const editor = findEditor();
+      if (!cm5 && !editor) {
+        postBack({ ok: false, reason: 'editor_not_found', message: '未找到编辑页正文输入框' });
+        return;
+      }
+
+      if (cm5 && cm5.CodeMirror) {
+        cm5.CodeMirror.focus();
+        cm5.CodeMirror.setValue(nextContent);
+        await sleep(80);
+      } else if (editor) {
+        editor.focus();
+        editor.click();
+        setNativeInputValue(editor, nextContent);
+        await sleep(80);
+      }
+
+      const isContentMutationReq = (url) => /\\/api\\/content\\//i.test(String(url || ''));
+      const isUnsafeNewContentReq = (url, rawBody) => {
+        if (!/\\/api\\/content\\/new-(comment|discussion)/i.test(String(url || ''))) return false;
+        let mode = '';
+        try {
+          const parsed = typeof rawBody === 'string' ? JSON.parse(rawBody) : null;
+          mode = String((parsed && parsed.mode) || '');
+        } catch (_) {}
+        return !/edit/i.test(mode);
+      };
+      const blockUnsafe = () => postBack({
+        ok: false,
+        reason: 'edit_mode_not_entered',
+        message: '未能进入编辑模式，已阻止提交以免重复发帖'
+      });
+      const handleMutationResponse = (statusCode, rawBody) => {
+        let json = {};
+        try { json = JSON.parse(rawBody || '{}'); } catch (_) {}
+        const msg = json.message || json.msg || json.error || null;
+        const ok = statusCode >= 200 && statusCode < 300 && json.success !== false;
+        postBack({
+          ok,
+          statusCode,
+          reason: ok ? 'submitted' : 'server_error',
+          message: msg,
+          data: json
+        });
+      };
+
+      if (originalFetch) {
+        window.fetch = function(input, init) {
+          const reqUrl = typeof input === 'string' ? input : (input && input.url);
+          if (isUnsafeNewContentReq(reqUrl, init && init.body)) {
+            blockUnsafe();
+            return Promise.reject(new Error('blocked_unsafe_new_content'));
+          }
+          const p = originalFetch.apply(this, arguments);
+          if (isContentMutationReq(reqUrl)) {
+            sawMutation = true;
+            p.then((res) => res.clone().text()
+              .then((body) => handleMutationResponse(res.status, body))
+              .catch(() => handleMutationResponse(res.status, '')))
+              .catch((err) => postBack({ ok: false, reason: 'network_error', message: String(err && err.message || err) }));
+          }
+          return p;
+        };
+      }
+
+      if (originalXHROpen && originalXHRSend) {
+        window.XMLHttpRequest.prototype.open = function(method, url) {
+          this.__nsEditPageUrl = url;
+          return originalXHROpen.apply(this, arguments);
+        };
+        window.XMLHttpRequest.prototype.send = function(body) {
+          if (isUnsafeNewContentReq(this.__nsEditPageUrl, body)) {
+            blockUnsafe();
+            return undefined;
+          }
+          if (isContentMutationReq(this.__nsEditPageUrl)) {
+            sawMutation = true;
+            this.addEventListener('loadend', () => handleMutationResponse(this.status, this.responseText || ''));
+            this.addEventListener('error', () => postBack({ ok: false, reason: 'network_error', message: '网络请求失败' }));
+          }
+          return originalXHRSend.apply(this, arguments);
+        };
+      }
+
+      navPoll = window.setInterval(() => {
+        if (sawMutation && /\\/post-(\\d+)-/.test(String(window.location.pathname || ''))) {
+          postBack({ ok: true, statusCode: 200, reason: 'submitted' });
+        }
+      }, 200);
+
+      const findSaveBtn = () => {
+        const direct = document.querySelector("#nsk-body button.submit.btn:not(:disabled), button.submit.btn:not(:disabled)");
+        if (direct && !direct.disabled) return direct;
+        const buttons = Array.from(document.querySelectorAll("#nsk-body button, button, input[type='submit']"));
+        return buttons.find((btn) => {
+          const txt = String(btn.innerText || btn.textContent || btn.value || '').trim();
+          return visible(btn) && !btn.disabled && /保存|修改|更新|发布|发帖|提交|发表|评论|回复|确认|save|update|publish|submit/i.test(txt) && !/取消|关闭|预览/i.test(txt);
+        }) || null;
+      };
+
+      const saveBtn = await waitFor(findSaveBtn, 4500);
+      if (!saveBtn) {
+        postBack({ ok: false, reason: 'submit_button_not_found', message: '未找到保存按钮' });
+        return;
+      }
+
+      timer = window.setTimeout(() => {
+        postBack({ ok: false, reason: 'submit_timeout', message: '保存修改超时，请稍后重试' });
+      }, timeoutMs);
+
+      saveBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      saveBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      saveBtn.click();
+    } catch (err) {
+      postBack({ ok: false, reason: 'js_exception', message: String(err && err.message || err) });
+    }
+  })();
+})();
+true;
+`,
+    });
+
+    void syncWebViewCookies('nodeseek.com');
+    if (!stage2Result.ok) {
+      throwForBridgeFailure(stage2Result, '保存修改失败');
+    }
+  });
+}

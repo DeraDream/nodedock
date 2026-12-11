@@ -1,0 +1,89 @@
+import {
+  canNativeUploadNodeImage,
+  canPresentNativeNodeImageAuth,
+  clearBridgedCookies as rawClearBridgedCookies,
+  ensureCookieHeaderInWebView,
+  getNativeCookieHeader as rawGetNativeCookieHeader,
+  getNativePrivacyLockState,
+  isPrivacyLockSupported,
+  nativeUploadNodeImage,
+  presentNativeNodeImageAuth,
+  setNativeBlurInAppSwitcher,
+  setNativePrivacyLockGracePeriod,
+  syncNativeCookiesToWebView,
+  syncWebViewCookies as rawSyncWebViewCookies,
+  toggleNativePrivacyLock,
+  type NativeNodeImageUploadResponse,
+  type NativePrivacyLockState,
+  type PrivacyLockGracePeriod,
+} from '../../modules/cookie-bridge';
+
+export {
+  canNativeUploadNodeImage,
+  canPresentNativeNodeImageAuth,
+  ensureCookieHeaderInWebView,
+  getNativePrivacyLockState,
+  isPrivacyLockSupported,
+  nativeUploadNodeImage,
+  presentNativeNodeImageAuth,
+  setNativeBlurInAppSwitcher,
+  setNativePrivacyLockGracePeriod,
+  syncNativeCookiesToWebView,
+  toggleNativePrivacyLock,
+  type NativeNodeImageUploadResponse,
+  type NativePrivacyLockState,
+  type PrivacyLockGracePeriod,
+};
+
+let cachedCookieHeader = '';
+let cookieVersion = 0;
+const cookieListeners = new Set<() => void>();
+
+export function setCachedNodeSeekCookieHeader(header: string) {
+  const normalized = header.trim();
+  if (normalized === cachedCookieHeader) return;
+  cachedCookieHeader = normalized;
+  cookieVersion += 1;
+  for (const listener of cookieListeners) {
+    listener();
+  }
+}
+
+export function getCachedNodeSeekCookieHeader(): string {
+  return cachedCookieHeader;
+}
+
+export function getNodeSeekCookieVersion(): number {
+  return cookieVersion;
+}
+
+export function subscribeNodeSeekCookieHeader(listener: () => void): () => void {
+  cookieListeners.add(listener);
+  return () => {
+    cookieListeners.delete(listener);
+  };
+}
+
+export async function syncWebViewCookies(domain = 'nodeseek.com'): Promise<number> {
+  const count = await rawSyncWebViewCookies(domain);
+  if (domain.includes('nodeseek.com')) {
+    const header = await rawGetNativeCookieHeader(domain);
+    setCachedNodeSeekCookieHeader(header);
+  }
+  return count;
+}
+
+export async function getNativeCookieHeader(domain = 'nodeseek.com'): Promise<string> {
+  const header = await rawGetNativeCookieHeader(domain);
+  if (domain.includes('nodeseek.com')) {
+    setCachedNodeSeekCookieHeader(header);
+  }
+  return header;
+}
+
+export async function clearBridgedCookies(domain = 'nodeseek.com'): Promise<void> {
+  await rawClearBridgedCookies(domain);
+  if (domain.includes('nodeseek.com')) {
+    setCachedNodeSeekCookieHeader('');
+  }
+}

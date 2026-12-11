@@ -1,0 +1,235 @@
+import Ionicons from '@react-native-vector-icons/ionicons';
+import * as Haptics from 'expo-haptics';
+import { Image, type ImageLoadEventData } from 'expo-image';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import {
+  isSmallEmojiSize,
+  MAX_IMAGE_HEIGHT,
+  type ImageSize,
+} from '@/components/rich-content/types';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { radius, spacing } from '@/theme/tokens';
+import { openExternalUrl } from '@/utils/externalLink';
+import {
+  buildNodeSeekImageSource,
+  isNodeSeekStickerUrl,
+  recoverSvgOrProtectedImageUri,
+  useNodeSeekCookieVersion,
+} from '@/utils/nodeseekImage';
+
+const STICKER_DEFAULT_SIZE = 42;
+const STICKER_MAX_SIZE = 52;
+
+interface BlockImageProps {
+  uri: string;
+  alt?: string;
+  maxWidth: number;
+  cachedSize?: ImageSize;
+  onMeasure: (uri: string, size: ImageSize) => void;
+  onPress: (uri: string) => void;
+}
+
+export function BlockImage({
+  uri,
+  alt,
+  maxWidth,
+  cachedSize,
+  onMeasure,
+  onPress,
+}: BlockImageProps) {
+  const { colors, typography } = useAppTheme();
+  const cookieVersion = useNodeSeekCookieVersion();
+  const [overrideUri, setOverrideUri] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const isSticker = isNodeSeekStickerUrl(uri);
+
+  useEffect(() => {
+    setOverrideUri(null);
+    setRecovering(false);
+    setFailed(false);
+  }, [uri, cookieVersion]);
+
+  const handleLoad = (event: ImageLoadEventData) => {
+    const { width, height } = event.source;
+    if (width > 0 && height > 0) {
+      onMeasure(uri, { width, height });
+    }
+  };
+
+  const handleError = () => {
+    if (recovering || overrideUri) {
+      setFailed(true);
+      return;
+    }
+    setRecovering(true);
+    void recoverSvgOrProtectedImageUri(uri).then((recovered) => {
+      if (recovered) {
+        setOverrideUri(recovered);
+      } else {
+        setFailed(true);
+      }
+    });
+  };
+
+  if (failed) {
+    if (isSticker) {
+      return (
+        <Text style={[typography.body, { color: colors.textSecondary }]}>
+          {alt ? `[${alt}]` : '[表情]'}
+        </Text>
+      );
+    }
+
+    return (
+      <Pressable
+        onPress={() => {
+          void Haptics.selectionAsync();
+          void openExternalUrl(uri);
+        }}
+        style={({ pressed }) => [
+          styles.imageFallback,
+          {
+            backgroundColor: colors.surface2,
+            borderColor: colors.divider,
+            opacity: pressed ? 0.7 : 1,
+          },
+        ]}
+      >
+        <Ionicons name="image-outline" size={16} color={colors.textSecondary} />
+        <Text
+          style={[typography.metadata, styles.imageFallbackText, { color: colors.link }]}
+          numberOfLines={1}
+        >
+          {alt || uri}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  let frameWidth: number | '100%' = isSticker ? STICKER_DEFAULT_SIZE : '100%';
+  let frameHeight = isSticker ? STICKER_DEFAULT_SIZE : 160;
+  let innerWidth: number | '100%' = '100%';
+  let innerHeight: number | '100%' = '100%';
+  let isSmall = isSticker;
+
+  if (cachedSize) {
+    const { width, height } = cachedSize;
+    if (isSticker) {
+      const scale = Math.min(1, STICKER_MAX_SIZE / Math.max(width, height, 1));
+      const scaledW = Math.max(24, Math.round(width * scale));
+      const scaledH = Math.max(24, Math.round(height * scale));
+      frameWidth = scaledW;
+      frameHeight = scaledH;
+      innerWidth = scaledW;
+      innerHeight = scaledH;
+      isSmall = true;
+    } else {
+      isSmall = isSmallEmojiSize(cachedSize);
+      if (isSmall) {
+        frameWidth = Math.max(16, width);
+        frameHeight = Math.max(16, height);
+      } else {
+        const scale = Math.min(1, maxWidth / width, MAX_IMAGE_HEIGHT / height);
+        const scaledW = Math.max(16, Math.round(width * scale));
+        const scaledH = Math.max(16, Math.round(height * scale));
+        frameWidth = '100%';
+        frameHeight = scaledH;
+        innerWidth = scaledW;
+        innerHeight = scaledH;
+      }
+    }
+  }
+
+  const source = overrideUri?.startsWith('data:')
+    ? { uri: overrideUri, cacheKey: `${uri}#svg` }
+    : buildNodeSeekImageSource(overrideUri ?? uri);
+
+  if (isSticker) {
+    return (
+      <View
+        style={[
+          styles.blockImageWrap,
+          styles.smallImageWrap,
+          { width: frameWidth, height: frameHeight },
+        ]}
+      >
+        <Image
+          source={source}
+          style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
+          contentFit="contain"
+          transition={120}
+          onLoad={handleLoad}
+          onError={handleError}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress(uri);
+      }}
+      accessibilityRole="imagebutton"
+      accessibilityLabel={alt || '查看图片'}
+      style={({ pressed }) => [
+        styles.blockImageWrap,
+        isSmall
+          ? styles.smallImageWrap
+          : {
+              backgroundColor: colors.surface2,
+              borderColor: colors.divider,
+            },
+        {
+          width: frameWidth,
+          height: frameHeight,
+          opacity: pressed ? 0.9 : 1,
+        },
+      ]}
+    >
+      <Image
+        source={source}
+        style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
+        contentFit="contain"
+        transition={180}
+        onLoad={handleLoad}
+        onError={handleError}
+      />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  blockImageWrap: {
+    alignSelf: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  smallImageWrap: {
+    borderRadius: radius.soft,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
+  },
+  imageFallback: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  imageFallbackText: {
+    flex: 1,
+  },
+});

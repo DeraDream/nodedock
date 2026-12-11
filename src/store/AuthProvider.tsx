@@ -1,0 +1,523 @@
+import { useQueryClient } from '@tanstack/react-query';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
+import {
+  auth,
+  clearNativeCookies,
+  configureApiClient,
+  DEFAULT_API_HOST,
+  isWithinUnreadMutationCooldown,
+  members,
+  v2exKeys,
+  type ApiHost,
+  type AuthMode,
+  type BalanceInfo,
+  type Member,
+  type RateLimitInfo,
+  type WebSession,
+} from '@/api';
+import {
+  clearNotificationTrackingState,
+  disableBackgroundNotifications,
+} from '@/services/backgroundNotifications';
+import {
+  clearAllStorage,
+  deleteSecureItem,
+  getSecureItem,
+  setSecureItem,
+  STORAGE_KEYS,
+} from '@/store/storage';
+import { refreshNodeSeekCookieCache } from '@/utils/nodeseekImage';
+
+export interface SavedTokenAccount {
+  token: string;
+  username: string;
+  avatar?: string;
+  addedAt: number;
+}
+
+interface AuthContextValue {
+  token: string | null;
+  webSession: WebSession | null;
+  savedTokenAccounts: SavedTokenAccount[];
+  accountKey: string;
+  hasToken: boolean;
+  hasWebSession: boolean;
+  authMode: AuthMode;
+  isAuthenticated: boolean;
+  isHydrated: boolean;
+  host: ApiHost;
+  rateLimit: RateLimitInfo | null;
+  loginWithToken: (rawToken: string) => Promise<Member>;
+  switchTokenAccount: (account: SavedTokenAccount) => Promise<Member>;
+  removeSavedTokenAccount: (targetToken: string) => Promise<void>;
+  loginWithWebSession: (session: Omit<WebSession, 'loggedInAt'>) => Promise<Member>;
+  logout: () => Promise<void>;
+  logoutToken: () => Promise<void>;
+  resetAppAuth: () => Promise<void>;
+  setHost: (nextHost: ApiHost) => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue>({
+  token: null,
+  webSession: null,
+  savedTokenAccounts: [],
+  accountKey: 'guest',
+  hasToken: false,
+  hasWebSession: false,
+  authMode: 'guest',
+  isAuthenticated: false,
+  isHydrated: false,
+  host: DEFAULT_API_HOST,
+  rateLimit: null,
+  loginWithToken: async () => {
+    throw new Error('AuthProvider not mounted');
+  },
+  switchTokenAccount: async () => {
+    throw new Error('AuthProvider not mounted');
+  },
+  removeSavedTokenAccount: async () => {},
+  loginWithWebSession: async () => {
+    throw new Error('AuthProvider not mounted');
+  },
+  logout: async () => {},
+  logoutToken: async () => {},
+  resetAppAuth: async () => {},
+  setHost: async () => {},
+});
+
+function parseSavedTokenAccounts(raw: string | null): SavedTokenAccount[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const list: SavedTokenAccount[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const candidate = item as Partial<SavedTokenAccount>;
+      if (
+        typeof candidate.token === 'string' &&
+        candidate.token.trim() &&
+        typeof candidate.username === 'string' &&
+        candidate.username.trim()
+      ) {
+        if (seen.has(candidate.token)) continue;
+        seen.add(candidate.token);
+        list.push({
+          token: candidate.token,
+          username: candidate.username,
+          avatar: typeof candidate.avatar === 'string' ? candidate.avatar : undefined,
+          addedAt: typeof candidate.addedAt === 'number' ? candidate.addedAt : Date.now(),
+        });
+      }
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
+  const [token, setToken] = useState<string | null>(null);
+  const [webSession, setWebSession] = useState<WebSession | null>(null);
+  const [savedTokenAccounts, setSavedTokenAccounts] = useState<SavedTokenAccount[]>([]);
+  const savedTokenAccountsRef = useRef<SavedTokenAccount[]>([]);
+  const loggingOutRef = useRef<Promise<void> | null>(null);
+  const [host, setHostState] = useState<ApiHost>(DEFAULT_API_HOST);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [rateLimit, setRateLimit] = useState<RateLimitInfo | null>(null);
+
+  const persistSavedAccounts = useCallback(async (next: SavedTokenAccount[]) => {
+    savedTokenAccountsRef.current = next;
+    setSavedTokenAccounts(next);
+    if (next.length === 0) {
+      await deleteSecureItem(STORAGE_KEYS.SAVED_TOKEN_ACCOUNTS);
+    } else {
+      await setSecureItem(STORAGE_KEYS.SAVED_TOKEN_ACCOUNTS, JSON.stringify(next));
+    }
+  }, []);
+
+  const upsertSavedAccount = useCallback(async (nextAccount: SavedTokenAccount) => {
+    const filtered = savedTokenAccountsRef.current.filter(
+      (item) =>
+        item.token !== nextAccount.token &&
+        item.username.toLowerCase() !== nextAccount.username.toLowerCase(),
+    );
+    const updated = [nextAccount, ...filtered];
+    savedTokenAccountsRef.current = updated;
+    setSavedTokenAccounts(updated);
+    await setSecureItem(STORAGE_KEYS.SAVED_TOKEN_ACCOUNTS, JSON.stringify(updated));
+  }, []);
+
+  const logoutToken = useCallback(async () => {
+    setToken(null);
+    configureApiClient({ token: null });
+    await deleteSecureItem(STORAGE_KEYS.TOKEN);
+    void queryClient.invalidateQueries();
+  }, [queryClient]);
+
+  const logout = useCallback(async () => {
+    if (loggingOutRef.current) {
+      return loggingOutRef.current;
+    }
+
+    const hadWebSession = Boolean(webSession);
+    const cachedOnce = webSession?.once;
+
+    const task = (async () => {
+      try {
+        await queryClient.cancelQueries();
+        if (hadWebSession) {
+          await auth.signout(cachedOnce);
+        } else {
+          await clearNativeCookies();
+        }
+      } catch {
+        // Best-effort remote signout; always clear local credentials below
+      } finally {
+        await Promise.allSettled([
+          deleteSecureItem(STORAGE_KEYS.TOKEN),
+          deleteSecureItem(STORAGE_KEYS.WEB_SESSION),
+          clearNotificationTrackingState(),
+        ]);
+        setToken(null);
+        setWebSession(null);
+        configureApiClient({ token: null, webSession: null });
+        queryClient.clear();
+        loggingOutRef.current = null;
+      }
+    })();
+
+    loggingOutRef.current = task;
+    return task;
+  }, [queryClient, webSession]);
+
+  useEffect(() => {
+    let active = true;
+
+    configureApiClient({
+      onRateLimit: (info) => setRateLimit(info),
+      onUnauthorized: () => {
+        void logoutToken();
+      },
+      onAccountObserved: (observed) => {
+        if (observed.coin !== undefined || observed.rank !== undefined) {
+          queryClient.setQueryData<BalanceInfo | null>(v2exKeys.balance(), (prev) => {
+            const coin = observed.coin ?? prev?.coin ?? prev?.bronze ?? 0;
+            const rank = observed.rank ?? prev?.rank ?? prev?.silver ?? 0;
+            const stardust = observed.stardust ?? prev?.stardust ?? prev?.gold ?? 0;
+            const keepOptimisticUnread =
+              isWithinUnreadMutationCooldown() &&
+              prev?.unreadNotifications !== undefined &&
+              (observed.unreadCount ?? 0) > prev.unreadNotifications;
+            return {
+              gold: stardust,
+              silver: rank,
+              bronze: coin,
+              rank,
+              coin,
+              stardust,
+              unreadNotifications: keepOptimisticUnread
+                ? prev?.unreadNotifications
+                : (observed.unreadCount ?? prev?.unreadNotifications),
+            };
+          });
+        }
+        setWebSession((prev) => {
+          if (!prev) return prev;
+          if (
+            prev.uid === observed.uid &&
+            prev.rank === observed.rank &&
+            prev.coin === observed.coin &&
+            prev.stardust === observed.stardust
+          ) {
+            return prev;
+          }
+          const updated: WebSession = {
+            ...prev,
+            uid: observed.uid || prev.uid,
+            avatar: observed.avatar ?? prev.avatar,
+            rank: observed.rank ?? prev.rank,
+            coin: observed.coin ?? prev.coin,
+            stardust: observed.stardust ?? prev.stardust,
+            csrfToken: observed.csrfToken ?? prev.csrfToken,
+            once: observed.csrfToken ?? prev.once,
+          };
+          void setSecureItem(STORAGE_KEYS.WEB_SESSION, JSON.stringify(updated));
+          return updated;
+        });
+      },
+    });
+
+    (async () => {
+      try {
+        const [savedToken, savedAccountsRaw, savedWebJson] = await Promise.all([
+          getSecureItem(STORAGE_KEYS.TOKEN),
+          getSecureItem(STORAGE_KEYS.SAVED_TOKEN_ACCOUNTS),
+          getSecureItem(STORAGE_KEYS.WEB_SESSION),
+          refreshNodeSeekCookieCache(),
+        ]);
+        if (!active) return;
+
+        let parsedWebSession: WebSession | null = null;
+        if (savedWebJson) {
+          try {
+            parsedWebSession = JSON.parse(savedWebJson) as WebSession;
+          } catch {
+            parsedWebSession = null;
+          }
+        }
+
+        const parsedAccounts = parseSavedTokenAccounts(savedAccountsRaw);
+
+        configureApiClient({
+          token: savedToken,
+          webSession: parsedWebSession,
+          host: DEFAULT_API_HOST,
+        });
+
+        setToken(savedToken);
+        savedTokenAccountsRef.current = parsedAccounts;
+        setSavedTokenAccounts(parsedAccounts);
+        setWebSession(parsedWebSession);
+        setHostState(DEFAULT_API_HOST);
+
+        // Backfill active token into saved accounts list if it was added before multi-account support
+        if (savedToken && !parsedAccounts.some((acc) => acc.token === savedToken)) {
+          void auth
+            .me(savedToken)
+            .then((member) => {
+              if (!active) return;
+              return upsertSavedAccount({
+                token: savedToken,
+                username: member.username,
+                avatar: member.avatar,
+                addedAt: Date.now(),
+              });
+            })
+            .catch(() => {
+              // ignore backfill errors
+            });
+        }
+      } catch (err) {
+        console.warn('[AuthProvider] Failed to hydrate auth state:', err);
+      } finally {
+        if (active) {
+          setIsHydrated(true);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [logoutToken, upsertSavedAccount]);
+
+  const loginWithToken = useCallback(
+    async (rawToken: string): Promise<Member> => {
+      if (loggingOutRef.current) {
+        await loggingOutRef.current;
+      }
+
+      const trimmed = rawToken.trim();
+      if (!trimmed) {
+        throw new Error('请输入有效的 Personal Access Token');
+      }
+
+      const [tokenInfo, member] = await Promise.all([auth.tokenInfo(trimmed), auth.me(trimmed)]);
+
+      await setSecureItem(STORAGE_KEYS.TOKEN, trimmed);
+      configureApiClient({ token: trimmed });
+      setToken(trimmed);
+
+      await upsertSavedAccount({
+        token: trimmed,
+        username: member.username,
+        avatar: member.avatar,
+        addedAt: Date.now(),
+      });
+
+      queryClient.setQueryData(v2exKeys.token(), tokenInfo);
+      queryClient.setQueryData(v2exKeys.me(), member);
+      void queryClient.invalidateQueries({ queryKey: v2exKeys.feeds() });
+      void queryClient.invalidateQueries({ queryKey: v2exKeys.notifications() });
+
+      return member;
+    },
+    [queryClient, upsertSavedAccount],
+  );
+
+  const switchTokenAccount = useCallback(
+    async (account: SavedTokenAccount): Promise<Member> => {
+      return loginWithToken(account.token);
+    },
+    [loginWithToken],
+  );
+
+  const removeSavedTokenAccount = useCallback(
+    async (targetToken: string) => {
+      const next = savedTokenAccountsRef.current.filter((item) => item.token !== targetToken);
+      await persistSavedAccounts(next);
+      if (token === targetToken) {
+        await logoutToken();
+      }
+    },
+    [persistSavedAccounts, token, logoutToken],
+  );
+
+  const loginWithWebSession = useCallback(
+    async (input: Omit<WebSession, 'loggedInAt'>): Promise<Member> => {
+      if (loggingOutRef.current) {
+        await loggingOutRef.current;
+      }
+
+      const nextSession: WebSession = {
+        ...input,
+        loggedInAt: Date.now(),
+      };
+
+      await setSecureItem(STORAGE_KEYS.WEB_SESSION, JSON.stringify(nextSession));
+      configureApiClient({ webSession: nextSession });
+      setWebSession(nextSession);
+
+      let member: Member;
+      try {
+        member = await members.get(nextSession.username);
+      } catch {
+        member = {
+          id: 0,
+          username: nextSession.username,
+          avatar: nextSession.avatar,
+        };
+      }
+
+      queryClient.setQueryData(v2exKeys.me(), member);
+      void queryClient.invalidateQueries({ queryKey: v2exKeys.notifications() });
+      void queryClient.invalidateQueries({ queryKey: v2exKeys.balance() });
+      void queryClient.invalidateQueries({ queryKey: v2exKeys.checkinStatus() });
+      void queryClient.invalidateQueries({
+        queryKey: v2exKeys.memberTopics(nextSession.username),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: v2exKeys.memberReplies(nextSession.username),
+      });
+
+      return member;
+    },
+    [queryClient],
+  );
+
+  const resetAppAuth = useCallback(async () => {
+    if (loggingOutRef.current) {
+      await loggingOutRef.current;
+    }
+
+    const cachedOnce = webSession?.once;
+    const task = (async () => {
+      try {
+        await queryClient.cancelQueries();
+        await auth.signout(cachedOnce);
+      } catch {
+        // Ignore network errors when clearing server/webview cookies
+      } finally {
+        await Promise.allSettled([disableBackgroundNotifications(), clearAllStorage()]);
+        configureApiClient({
+          token: null,
+          webSession: null,
+          host: DEFAULT_API_HOST,
+        });
+        setToken(null);
+        setWebSession(null);
+        savedTokenAccountsRef.current = [];
+        setSavedTokenAccounts([]);
+        setHostState(DEFAULT_API_HOST);
+        setRateLimit(null);
+        queryClient.clear();
+        loggingOutRef.current = null;
+      }
+    })();
+
+    loggingOutRef.current = task;
+    return task;
+  }, [queryClient, webSession]);
+
+  const setHost = useCallback(
+    async (_nextHost: ApiHost) => {
+      setHostState(DEFAULT_API_HOST);
+      configureApiClient({ host: DEFAULT_API_HOST });
+      void queryClient.invalidateQueries();
+    },
+    [queryClient],
+  );
+
+  const hasToken = Boolean(token);
+  const hasWeb = Boolean(webSession?.username);
+  const authMode: AuthMode =
+    hasToken && hasWeb ? 'hybrid' : hasToken ? 'token' : hasWeb ? 'web' : 'guest';
+
+  const activeTokenAccount = token
+    ? savedTokenAccounts.find((acc) => acc.token === token)
+    : undefined;
+  const activeUsername = activeTokenAccount?.username ?? webSession?.username;
+  const accountKey = activeUsername ? `user:${activeUsername.toLowerCase()}` : 'guest';
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      token,
+      webSession,
+      savedTokenAccounts,
+      accountKey,
+      hasToken,
+      hasWebSession: hasWeb,
+      authMode,
+      isAuthenticated: hasToken || hasWeb,
+      isHydrated,
+      host,
+      rateLimit,
+      loginWithToken,
+      switchTokenAccount,
+      removeSavedTokenAccount,
+      loginWithWebSession,
+      logout,
+      logoutToken,
+      resetAppAuth,
+      setHost,
+    }),
+    [
+      token,
+      webSession,
+      savedTokenAccounts,
+      accountKey,
+      hasToken,
+      hasWeb,
+      authMode,
+      isHydrated,
+      host,
+      rateLimit,
+      loginWithToken,
+      switchTokenAccount,
+      removeSavedTokenAccount,
+      loginWithWebSession,
+      logout,
+      logoutToken,
+      resetAppAuth,
+      setHost,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}

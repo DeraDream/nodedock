@@ -1,0 +1,1175 @@
+import Ionicons from '@react-native-vector-icons/ionicons';
+import * as Haptics from 'expo-haptics';
+import { AvatarImage } from '@/components/AvatarImage';
+import { router } from 'expo-router';
+import React, { useCallback, useMemo } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { DefaultTabBar, Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
+import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  useFavoriteNodes,
+  useFavoriteTopics,
+  useMemberActionState,
+  useMemberReplies,
+  useMemberTopics,
+  useMyBalance,
+  useToggleFollowMember,
+  type Member,
+  type MemberReplyItem,
+  type NodeSummary,
+  type TopicSummary,
+} from '@/api';
+import { BalanceBadge } from '@/components/BalanceBadge';
+import { EmptyState } from '@/components/EmptyState';
+import { ListFooter } from '@/components/ListFooter';
+import { MemberReplyRow } from '@/components/MemberReplyRow';
+import { ProBadge } from '@/components/ProBadge';
+import { TopicCard } from '@/components/TopicCard';
+import { useAuth } from '@/store/AuthProvider';
+import { useBrowsingHistory, type BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
+import { useModeration } from '@/store/ModerationProvider';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { radius, spacing, typography } from '@/theme/tokens';
+import { formatDate, formatViewedTime } from '@/utils/format';
+import {
+  promptSubmitModerationReport,
+  showActionMenu,
+  showReportReasonSheet,
+} from '@/utils/moderationActions';
+import { toastError, toastSuccess } from '@/utils/toast';
+
+const PROFILE_HEADER_HEIGHT = 116;
+
+function FavoriteNodeRow({
+  node,
+  onPress,
+}: {
+  node: NodeSummary;
+  onPress: (nodeName: string) => void;
+}) {
+  const { colors } = useAppTheme();
+
+  return (
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress(node.name);
+      }}
+      style={({ pressed }) => [
+        styles.favNodeRow,
+        {
+          backgroundColor: pressed ? colors.surface2 : colors.card,
+          borderBottomColor: colors.divider,
+        },
+      ]}
+    >
+      <AvatarImage
+        uri={node.avatar}
+        style={[styles.favNodeAvatar, { backgroundColor: colors.surface2 }]}
+        iconName="grid-outline"
+        iconSize={16}
+      />
+      <View style={styles.favNodeInfo}>
+        <Text
+          style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}
+          numberOfLines={1}
+        >
+          {node.title || node.name}
+        </Text>
+        <Text style={[typography.metadata, { color: colors.textTertiary }]} numberOfLines={1}>
+          /categories/{node.name}
+        </Text>
+      </View>
+      {typeof node.topics === 'number' ? (
+        <View style={[styles.favNodeBadge, { backgroundColor: colors.surface2 }]}>
+          <Text
+            style={[typography.metadata, { color: colors.textSecondary }]}
+            maxFontSizeMultiplier={1.35}
+          >
+            {node.topics}
+          </Text>
+        </View>
+      ) : null}
+      <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+    </Pressable>
+  );
+}
+
+interface MemberProfileContentProps {
+  username?: string;
+  member?: Member;
+  isLoadingMember: boolean;
+  onRefreshMember: () => void;
+  isSelf?: boolean;
+}
+
+export function MemberProfileContent({
+  username,
+  member,
+  isLoadingMember,
+  onRefreshMember,
+  isSelf = false,
+}: MemberProfileContentProps) {
+  const { colors, viewMode } = useAppTheme();
+  const { hasWebSession, webSession } = useAuth();
+  const {
+    items: rawHistoryItems,
+    isLoaded: isHistoryLoaded,
+    removeHistoryItem,
+    clearHistory,
+  } = useBrowsingHistory();
+  const { isUserBlocked, isTopicHidden, blockUser, unblockUser } = useModeration();
+  const insets = useSafeAreaInsets();
+
+  const targetUsername = member?.username ?? username ?? '';
+  const isOwnProfile =
+    isSelf ||
+    Boolean(
+      webSession?.username &&
+      targetUsername &&
+      webSession.username.toLowerCase() === targetUsername.toLowerCase(),
+    );
+
+  const { data: memberActionState } = useMemberActionState(targetUsername, !isOwnProfile);
+  const { data: myBalance } = useMyBalance(isSelf);
+  const toggleFollowMutation = useToggleFollowMember(targetUsername);
+  const isFollowing = Boolean(memberActionState?.isFollowing);
+  const isBlocked = isUserBlocked(targetUsername);
+
+  const handleMemberMore = useCallback(() => {
+    if (!targetUsername || isOwnProfile) return;
+    void Haptics.selectionAsync();
+    showActionMenu(`@${targetUsername}`, undefined, [
+      {
+        label: '举报该用户',
+        onPress: () => {
+          showReportReasonSheet(`用户 @${targetUsername}`, (reason) => {
+            void blockUser(targetUsername);
+            promptSubmitModerationReport({
+              targetType: 'member',
+              targetId: `@${targetUsername}`,
+              authorUsername: targetUsername,
+              v2exUrl:
+                member?.url ||
+                (member?.id
+                  ? `https://www.nodeseek.com/space/${member.id}`
+                  : `https://www.nodeseek.com/space/${encodeURIComponent(targetUsername)}`),
+              reason,
+            });
+          });
+        },
+      },
+      isBlocked
+        ? {
+            label: `取消屏蔽 @${targetUsername}`,
+            onPress: () => {
+              void unblockUser(targetUsername);
+              toastSuccess(`已取消屏蔽 @${targetUsername}`, {
+                iosIcon: 'checkmark.circle.fill',
+                iosIconColor: colors.brand,
+              });
+            },
+          }
+        : {
+            label: `屏蔽用户 @${targetUsername}`,
+            destructive: true,
+            onPress: () => {
+              Alert.alert(
+                `屏蔽 @${targetUsername}`,
+                '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
+                [
+                  { text: '取消', style: 'cancel' },
+                  {
+                    text: '确认屏蔽',
+                    style: 'destructive',
+                    onPress: () => {
+                      void blockUser(targetUsername);
+                      toastSuccess(`已屏蔽 @${targetUsername}`, {
+                        iosIcon: 'hand.raised.fill',
+                        iosIconColor: colors.brand,
+                      });
+                    },
+                  },
+                ],
+              );
+            },
+          },
+    ]);
+  }, [targetUsername, isOwnProfile, isBlocked, blockUser, unblockUser, colors.brand]);
+
+  const resolvedMemberId = memberActionState?.memberId ?? (member?.id || undefined);
+
+  const handleToggleFollow = useCallback(async () => {
+    if (!targetUsername || isOwnProfile || toggleFollowMutation.isPending) return;
+    if (!hasWebSession) {
+      Alert.alert('需要登录', '关注用户需要先登录 NodeSeek 账号，是否立即前往登录？', [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '去登录',
+          onPress: () => router.push({ pathname: '/web-signin', params: { mode: 'web' } }),
+        },
+      ]);
+      return;
+    }
+
+    const nextFollowing = !isFollowing;
+    void Haptics.selectionAsync();
+    try {
+      await toggleFollowMutation.mutateAsync({
+        currentlyFollowing: isFollowing,
+        memberId: resolvedMemberId,
+      });
+      toastSuccess(nextFollowing ? `已关注 ${targetUsername}` : '已取消关注', {
+        iosIcon: nextFollowing ? 'person.badge.plus' : 'person.badge.minus',
+        iosIconColor: colors.brand,
+      });
+    } catch (err) {
+      toastError(
+        nextFollowing ? '关注失败' : '取消关注失败',
+        err instanceof Error ? err.message : '请稍后重试',
+      );
+    }
+  }, [
+    targetUsername,
+    isOwnProfile,
+    toggleFollowMutation,
+    hasWebSession,
+    isFollowing,
+    resolvedMemberId,
+    colors.brand,
+  ]);
+
+  const {
+    data: topicsData,
+    isLoading: isLoadingTopics,
+    isRefetching: isRefetchingTopics,
+    isFetchingNextPage: isFetchingMoreTopics,
+    hasNextPage: hasMoreTopics,
+    error: topicsError,
+    refetch: refetchTopics,
+    fetchNextPage: fetchMoreTopics,
+  } = useMemberTopics(username);
+
+  const topics = useMemo<TopicSummary[]>(() => {
+    if (!isOwnProfile && isBlocked) return [];
+    const all = topicsData?.pages.flatMap((p) => p.items) ?? [];
+    const seen = new Set<number>();
+    return all.filter((item) => {
+      if (seen.has(item.id)) return false;
+      if (isTopicHidden(item.id)) return false;
+      if (!isOwnProfile && isUserBlocked(item.member?.username)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [topicsData, isOwnProfile, isBlocked, isTopicHidden, isUserBlocked]);
+
+  const {
+    data: repliesData,
+    isLoading: isLoadingReplies,
+    isRefetching: isRefetchingReplies,
+    isFetchingNextPage: isFetchingMoreReplies,
+    hasNextPage: hasMoreReplies,
+    error: repliesError,
+    refetch: refetchReplies,
+    fetchNextPage: fetchMoreReplies,
+  } = useMemberReplies(username);
+
+  const replies = useMemo<MemberReplyItem[]>(() => {
+    if (!isOwnProfile && isBlocked) return [];
+    const all = repliesData?.pages.flatMap((p) => p.items) ?? [];
+    return all.filter((item) => !isTopicHidden(item.topicId));
+  }, [repliesData, isOwnProfile, isBlocked, isTopicHidden]);
+  const repliesPrivate = Boolean(repliesData?.pages[0]?.isPrivate);
+
+  const {
+    data: favTopicsData,
+    isLoading: isLoadingFavTopics,
+    isRefetching: isRefetchingFavTopics,
+    isFetchingNextPage: isFetchingMoreFavTopics,
+    hasNextPage: hasMoreFavTopics,
+    error: favTopicsError,
+    refetch: refetchFavTopics,
+    fetchNextPage: fetchMoreFavTopics,
+  } = useFavoriteTopics(isSelf);
+
+  const favTopics = useMemo<TopicSummary[]>(() => {
+    const all = favTopicsData?.pages.flatMap((p) => p.items) ?? [];
+    const seen = new Set<number>();
+    return all.filter((item) => {
+      if (seen.has(item.id)) return false;
+      if (isTopicHidden(item.id)) return false;
+      if (isUserBlocked(item.member?.username)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [favTopicsData, isTopicHidden, isUserBlocked]);
+
+  const {
+    data: favNodes = [],
+    isLoading: isLoadingFavNodes,
+    isRefetching: isRefetchingFavNodes,
+    error: favNodesError,
+    refetch: refetchFavNodes,
+  } = useFavoriteNodes(isSelf);
+
+  const historyItems = useMemo<BrowsingHistoryItem[]>(() => {
+    if (!isSelf) return [];
+    return rawHistoryItems.filter(
+      (item) => !isTopicHidden(item.id) && !isUserBlocked(item.member?.username),
+    );
+  }, [isSelf, rawHistoryItems, isTopicHidden, isUserBlocked]);
+
+  const handleOpenTopic = useCallback((topic: TopicSummary) => {
+    router.push({ pathname: '/topic/[id]', params: { id: String(topic.id) } });
+  }, []);
+
+  const handleOpenNode = useCallback((nodeName: string) => {
+    router.push({ pathname: '/node/[name]', params: { name: nodeName } });
+  }, []);
+
+  const handleOpenMember = useCallback((memberUsername: string) => {
+    router.push({ pathname: '/member/[username]', params: { username: memberUsername } });
+  }, []);
+
+  const handleOpenReplyTopic = useCallback((item: MemberReplyItem) => {
+    router.push({ pathname: '/topic/[id]', params: { id: String(item.topicId) } });
+  }, []);
+
+  const handleHistoryLongPress = useCallback(
+    (topic: TopicSummary) => {
+      showActionMenu(topic.title, undefined, [
+        {
+          label: '打开主题',
+          onPress: () => handleOpenTopic(topic),
+        },
+        {
+          label: '删除此条记录',
+          destructive: true,
+          onPress: () => {
+            removeHistoryItem(topic.id);
+            toastSuccess('已删除该条浏览记录');
+          },
+        },
+      ]);
+    },
+    [handleOpenTopic, removeHistoryItem],
+  );
+
+  const handleConfirmClearHistory = useCallback(() => {
+    if (historyItems.length === 0) return;
+    void Haptics.selectionAsync();
+    Alert.alert('清空浏览历史', `确定要清空全部 ${historyItems.length} 条本地浏览记录吗？`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '确认清空',
+        style: 'destructive',
+        onPress: () => {
+          void clearHistory();
+          toastSuccess('已清空浏览历史');
+        },
+      },
+    ]);
+  }, [historyItems.length, clearHistory]);
+
+  const renderHeader = useCallback(
+    () => (
+      <View
+        style={[
+          styles.profileCard,
+          { backgroundColor: colors.card, borderBottomColor: colors.divider },
+        ]}
+      >
+        <AvatarImage
+          uri={member?.avatar}
+          style={[styles.avatar, { backgroundColor: colors.surface2 }]}
+          iconSize={28}
+          transition={150}
+        />
+
+        <View style={styles.profileInfo}>
+          <View style={styles.topRow}>
+            <View style={styles.nameBalanceRow}>
+              <Text
+                style={[typography.largeTitle, { color: colors.textPrimary, flexShrink: 1 }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {member?.username ?? username ?? (isLoadingMember ? '加载中...' : 'NodeSeek 用户')}
+              </Text>
+              {member?.isPro ? <ProBadge /> : null}
+              {isSelf && myBalance ? <BalanceBadge balance={myBalance} /> : null}
+            </View>
+
+            {!isOwnProfile && targetUsername ? (
+              <View style={styles.headerActions}>
+                <Pressable
+                  disabled={toggleFollowMutation.isPending}
+                  onPress={() => void handleToggleFollow()}
+                  style={({ pressed }) => [
+                    styles.followBtn,
+                    isFollowing
+                      ? {
+                          backgroundColor: colors.surface2,
+                          borderColor: colors.divider,
+                        }
+                      : {
+                          backgroundColor: colors.brand,
+                          borderColor: colors.brand,
+                        },
+                    { opacity: pressed || toggleFollowMutation.isPending ? 0.72 : 1 },
+                  ]}
+                >
+                  {toggleFollowMutation.isPending ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={isFollowing ? colors.textSecondary : '#FFFFFF'}
+                    />
+                  ) : (
+                    <Text
+                      style={[
+                        typography.metadata,
+                        {
+                          color: isFollowing ? colors.textSecondary : '#FFFFFF',
+                          fontWeight: '600',
+                        },
+                      ]}
+                      maxFontSizeMultiplier={1.35}
+                    >
+                      {isFollowing ? '已关注' : '+ 关注'}
+                    </Text>
+                  )}
+                </Pressable>
+
+                {member?.id ? (
+                  <Pressable
+                    hitSlop={8}
+                    accessibilityLabel="发私信"
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      router.push({
+                        pathname: '/message/[uid]',
+                        params: { uid: String(member.id), name: targetUsername },
+                      });
+                    }}
+                    style={({ pressed }) => [
+                      styles.moreBtn,
+                      {
+                        backgroundColor: colors.surface2,
+                        borderColor: colors.divider,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.textPrimary} />
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  hitSlop={8}
+                  accessibilityLabel="更多操作"
+                  onPress={handleMemberMore}
+                  style={({ pressed }) => [
+                    styles.moreBtn,
+                    {
+                      backgroundColor: isBlocked ? `${colors.alert}18` : colors.surface2,
+                      borderColor: isBlocked ? colors.alert : colors.divider,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={isBlocked ? 'ban' : 'ellipsis-horizontal'}
+                    size={15}
+                    color={isBlocked ? colors.alert : colors.textSecondary}
+                  />
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+          {member?.tagline || member?.bio ? (
+            <Text style={[typography.body, { color: colors.textSecondary }]} numberOfLines={2}>
+              {member.tagline || member.bio}
+            </Text>
+          ) : null}
+          <View style={styles.metaRow}>
+            {member?.id ? (
+              <Text
+                style={[typography.metadata, { color: colors.textTertiary }]}
+                maxFontSizeMultiplier={1.35}
+              >
+                第 {member.id} 号会员
+              </Text>
+            ) : null}
+            {member?.created ? (
+              <Text
+                style={[typography.metadata, { color: colors.textTertiary }]}
+                maxFontSizeMultiplier={1.35}
+              >
+                {member?.id ? '• ' : ''}加入于 {formatDate(member.created)}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      </View>
+    ),
+    [
+      colors,
+      member,
+      username,
+      isLoadingMember,
+      isOwnProfile,
+      isSelf,
+      myBalance,
+      targetUsername,
+      isFollowing,
+      isBlocked,
+      toggleFollowMutation.isPending,
+      handleToggleFollow,
+      handleMemberMore,
+    ],
+  );
+
+  const renderTabBar = useCallback(
+    (props: TabBarRenderProps) => (
+      <DefaultTabBar
+        {...props}
+        scrollable={isSelf}
+        activeColor={colors.brand}
+        inactiveColor={colors.textSecondary}
+        indicatorColor={colors.brand}
+        indicatorStyle={{
+          height: 2.5,
+          borderRadius: 2,
+        }}
+        style={{
+          backgroundColor: colors.card,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.divider,
+        }}
+        tabStyle={isSelf ? styles.selfTabItem : undefined}
+        labelStyle={styles.tabLabel}
+      />
+    ),
+    [isSelf, colors.brand, colors.textSecondary, colors.card, colors.divider],
+  );
+
+  const topicsLabel = isSelf ? '我的主题' : '主题';
+  const repliesLabel = isSelf ? '我的回复' : '回复';
+  const topicsPageCount = topicsData?.pages.length ?? 0;
+  const showTopicsV1FooterAction =
+    topicsPageCount === 1 && topics.length >= 10 && Boolean(hasMoreTopics);
+
+  return (
+    <Tabs.Container
+      lazy
+      renderHeader={renderHeader}
+      renderTabBar={renderTabBar}
+      headerBackgroundColor={colors.card}
+      headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
+      onTabChange={() => {
+        void Haptics.selectionAsync();
+      }}
+    >
+      <Tabs.Tab name="topics" label={topicsLabel}>
+        <TabLegendList
+          data={topics}
+          keyExtractor={(item) => String(item.id)}
+          recycleItems
+          estimatedItemSize={viewMode === 'card' ? 104 : 76}
+          style={{ backgroundColor: colors.canvas }}
+          contentContainerStyle={[
+            viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
+            { paddingBottom: insets.bottom + spacing.xl },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetchingTopics && !isFetchingMoreTopics}
+              onRefresh={() => {
+                onRefreshMember();
+                void refetchTopics();
+              }}
+              tintColor={colors.brand}
+            />
+          }
+          renderItem={({ item }) => (
+            <TopicCard
+              topic={item}
+              onPress={handleOpenTopic}
+              onPressNode={handleOpenNode}
+              showPreview={false}
+            />
+          )}
+          onEndReached={() => {
+            if (topicsPageCount > 1 && hasWebSession && hasMoreTopics && !isFetchingMoreTopics) {
+              void fetchMoreTopics();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListEmptyComponent={
+            !isOwnProfile && isBlocked ? (
+              <EmptyState
+                icon="ban-outline"
+                title={`已屏蔽 @${targetUsername}`}
+                description="你已屏蔽该用户，其发布的主题与回复均已隐藏。"
+                actionLabel="取消屏蔽"
+                onAction={() => {
+                  void unblockUser(targetUsername);
+                  toastSuccess(`已取消屏蔽 @${targetUsername}`);
+                }}
+              />
+            ) : isLoadingMember || isLoadingTopics ? (
+              <EmptyState loading title="正在加载主题..." />
+            ) : topicsError ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title="加载主题失败"
+                description={topicsError instanceof Error ? topicsError.message : '请稍后重试'}
+                actionLabel="重试"
+                onAction={() => void refetchTopics()}
+              />
+            ) : (
+              <EmptyState
+                icon="document-text-outline"
+                title="暂无发布的主题"
+                description={
+                  isSelf
+                    ? '你在 NodeSeek 发布的公开主题会显示在这里'
+                    : '该用户暂无公开主题或已隐藏主题列表'
+                }
+              />
+            )
+          }
+          ListFooterComponent={
+            showTopicsV1FooterAction ? (
+              <View style={styles.v1FooterContainer}>
+                {hasWebSession ? (
+                  <Pressable
+                    onPress={() => {
+                      if (!isFetchingMoreTopics) {
+                        void Haptics.selectionAsync();
+                        void fetchMoreTopics();
+                      }
+                    }}
+                    disabled={isFetchingMoreTopics}
+                    style={({ pressed }) => [
+                      styles.v1FooterButton,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.divider,
+                        opacity: pressed || isFetchingMoreTopics ? 0.72 : 1,
+                      },
+                    ]}
+                  >
+                    {isFetchingMoreTopics ? (
+                      <ActivityIndicator size="small" color={colors.brand} />
+                    ) : (
+                      <Text
+                        style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}
+                      >
+                        查看更多主题
+                      </Text>
+                    )}
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      router.push({ pathname: '/web-signin', params: { mode: 'web' } });
+                    }}
+                    style={({ pressed }) => [
+                      styles.v1FooterHintCard,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.divider,
+                        opacity: pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="globe-outline" size={16} color={colors.brand} />
+                    <Text style={[typography.metadata, { color: colors.textSecondary, flex: 1 }]}>
+                      如需查看更多主题，请使用网页登录
+                    </Text>
+                    <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
+                      去登录
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : (
+              <ListFooter
+                isLoadingMore={isFetchingMoreTopics}
+                hasMore={Boolean(hasMoreTopics)}
+                hasItems={topics.length > 0}
+                endLabel="已加载全部主题"
+              />
+            )
+          }
+        />
+      </Tabs.Tab>
+
+      <Tabs.Tab name="replies" label={repliesLabel}>
+        <TabLegendList
+          data={replies}
+          keyExtractor={(item) => item.id}
+          recycleItems
+          estimatedItemSize={108}
+          style={{ backgroundColor: colors.canvas }}
+          contentContainerStyle={[
+            viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
+            { paddingBottom: insets.bottom + spacing.xl },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetchingReplies && !isFetchingMoreReplies}
+              onRefresh={() => {
+                onRefreshMember();
+                void refetchReplies();
+              }}
+              tintColor={colors.brand}
+            />
+          }
+          renderItem={({ item }) => <MemberReplyRow item={item} onPress={handleOpenReplyTopic} />}
+          onEndReached={() => {
+            if (hasMoreReplies && !isFetchingMoreReplies) {
+              void fetchMoreReplies();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListEmptyComponent={
+            !isOwnProfile && isBlocked ? (
+              <EmptyState
+                icon="ban-outline"
+                title={`已屏蔽 @${targetUsername}`}
+                description="你已屏蔽该用户，其发布的主题与回复均已隐藏。"
+                actionLabel="取消屏蔽"
+                onAction={() => {
+                  void unblockUser(targetUsername);
+                  toastSuccess(`已取消屏蔽 @${targetUsername}`);
+                }}
+              />
+            ) : isLoadingMember || isLoadingReplies ? (
+              <EmptyState loading title="正在加载回复..." />
+            ) : repliesPrivate ? (
+              <EmptyState
+                icon="lock-closed-outline"
+                title="回复列表已隐藏"
+                description={
+                  isSelf
+                    ? '当前账号在 NodeSeek 隐私设置中隐藏了公开回复列表。'
+                    : '该用户在 NodeSeek 隐私设置中隐藏了公开回复列表。'
+                }
+              />
+            ) : repliesError ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title="加载回复失败"
+                description={repliesError instanceof Error ? repliesError.message : '请稍后重试'}
+                actionLabel="重试"
+                onAction={() => void refetchReplies()}
+              />
+            ) : (
+              <EmptyState
+                icon="chatbubbles-outline"
+                title="暂无回复记录"
+                description={
+                  isSelf ? '你在 NodeSeek 发布的公开回复会显示在这里' : '该用户暂无公开回复记录'
+                }
+              />
+            )
+          }
+          ListFooterComponent={
+            <ListFooter
+              isLoadingMore={isFetchingMoreReplies}
+              hasMore={Boolean(hasMoreReplies)}
+              hasItems={replies.length > 0}
+              endLabel="已加载全部回复"
+            />
+          }
+        />
+      </Tabs.Tab>
+
+      {isSelf ? (
+        <Tabs.Tab name="favorite-topics" label="主题收藏">
+          <TabLegendList
+            data={hasWebSession ? favTopics : []}
+            keyExtractor={(item) => String(item.id)}
+            recycleItems
+            estimatedItemSize={viewMode === 'card' ? 104 : 76}
+            style={{ backgroundColor: colors.canvas }}
+            contentContainerStyle={[
+              viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
+              { paddingBottom: insets.bottom + spacing.xl },
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetchingFavTopics && !isFetchingMoreFavTopics}
+                onRefresh={() => {
+                  if (hasWebSession) {
+                    void refetchFavTopics();
+                  }
+                }}
+                tintColor={colors.brand}
+              />
+            }
+            renderItem={({ item }) => (
+              <TopicCard
+                topic={item}
+                onPress={handleOpenTopic}
+                onPressNode={handleOpenNode}
+                showPreview={false}
+              />
+            )}
+            onEndReached={() => {
+              if (hasWebSession && hasMoreFavTopics && !isFetchingMoreFavTopics) {
+                void fetchMoreFavTopics();
+              }
+            }}
+            onEndReachedThreshold={0.4}
+            ListEmptyComponent={
+              !hasWebSession ? (
+                <EmptyState
+                  icon="globe-outline"
+                  title="需要网页登录"
+                  description="查看收藏的主题需要先登录 NodeSeek 账号"
+                  actionLabel="前往网页登录"
+                  onAction={() => router.push({ pathname: '/web-signin', params: { mode: 'web' } })}
+                />
+              ) : isLoadingFavTopics ? (
+                <EmptyState loading title="正在加载收藏的主题..." />
+              ) : favTopicsError ? (
+                <EmptyState
+                  icon="cloud-offline-outline"
+                  title="加载主题收藏失败"
+                  description={
+                    favTopicsError instanceof Error ? favTopicsError.message : '请稍后重试'
+                  }
+                  actionLabel="重试"
+                  onAction={() => void refetchFavTopics()}
+                />
+              ) : (
+                <EmptyState
+                  icon="bookmark-outline"
+                  title="暂无收藏的主题"
+                  description="在帖子底部点击收藏后，会显示在这里"
+                />
+              )
+            }
+            ListFooterComponent={
+              hasWebSession ? (
+                <ListFooter
+                  isLoadingMore={isFetchingMoreFavTopics}
+                  hasMore={Boolean(hasMoreFavTopics)}
+                  hasItems={favTopics.length > 0}
+                  endLabel="已加载全部收藏主题"
+                />
+              ) : null
+            }
+          />
+        </Tabs.Tab>
+      ) : null}
+
+      {isSelf ? (
+        <Tabs.Tab name="favorite-nodes" label="节点收藏">
+          <TabLegendList
+            data={hasWebSession ? favNodes : []}
+            keyExtractor={(item: NodeSummary) => item.name}
+            recycleItems
+            estimatedItemSize={64}
+            style={{ backgroundColor: colors.canvas }}
+            contentContainerStyle={[
+              styles.favNodesContent,
+              { paddingBottom: insets.bottom + spacing.xl },
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={isRefetchingFavNodes}
+                onRefresh={() => {
+                  if (hasWebSession) {
+                    void refetchFavNodes();
+                  }
+                }}
+                tintColor={colors.brand}
+              />
+            }
+            renderItem={({ item }: { item: NodeSummary }) => (
+              <FavoriteNodeRow node={item} onPress={handleOpenNode} />
+            )}
+            ListEmptyComponent={
+              !hasWebSession ? (
+                <EmptyState
+                  icon="globe-outline"
+                  title="需要网页登录"
+                  description="查看常用板块需要先登录 NodeSeek 账号"
+                  actionLabel="前往网页登录"
+                  onAction={() => router.push({ pathname: '/web-signin', params: { mode: 'web' } })}
+                />
+              ) : isLoadingFavNodes ? (
+                <EmptyState loading title="正在加载收藏的节点..." />
+              ) : favNodesError ? (
+                <EmptyState
+                  icon="cloud-offline-outline"
+                  title="加载节点收藏失败"
+                  description={
+                    favNodesError instanceof Error ? favNodesError.message : '请稍后重试'
+                  }
+                  actionLabel="重试"
+                  onAction={() => void refetchFavNodes()}
+                />
+              ) : (
+                <EmptyState
+                  icon="grid-outline"
+                  title="暂无收藏的节点"
+                  description="在 NodeSeek 常用的板块会显示在这里"
+                />
+              )
+            }
+          />
+        </Tabs.Tab>
+      ) : null}
+
+      {isSelf ? (
+        <Tabs.Tab name="history" label="浏览历史">
+          <TabLegendList
+            data={historyItems}
+            keyExtractor={(item) => String(item.id)}
+            recycleItems
+            estimatedItemSize={viewMode === 'card' ? 104 : 76}
+            style={{ backgroundColor: colors.canvas }}
+            contentContainerStyle={[
+              viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
+              { paddingBottom: insets.bottom + spacing.xl },
+            ]}
+            ListHeaderComponent={
+              historyItems.length > 0 ? (
+                <View style={styles.historyHeaderBar}>
+                  <Text
+                    style={[typography.metadata, { color: colors.textTertiary, flex: 1 }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.35}
+                  >
+                    共 {historyItems.length} 条记录 · 长按单条可删除
+                  </Text>
+                  <Pressable
+                    hitSlop={8}
+                    onPress={handleConfirmClearHistory}
+                    style={({ pressed }) => [
+                      styles.historyClearBtn,
+                      { opacity: pressed ? 0.65 : 1 },
+                    ]}
+                  >
+                    <Ionicons name="trash-outline" size={13} color={colors.textSecondary} />
+                    <Text
+                      style={[typography.metadata, { color: colors.textSecondary }]}
+                      maxFontSizeMultiplier={1.35}
+                    >
+                      清空
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null
+            }
+            renderItem={({ item }) => (
+              <TopicCard
+                topic={item}
+                onPress={handleOpenTopic}
+                onLongPress={handleHistoryLongPress}
+                onPressNode={handleOpenNode}
+                onPressMember={handleOpenMember}
+                showPreview={false}
+                timestampLabel={formatViewedTime(item.viewedAt)}
+              />
+            )}
+            ListEmptyComponent={
+              !isHistoryLoaded ? (
+                <EmptyState loading title="正在加载浏览历史..." />
+              ) : (
+                <EmptyState
+                  icon="time-outline"
+                  title="暂无浏览历史"
+                  description="浏览过的主题会自动保存在本地，方便随时回看"
+                />
+              )
+            }
+            ListFooterComponent={
+              <ListFooter
+                isLoadingMore={false}
+                hasMore={false}
+                hasItems={historyItems.length > 0}
+                endLabel="仅保留最近 200 条浏览记录"
+              />
+            }
+          />
+        </Tabs.Tab>
+      ) : null}
+    </Tabs.Container>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerContainer: {
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  profileCard: {
+    minHeight: PROFILE_HEADER_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    gap: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  avatar: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+  },
+  avatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  nameBalanceRow: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  followBtn: {
+    minWidth: 68,
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 6,
+    rowGap: 2,
+    marginTop: 2,
+  },
+  selfTabItem: {
+    paddingHorizontal: 11,
+  },
+  tabLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  historyHeaderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xs,
+  },
+  historyClearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+  },
+  cardListContent: {
+    paddingVertical: spacing.sm,
+    paddingBottom: spacing.xl,
+  },
+  classicListContent: {
+    paddingBottom: spacing.xl,
+  },
+  footerLoading: {
+    paddingVertical: spacing.lg,
+    alignItems: 'center',
+  },
+  v1FooterContainer: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  v1FooterButton: {
+    minHeight: 42,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  v1FooterHintCard: {
+    minHeight: 44,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  favNodesContent: {
+    paddingTop: spacing.xs,
+  },
+  favNodeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  favNodeAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+  },
+  favNodeAvatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  favNodeInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  favNodeBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+});

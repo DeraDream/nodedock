@@ -1,0 +1,334 @@
+import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
+
+import { isCloudflareChallengeHtml, WEB_USER_AGENT } from '@/api/client';
+import { DEFAULT_API_HOST } from '@/api/config';
+import {
+  getCachedNodeSeekCookieHeader,
+  getNativeCookieHeader,
+  getNodeSeekCookieVersion,
+  setCachedNodeSeekCookieHeader,
+  subscribeNodeSeekCookieHeader,
+  syncWebViewCookies,
+} from '@/utils/cookieBridge';
+
+export { getCachedNodeSeekCookieHeader, setCachedNodeSeekCookieHeader };
+
+const IMAGE_ACCEPT_HEADER =
+  'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
+const NODESEEK_REFERER = `${DEFAULT_API_HOST}/`;
+
+let inflightRefresh: Promise<string> | null = null;
+
+const recoveredUriCache = new Map<string, string>();
+const inflightRecoveryMap = new Map<string, Promise<string | null>>();
+let lastClearedVersion = 0;
+
+function ensureRecoveryCacheFresh() {
+  const currentVer = getNodeSeekCookieVersion();
+  if (currentVer !== lastClearedVersion) {
+    lastClearedVersion = currentVer;
+    recoveredUriCache.clear();
+  }
+}
+
+export async function refreshNodeSeekCookieCache(): Promise<string> {
+  if (Platform.OS === 'web') return '';
+  if (inflightRefresh) return inflightRefresh;
+
+  inflightRefresh = (async () => {
+    try {
+      await syncWebViewCookies('nodeseek.com');
+      return await getNativeCookieHeader('nodeseek.com');
+    } catch {
+      return getCachedNodeSeekCookieHeader();
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+
+  return inflightRefresh;
+}
+
+export function useNodeSeekCookieVersion(): number {
+  const [version, setVersion] = useState(getNodeSeekCookieVersion);
+
+  useEffect(() => {
+    setVersion(getNodeSeekCookieVersion());
+    const unsubscribe = subscribeNodeSeekCookieHeader(() => {
+      ensureRecoveryCacheFresh();
+      setVersion(getNodeSeekCookieVersion());
+    });
+    if (!getCachedNodeSeekCookieHeader() && Platform.OS !== 'web') {
+      void refreshNodeSeekCookieCache();
+    }
+    return unsubscribe;
+  }, []);
+
+  return version;
+}
+
+export function isNodeSeekDomainUrl(rawUri?: string | null): boolean {
+  if (!rawUri) return false;
+  try {
+    const host = new URL(rawUri).hostname.toLowerCase();
+    return host === 'nodeseek.com' || host.endsWith('.nodeseek.com');
+  } catch {
+    return rawUri.includes('nodeseek.com');
+  }
+}
+
+export function isNodeSeekStickerUrl(rawUri?: string | null): boolean {
+  if (!rawUri) return false;
+  return /\/static\/image\/sticker\//i.test(rawUri);
+}
+
+export function buildNodeSeekImageHeaders(rawUri?: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent': WEB_USER_AGENT,
+    Referer: NODESEEK_REFERER,
+    Accept: IMAGE_ACCEPT_HEADER,
+  };
+
+  const cookieHeader = getCachedNodeSeekCookieHeader();
+  if (cookieHeader && (!rawUri || isNodeSeekDomainUrl(rawUri))) {
+    headers.Cookie = cookieHeader;
+  }
+
+  return headers;
+}
+
+export function buildNodeSeekImageSource(rawUri: string): {
+  uri: string;
+  headers?: Record<string, string>;
+  cacheKey?: string;
+} {
+  if (!rawUri || rawUri.startsWith('data:') || rawUri.startsWith('file:')) {
+    return { uri: rawUri };
+  }
+  ensureRecoveryCacheFresh();
+  const recovered = recoveredUriCache.get(rawUri);
+  if (recovered?.startsWith('data:')) {
+    return { uri: recovered, cacheKey: `${rawUri}#svg` };
+  }
+  const targetUri = recovered ?? rawUri;
+  return {
+    uri: targetUri,
+    headers: buildNodeSeekImageHeaders(rawUri),
+    cacheKey: rawUri,
+  };
+}
+
+function encodeUtf8ToBase64(text: string): string {
+  if (typeof TextEncoder !== 'undefined') {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+  return btoa(
+    encodeURIComponent(text).replace(/%([0-9A-F]{2})/g, (_m, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    ),
+  );
+}
+
+function clampByte(n: number): number {
+  return Math.min(255, Math.max(0, Math.round(n)));
+}
+
+function clampAlpha(n: number): number {
+  return Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000;
+}
+
+/**
+ * 规范化 NodeSeek 默认 SVG 头像与 report.check.place 测评 SVG，
+ * 消除 CoreSVG 不支持的 `<pattern>`、`rgba(...)`、`ch`/`em` 相对单位及缺失宽高属性。
+ */
+export function normalizeSvgMarkup(rawSvg: string): string {
+  let svg = rawSvg.trim();
+  const svgStart = svg.search(/<svg\b/i);
+  if (svgStart > 0) {
+    svg = svg.slice(svgStart);
+  }
+
+  // 1. Remove <pattern id="..."> blocks and replace url(#id) paint servers
+  const patternIds: string[] = [];
+  svg = svg.replace(
+    /<pattern\b[^>]*\bid\s*=\s*['"]([^'"]+)['"][^>]*>[\s\S]*?<\/pattern>/gi,
+    (_m, id: string) => {
+      patternIds.push(id);
+      return '';
+    },
+  );
+  for (const id of patternIds) {
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const paintRef = new RegExp(`\\b(fill|stroke)\\s*=\\s*(["'])url\\(#${escaped}\\)\\2`, 'gi');
+    svg = svg.replace(paintRef, '$1="none"');
+  }
+
+  // 2. Convert fill="rgba(r,g,b,a)" -> fill="rgb(r,g,b)" fill-opacity="a"
+  svg = svg.replace(
+    /\b(fill|stroke|stop-color)\s*=\s*(["'])rgba\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d?(?:\.\d+)?)\s*\)\2/gi,
+    (_m, attr: string, quote: string, r: string, g: string, b: string, a: string) => {
+      const lower = attr.toLowerCase();
+      const opacityAttr =
+        lower === 'stroke'
+          ? 'stroke-opacity'
+          : lower === 'stop-color'
+            ? 'stop-opacity'
+            : 'fill-opacity';
+      return `${attr}=${quote}rgb(${clampByte(Number(r))},${clampByte(Number(g))},${clampByte(Number(b))})${quote} ${opacityAttr}=${quote}${clampAlpha(Number(a))}${quote}`;
+    },
+  );
+
+  // 3. Evaluate simple template expressions like { 10 + 20 }
+  svg = svg.replace(
+    /\{\s*(-?\d+(?:\.\d+)?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)\s*\}/g,
+    (_m, lhsStr: string, op: string, rhsStr: string) => {
+      const lhs = Number(lhsStr);
+      const rhs = Number(rhsStr);
+      let val: number | null = null;
+      if (op === '+') val = lhs + rhs;
+      else if (op === '-') val = lhs - rhs;
+      else if (op === '*') val = lhs * rhs;
+      else if (op === '/' && rhs !== 0) val = lhs / rhs;
+      return val !== null && Number.isFinite(val)
+        ? String(Math.round(val * 1000) / 1000)
+        : _m;
+    },
+  );
+
+  // 4. Unquote CSS lengths (: "14px" -> : 14px)
+  svg = svg.replace(/(:\s*)"(-?\d+(?:\.\d+)?(?:px|pt|em|ch|%)?)"/gi, '$1$2');
+
+  // 5. Convert font-relative ch/em units (used by report.check.place SVGs) to px
+  const fontSizeMatch = svg.match(/font-size\s*:\s*(\d+(?:\.\d+)?)px\b/i);
+  const baseFontSize =
+    fontSizeMatch && Number(fontSizeMatch[1]) > 0 ? Number(fontSizeMatch[1]) : 14;
+  const chWidth = baseFontSize * 0.6;
+  svg = svg.replace(/(?<![A-Za-z])(-?\d+(?:\.\d+)?)(ch|em)\b/gi, (_m, numStr: string, unit: string) => {
+    const factor = unit.toLowerCase() === 'ch' ? chWidth : baseFontSize;
+    const px = Math.round(Number(numStr) * factor * 100) / 100;
+    return `${px}px`;
+  });
+
+  // 6. Ensure <svg> open tag has explicit width/height if only viewBox is present
+  svg = svg.replace(/<svg\b([^>]*)>/i, (openTag, attrs: string) => {
+    const hasWidth = /\bwidth\s*=/i.test(attrs);
+    const hasHeight = /\bheight\s*=/i.test(attrs);
+    if (hasWidth && hasHeight) return openTag;
+    const vbMatch = attrs.match(
+      /\bviewBox\s*=\s*["']\s*-?\d+(?:\.\d+)?[\s,]+-?\d+(?:\.\d+)?[\s,]+(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)\s*["']/i,
+    );
+    const w = vbMatch?.[1] ?? '128';
+    const h = vbMatch?.[2] ?? '128';
+    const extraW = hasWidth ? '' : ` width="${w}"`;
+    const extraH = hasHeight ? '' : ` height="${h}"`;
+    return `<svg${attrs}${extraW}${extraH}>`;
+  });
+
+  return svg;
+}
+
+function looksLikeSvgText(text: string): boolean {
+  const head = text.slice(0, 600).trimStart();
+  if (!head) return false;
+  if (/^<!doctype\s+html/i.test(head) || /^<html\b/i.test(head)) return false;
+  return /^<svg\b/i.test(head) || (/^<\?xml\b/i.test(head) && /<svg\b/i.test(head));
+}
+
+function probeImageTextViaXhr(uri: string): Promise<{
+  status: number;
+  contentType: string;
+  headText: string;
+  fullText: string;
+}> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', uri, true);
+    xhr.withCredentials = true;
+    xhr.timeout = 12_000;
+
+    const headers = buildNodeSeekImageHeaders(uri);
+    for (const [k, v] of Object.entries(headers)) {
+      try {
+        xhr.setRequestHeader(k, v);
+      } catch {
+        // ignore restricted headers on web
+      }
+    }
+
+    xhr.onload = () => {
+      const fullText = typeof xhr.responseText === 'string' ? xhr.responseText : '';
+      const contentType = xhr.getResponseHeader('content-type') ?? '';
+      resolve({
+        status: xhr.status,
+        contentType,
+        headText: fullText.slice(0, 800),
+        fullText,
+      });
+    };
+    xhr.onerror = () => reject(new Error('XHR network error'));
+    xhr.ontimeout = () => reject(new Error('XHR timeout'));
+    xhr.send();
+  });
+}
+
+/**
+ * 当 `expo-image` 首次解码失败（如 `/avatar/{uid}.png` 返回未规范化 SVG，或冷启动 Cookie 尚未同步）时：
+ * 1. 先同步 WebView Cookie 到原生 `HTTPCookieStorage` 并刷新缓存；
+ * 2. 若返回内容是 SVG，自动做兼容性规范化并转为 `data:image/svg+xml;base64,...`；
+ * 3. 若返回的是正常二进制位图（非 Cloudflare HTML），附加重试标记以新 Cookie 重新加载。
+ */
+export async function recoverSvgOrProtectedImageUri(rawUri: string): Promise<string | null> {
+  if (!rawUri || rawUri.startsWith('data:') || rawUri.startsWith('file:')) {
+    return null;
+  }
+
+  const cached = recoveredUriCache.get(rawUri);
+  if (cached) return cached;
+
+  const existing = inflightRecoveryMap.get(rawUri);
+  if (existing) return existing;
+
+  const task = (async (): Promise<string | null> => {
+    try {
+      await refreshNodeSeekCookieCache();
+      const probed = await probeImageTextViaXhr(rawUri);
+      if (probed.status < 200 || probed.status >= 300) {
+        return null;
+      }
+
+      const ctLower = probed.contentType.toLowerCase();
+      if (ctLower.includes('text/html') || isCloudflareChallengeHtml(probed.headText)) {
+        return null;
+      }
+
+      if (ctLower.includes('svg') || looksLikeSvgText(probed.fullText)) {
+        const normalizedSvg = normalizeSvgMarkup(probed.fullText);
+        const dataUri = `data:image/svg+xml;base64,${encodeUtf8ToBase64(normalizedSvg)}`;
+        recoveredUriCache.set(rawUri, dataUri);
+        return dataUri;
+      }
+
+      if (ctLower.startsWith('image/')) {
+        const sep = rawUri.includes('?') ? '&' : '?';
+        const retried = `${rawUri}${sep}_nsr=${getNodeSeekCookieVersion() || 1}`;
+        recoveredUriCache.set(rawUri, retried);
+        return retried;
+      }
+
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inflightRecoveryMap.delete(rawUri);
+    }
+  })();
+
+  inflightRecoveryMap.set(rawUri, task);
+  return task;
+}

@@ -1,0 +1,189 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect, useState } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { V2exApiError } from '@/api';
+import { Base64DecodeHost } from '@/components/Base64DecodeModal';
+import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
+import { useDuo } from '@/hooks/useDuo';
+import { useNetworkRecovery } from '@/hooks/useNetworkRecovery';
+import { useAutoCheckin } from '@/services/autoCheckin';
+import { useNotificationResponseHandler } from '@/services/backgroundNotifications';
+import { AuthProvider } from '@/store/AuthProvider';
+import { BrowsingHistoryProvider } from '@/store/BrowsingHistoryProvider';
+import { HomeTabsProvider } from '@/store/HomeTabsProvider';
+import { ImageServiceProvider } from '@/store/ImageServiceProvider';
+import { NodeImageProvider } from '@/store/NodeImageProvider';
+import { ModerationProvider } from '@/store/ModerationProvider';
+import { AppThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
+import { useHotTopicsWidgetSync, useNodeTopicsWidgetSync } from '@/widgets';
+
+configureReanimatedLogger({
+  level: ReanimatedLogLevel.warn,
+  strict: false,
+});
+
+void SplashScreen.preventAutoHideAsync();
+SplashScreen.setOptions({
+  fade: true,
+  duration: 220,
+});
+
+function RootNavigator() {
+  const { colors, isThemeReady } = useAppTheme();
+  const { isDuo } = useDuo();
+  const navigationBackgroundColor = isDuo ? colors.card : colors.canvas;
+
+  useNetworkRecovery();
+  useAutoCheckin();
+  useHotTopicsWidgetSync();
+  useNodeTopicsWidgetSync();
+  useNotificationResponseHandler();
+
+  useEffect(() => {
+    if (isThemeReady) {
+      const raf = requestAnimationFrame(() => {
+        void SplashScreen.hideAsync();
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    // Safety fallback so launch never blocks if storage hydration stalls
+    const fallbackTimer = setTimeout(() => {
+      void SplashScreen.hideAsync();
+    }, 400);
+    return () => clearTimeout(fallbackTimer);
+  }, [isThemeReady]);
+
+  const navTheme = colors.isDark
+    ? {
+        ...DarkTheme,
+        colors: {
+          ...DarkTheme.colors,
+          primary: colors.brand,
+          background: navigationBackgroundColor,
+          card: colors.tabBarBg,
+          text: colors.textPrimary,
+          border: colors.divider,
+        },
+      }
+    : {
+        ...DefaultTheme,
+        colors: {
+          ...DefaultTheme.colors,
+          primary: colors.brand,
+          background: navigationBackgroundColor,
+          card: colors.tabBarBg,
+          text: colors.textPrimary,
+          border: colors.divider,
+        },
+      };
+
+  return (
+    <ThemeProvider value={navTheme}>
+      <StatusBar style={colors.isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: colors.card },
+          headerTintColor: colors.textPrimary,
+          contentStyle: { backgroundColor: navigationBackgroundColor },
+        }}
+      >
+        <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="create-topic"
+          options={{
+            title: '发布新主题',
+            headerBackButtonDisplayMode: 'minimal',
+          }}
+        />
+        <Stack.Screen
+          name="nodeimage-config"
+          options={{
+            title: 'NodeImage 图床',
+            headerBackButtonDisplayMode: 'minimal',
+          }}
+        />
+        <Stack.Screen
+          name="web-signin"
+          options={{
+            title: '登录 NodeSeek',
+            presentation: 'modal',
+          }}
+        />
+        <Stack.Screen
+          name="in-app-browser"
+          options={{
+            headerShown: false,
+            // Full-screen so scrolling a web page never triggers the sheet's swipe-to-dismiss.
+            presentation: 'fullScreenModal',
+          }}
+        />
+        <Stack.Screen
+          name="edit-tabs"
+          options={{
+            title: '编辑首页标签',
+            presentation: 'modal',
+          }}
+        />
+      </Stack>
+      <Base64DecodeHost />
+      <NodeSeekWebActionHost />
+    </ThemeProvider>
+  );
+}
+
+export default function RootLayout() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: (failureCount, error) => {
+              if (failureCount >= 1) return false;
+              if (error instanceof V2exApiError) {
+                if (
+                  error.code === 'UNAUTHORIZED' ||
+                  error.code === 'RATE_LIMITED' ||
+                  error.code === 'NETWORK_ERROR'
+                ) {
+                  return false;
+                }
+              }
+              return true;
+            },
+            refetchOnWindowFocus: false,
+          },
+        },
+      }),
+  );
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <BrowsingHistoryProvider>
+              <HomeTabsProvider>
+                <ImageServiceProvider>
+                  <NodeImageProvider>
+                    <ModerationProvider>
+                      <AppThemeProvider>
+                        <RootNavigator />
+                      </AppThemeProvider>
+                    </ModerationProvider>
+                  </NodeImageProvider>
+                </ImageServiceProvider>
+              </HomeTabsProvider>
+            </BrowsingHistoryProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}

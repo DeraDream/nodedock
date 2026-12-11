@@ -1,0 +1,226 @@
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+
+export interface NativeOdysseusToastOptions {
+  title: string;
+  message?: string;
+  preset?: 'success' | 'error' | 'info';
+  systemImage?: string;
+  tintHex?: string;
+  haptic?: 'success' | 'error' | 'light' | 'none';
+  duration?: number;
+  sticky?: boolean;
+}
+
+export type PrivacyLockGracePeriod = 'immediate' | 'after1Minute' | 'after5Minutes';
+
+export interface NativePrivacyLockState {
+  enabled: boolean;
+  gracePeriod: PrivacyLockGracePeriod;
+  blurInAppSwitcher: boolean;
+  biometryTitle: string;
+  biometrySymbol: string;
+  isLocked: boolean;
+}
+
+export interface TogglePrivacyLockResult {
+  allowed: boolean;
+  errorMessage?: string;
+  state: NativePrivacyLockState;
+}
+
+export interface NativeNodeImageUploadResponse {
+  status: number;
+  body: string;
+}
+
+interface CookieBridgeNativeModule {
+  syncWebViewCookiesToNative(domain: string): Promise<number>;
+  syncNativeCookiesToWebView(domain: string): Promise<number>;
+  getCookieHeader(domain: string): Promise<string>;
+  clearCookies(domain: string): Promise<boolean>;
+  ensureCookieHeaderInWebView?(domain: string, cookieHeader?: string | null): Promise<number>;
+  presentNodeImageAuth?(userAgent: string, cookieHeader?: string | null): Promise<string>;
+  uploadNodeImage?(
+    fileUri: string,
+    fileName: string,
+    mimeType: string,
+    apiKey: string,
+    endpoint: string,
+  ): Promise<NativeNodeImageUploadResponse>;
+  getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
+  togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
+  setPrivacyLockGracePeriod?(rawPeriod: PrivacyLockGracePeriod): Promise<NativePrivacyLockState>;
+  setBlurInAppSwitcher?(enabled: boolean): Promise<NativePrivacyLockState>;
+  showToast?(options: NativeOdysseusToastOptions): void;
+  dismissToast?(): void;
+}
+
+const nativeModule =
+  Platform.OS === 'ios' || Platform.OS === 'android'
+    ? requireOptionalNativeModule<CookieBridgeNativeModule>('CookieBridge')
+    : null;
+
+export async function syncWebViewCookies(domain = 'nodeseek.com'): Promise<number> {
+  if (!nativeModule) return 0;
+  try {
+    return await nativeModule.syncWebViewCookiesToNative(domain);
+  } catch {
+    return 0;
+  }
+}
+
+export async function syncNativeCookiesToWebView(domain = 'nodeseek.com'): Promise<number> {
+  if (!nativeModule) return 0;
+  try {
+    return await nativeModule.syncNativeCookiesToWebView(domain);
+  } catch {
+    return 0;
+  }
+}
+
+export async function getNativeCookieHeader(domain = 'nodeseek.com'): Promise<string> {
+  if (!nativeModule) return '';
+  try {
+    return (await nativeModule.getCookieHeader(domain)) || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function clearBridgedCookies(domain = 'nodeseek.com'): Promise<void> {
+  if (!nativeModule) return;
+  try {
+    await nativeModule.clearCookies(domain);
+  } catch {
+    // ignore
+  }
+}
+
+export function showNativeOdysseusToast(options: NativeOdysseusToastOptions): boolean {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.showToast !== 'function') {
+    return false;
+  }
+  try {
+    nativeModule.showToast(options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function dismissNativeOdysseusToast(): void {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.dismissToast !== 'function') {
+    return;
+  }
+  try {
+    nativeModule.dismissToast();
+  } catch {
+    // ignore
+  }
+}
+
+export async function ensureCookieHeaderInWebView(
+  domain = 'nodeseek.com',
+  cookieHeader?: string | null,
+): Promise<number> {
+  if (!nativeModule || typeof nativeModule.ensureCookieHeaderInWebView !== 'function') {
+    return syncNativeCookiesToWebView(domain);
+  }
+  try {
+    return await nativeModule.ensureCookieHeaderInWebView(domain, cookieHeader ?? null);
+  } catch {
+    return 0;
+  }
+}
+
+export function canPresentNativeNodeImageAuth(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.presentNodeImageAuth === 'function';
+}
+
+export async function presentNativeNodeImageAuth(
+  userAgent: string,
+  cookieHeader?: string | null,
+): Promise<string> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.presentNodeImageAuth !== 'function') {
+    return '';
+  }
+  return (await nativeModule.presentNodeImageAuth(userAgent, cookieHeader ?? null)) || '';
+}
+
+const DEFAULT_PRIVACY_LOCK_STATE: NativePrivacyLockState = {
+  enabled: false,
+  gracePeriod: 'immediate',
+  blurInAppSwitcher: false,
+  biometryTitle: '面容 ID',
+  biometrySymbol: 'faceid',
+  isLocked: false,
+};
+
+export function isPrivacyLockSupported(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.togglePrivacyLock === 'function';
+}
+
+export async function getNativePrivacyLockState(): Promise<NativePrivacyLockState> {
+  if (Platform.OS !== 'ios' || !nativeModule) {
+    return DEFAULT_PRIVACY_LOCK_STATE;
+  }
+  try {
+    if (typeof nativeModule.getPrivacyLockStateAsync === 'function') {
+      return await nativeModule.getPrivacyLockStateAsync();
+    }
+  } catch {
+    // fallback
+  }
+  return DEFAULT_PRIVACY_LOCK_STATE;
+}
+
+export async function toggleNativePrivacyLock(
+  enabling: boolean,
+): Promise<TogglePrivacyLockResult> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.togglePrivacyLock !== 'function') {
+    return { allowed: false, state: DEFAULT_PRIVACY_LOCK_STATE };
+  }
+  return await nativeModule.togglePrivacyLock(enabling);
+}
+
+export async function setNativePrivacyLockGracePeriod(
+  period: PrivacyLockGracePeriod,
+): Promise<NativePrivacyLockState> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.setPrivacyLockGracePeriod !== 'function') {
+    return DEFAULT_PRIVACY_LOCK_STATE;
+  }
+  return await nativeModule.setPrivacyLockGracePeriod(period);
+}
+
+export async function setNativeBlurInAppSwitcher(
+  enabled: boolean,
+): Promise<NativePrivacyLockState> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.setBlurInAppSwitcher !== 'function') {
+    return DEFAULT_PRIVACY_LOCK_STATE;
+  }
+  return await nativeModule.setBlurInAppSwitcher(enabled);
+}
+
+export function canNativeUploadNodeImage(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.uploadNodeImage === 'function';
+}
+
+export async function nativeUploadNodeImage(params: {
+  fileUri: string;
+  fileName: string;
+  mimeType: string;
+  apiKey: string;
+  endpoint: string;
+}): Promise<NativeNodeImageUploadResponse> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.uploadNodeImage !== 'function') {
+    throw new Error('Native NodeImage uploader unavailable');
+  }
+  return await nativeModule.uploadNodeImage(
+    params.fileUri,
+    params.fileName,
+    params.mimeType,
+    params.apiKey,
+    params.endpoint,
+  );
+}

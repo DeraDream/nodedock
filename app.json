@@ -1,0 +1,261 @@
+{
+  "expo": {
+    "name": "ns2",
+    "slug": "ns2",
+    "version": "1.2.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/ed71ae28-e5aa-4cbb-8ecf-205c9150e776"
+    },
+    "orientation": "portrait",
+    "icon": "./assets/app-icons/dark-1.png",
+    "scheme": "ns2",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "icon": "./assets/app-icons/dark-1.png",
+      "bundleIdentifier": "com.dododook.ns2",
+      "buildNumber": "13",
+      "supportsTablet": false,
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "zh-Hans",
+        "CFBundleLocalizations": [
+          "zh-Hans"
+        ],
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "允许 ns2 使用相机拍摄并上传图片。",
+        "NSFaceIDUsageDescription": "使用面容 ID 或设备密码解锁 ns2，保护你的浏览与账号隐私。"
+      },
+      "privacyManifests": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1",
+              "1C8F.1"
+            ]
+          }
+        ]
+      }
+    },
+    "android": {
+      "versionCode": 5,
+      "adaptiveIcon": {
+        "backgroundColor": "#000000",
+        "foregroundImage": "./assets/app-icons/dark-1.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.dododook.ns2"
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/app-icons/dark-1.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F6F7F8",
+          "dark": {
+            "backgroundColor": "#1A1A1B"
+          }
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-alternate-app-icons",
+        [
+          {
+            "name": "Loupe",
+            "ios": "./assets/app-icons/loupe.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/loupe.png",
+              "backgroundColor": "#2D7FF9"
+            }
+          }
+        ]
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "HotTopicsWidget",
+              "displayName": "今日热帖",
+              "description": "查看今日热门主题，支持小、中、大尺寸",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ]
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both"
+              }
+            },
+            {
+              "name": "DailyCheckinWidget",
+              "displayName": "每日签到",
+              "description": "查看今日签到状态，未签到时点击直达首页并立即签到",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall"
+                ]
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "resizeMode": "none"
+              }
+            },
+            {
+              "name": "NodeTopicsWidget",
+              "displayName": "节点主题",
+              "description": "查看指定节点的最新主题，长按小组件可编辑切换节点",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ],
+                "configuration": {
+                  "title": "板块主题",
+                  "description": "选择要在小组件中展示的 NodeSeek 板块",
+                  "parameters": {
+                    "node": {
+                      "title": "板块",
+                      "type": "enum",
+                      "dynamic": true,
+                      "default": "daily",
+                      "values": [
+                        {
+                          "name": "日常",
+                          "value": "daily"
+                        },
+                        {
+                          "name": "技术",
+                          "value": "tech"
+                        },
+                        {
+                          "name": "情报",
+                          "value": "info"
+                        },
+                        {
+                          "name": "测评",
+                          "value": "review"
+                        },
+                        {
+                          "name": "交易",
+                          "value": "trade"
+                        },
+                        {
+                          "name": "拼车",
+                          "value": "carpool"
+                        },
+                        {
+                          "name": "Dev",
+                          "value": "dev"
+                        },
+                        {
+                          "name": "推荐阅读",
+                          "value": "award"
+                        },
+                        {
+                          "name": "推广",
+                          "value": "promotion"
+                        },
+                        {
+                          "name": "生活",
+                          "value": "life"
+                        },
+                        {
+                          "name": "曝光",
+                          "value": "expose"
+                        },
+                        {
+                          "name": "内版",
+                          "value": "inside"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "both"
+              }
+            }
+          ]
+        }
+      ],
+      "@react-native-vector-icons/ionicons",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "允许 ns2 访问您的相册，用于发帖和回复时上传图片。",
+          "cameraPermission": "允许 ns2 使用相机拍摄并上传图片。",
+          "microphonePermission": false
+        }
+      ],
+      "expo-notifications",
+      "expo-background-task",
+      "./plugins/withProductionCompliance"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.dododook.ns2.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.dododook.ns2"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "ed71ae28-e5aa-4cbb-8ecf-205c9150e776"
+      }
+    },
+    "owner": "wowlusitong"
+  }
+}

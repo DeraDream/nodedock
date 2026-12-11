@@ -1,0 +1,719 @@
+import {
+  Button,
+  ColorPicker,
+  Form,
+  HStack,
+  Host,
+  Image,
+  Picker,
+  RNHostView,
+  Section,
+  Spacer,
+  Text,
+  Toggle,
+  VStack,
+} from '@expo/ui/swift-ui';
+import {
+  font,
+  foregroundStyle,
+  labelsHidden,
+  pickerStyle,
+  tag,
+  tint,
+} from '@expo/ui/swift-ui/modifiers';
+import { useQueryClient } from '@tanstack/react-query';
+import Constants from 'expo-constants';
+import * as Haptics from 'expo-haptics';
+import { Image as ExpoImage } from 'expo-image';
+import { router, Stack, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Alert, Linking, StyleSheet } from 'react-native';
+
+import { ENABLE_IMAGE_UPLOAD, useCurrentMember } from '@/api';
+import { AvatarImage } from '@/components/AvatarImage';
+import { getCurrentAppIconAsset } from '@/components/app-icon-picker';
+import { SafeScreen } from '@/components/SafeScreen';
+import {
+  SettingsIcon,
+  SettingsIconTitle,
+  SettingsLinkRow,
+  SettingsValueRow,
+} from '@/components/settings/SettingsRows';
+import { getCurrentUpdateLabel } from '@/services/appUpdates';
+import { useAutoCheckinPreference } from '@/services/autoCheckin';
+import {
+  disableBackgroundNotifications,
+  enableBackgroundNotifications,
+  getBackgroundNotificationsEnabled,
+  sendTestLocalNotification,
+} from '@/services/backgroundNotifications';
+import { useAuth } from '@/store/AuthProvider';
+import { useImageService } from '@/store/ImageServiceProvider';
+import { useModeration } from '@/store/ModerationProvider';
+import { useNodeImageConfig } from '@/store/NodeImageProvider';
+import {
+  useAppTheme,
+  type ExternalLinkMode,
+  type FontSizeMode,
+  type ReplyDisplayMode,
+  type ThemeMode,
+  type ViewMode,
+} from '@/theme/ThemeProvider';
+import { ACCENT_COLOR_PRESETS, normalizeHexColor, type AccentColorValue } from '@/theme/tokens';
+import {
+  getNativePrivacyLockState,
+  isPrivacyLockSupported,
+  setNativeBlurInAppSwitcher,
+  setNativePrivacyLockGracePeriod,
+  toggleNativePrivacyLock,
+  type PrivacyLockGracePeriod,
+} from '@/utils/cookieBridge';
+import { openSupportForm } from '@/utils/moderationActions';
+import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
+import { toastError, toastSuccess } from '@/utils/toast';
+
+const AUTH_MODE_LABEL = {
+  hybrid: 'NodeSeek 网页会话',
+  token: 'NodeSeek 会话模式',
+  web: 'NodeSeek 网页会话',
+  guest: '游客模式',
+} as const;
+
+const THEME_OPTIONS: { key: ThemeMode; label: string }[] = [
+  { key: 'system', label: '跟随系统' },
+  { key: 'light', label: '浅色' },
+  { key: 'dark', label: '深色' },
+];
+
+const VIEW_MODE_OPTIONS: { key: ViewMode; label: string }[] = [
+  { key: 'card', label: '卡片视图' },
+  { key: 'classic', label: '经典紧凑' },
+];
+
+const REPLY_MODE_OPTIONS: { key: ReplyDisplayMode; label: string }[] = [
+  { key: 'flat', label: '平铺' },
+  { key: 'quote', label: '引用' },
+  { key: 'thread', label: '树状' },
+];
+
+const LINK_MODE_OPTIONS: { key: ExternalLinkMode; label: string }[] = [
+  { key: 'in_app', label: '内置浏览器' },
+  { key: 'external', label: '外置浏览器' },
+];
+
+const FONT_SIZE_OPTIONS: { key: FontSizeMode; label: string }[] = [
+  { key: 'small', label: '小' },
+  { key: 'standard', label: '标准' },
+  { key: 'large', label: '大' },
+  { key: 'xlarge', label: '特大' },
+];
+
+const GRACE_OPTIONS: { key: PrivacyLockGracePeriod; label: string }[] = [
+  { key: 'immediate', label: '立即' },
+  { key: 'after1Minute', label: '1 分钟后' },
+  { key: 'after5Minutes', label: '5 分钟后' },
+];
+
+const CUSTOM_ACCENT_KEY = '__custom__';
+
+export function NativeSettingsScreen({ title = '设置' }: { title?: string } = {}) {
+  const {
+    colors,
+    themeMode,
+    setThemeMode,
+    viewMode,
+    setViewMode,
+    replyDisplayMode,
+    setReplyDisplayMode,
+    fontSizeMode,
+    setFontSizeMode,
+    accentColor,
+    setAccentColor,
+    externalLinkMode,
+    setExternalLinkMode,
+  } = useAppTheme();
+  const { isAuthenticated, authMode, logout } = useAuth();
+  const { data: member } = useCurrentMember();
+  const {
+    enabled: imageServiceEnabled,
+    useCustomServer: imageServiceCustom,
+    urlTemplate: imageServiceUrl,
+    hasBuiltInService: imageServiceHasBuiltIn,
+  } = useImageService();
+  const { isConfigured: nodeImageConfigured } = useNodeImageConfig();
+  const { blockedUsers, hiddenTopics } = useModeration();
+  const moderationCount = blockedUsers.length + hiddenTopics.length;
+  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const currentUpdateLabel = getCurrentUpdateLabel();
+  const queryClient = useQueryClient();
+
+  const {
+    enabled: autoCheckinEnabled,
+    randomMode: autoCheckinRandomMode,
+    setEnabled: setAutoCheckinEnabled,
+    setRandomMode: setAutoCheckinRandomMode,
+  } = useAutoCheckinPreference();
+
+  const [cacheSizeLabel, setCacheSizeLabel] = useState(() =>
+    formatBytes(inspectAppStorage(queryClient).clearableBytes),
+  );
+  const [currentAppIcon, setCurrentAppIcon] = useState(() => getCurrentAppIconAsset());
+  const [bgNotifyEnabled, setBgNotifyEnabled] = useState(false);
+  const [togglingNotify, setTogglingNotify] = useState(false);
+
+  const privacySupported = isPrivacyLockSupported();
+  const [privacyLockEnabled, setPrivacyLockEnabled] = useState(false);
+  const [privacyGracePeriod, setPrivacyGracePeriod] =
+    useState<PrivacyLockGracePeriod>('immediate');
+  const [blurInAppSwitcher, setBlurInAppSwitcher] = useState(false);
+  const [biometryTitle, setBiometryTitle] = useState('面容 ID');
+  const [togglingPrivacyLock, setTogglingPrivacyLock] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setCacheSizeLabel(formatBytes(inspectAppStorage(queryClient).clearableBytes));
+      setCurrentAppIcon(getCurrentAppIconAsset());
+      void getBackgroundNotificationsEnabled().then(setBgNotifyEnabled);
+    }, [queryClient]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!privacySupported) return;
+      let active = true;
+      void getNativePrivacyLockState().then((state) => {
+        if (!active) return;
+        setPrivacyLockEnabled(state.enabled);
+        setPrivacyGracePeriod(state.gracePeriod);
+        setBlurInAppSwitcher(state.blurInAppSwitcher);
+        if (state.biometryTitle) setBiometryTitle(state.biometryTitle);
+      });
+      return () => {
+        active = false;
+      };
+    }, [privacySupported]),
+  );
+
+  // MARK: Handlers
+
+  const handleLogout = () => {
+    Alert.alert('退出登录', '确定要退出当前账号并清除本地登录态与缓存吗？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '退出登录',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+          toastSuccess('已退出登录');
+        },
+      },
+    ]);
+  };
+
+  const handleToggleBgNotifications = async (nextValue: boolean) => {
+    if (togglingNotify) return;
+    setTogglingNotify(true);
+    setBgNotifyEnabled(nextValue);
+    try {
+      if (nextValue) {
+        const result = await enableBackgroundNotifications();
+        if (!result.granted) {
+          setBgNotifyEnabled(false);
+          Alert.alert('未开启系统通知权限', '请在系统设置中允许 ns2 发送通知后再开启此功能。', [
+            { text: '取消', style: 'cancel' },
+            { text: '前往系统设置', onPress: () => void Linking.openSettings() },
+          ]);
+          return;
+        }
+        toastSuccess(
+          result.backgroundAvailable ? '已开启后台消息通知' : '已开启本地通知（系统后台刷新受限）',
+        );
+      } else {
+        await disableBackgroundNotifications();
+        toastSuccess('已关闭后台消息通知');
+      }
+    } finally {
+      setTogglingNotify(false);
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    try {
+      await sendTestLocalNotification();
+      toastSuccess('已发送示例通知');
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : '发送示例通知失败');
+    }
+  };
+
+  const handleTogglePrivacyLock = async (wantEnable: boolean) => {
+    if (togglingPrivacyLock) return;
+    setTogglingPrivacyLock(true);
+    setPrivacyLockEnabled(wantEnable);
+    try {
+      const result = await toggleNativePrivacyLock(wantEnable);
+      setPrivacyLockEnabled(result.state.enabled);
+      setPrivacyGracePeriod(result.state.gracePeriod);
+      setBlurInAppSwitcher(result.state.blurInAppSwitcher);
+      if (result.state.biometryTitle) setBiometryTitle(result.state.biometryTitle);
+    } finally {
+      setTogglingPrivacyLock(false);
+    }
+  };
+
+  const handleSelectGracePeriod = async (nextPeriod: PrivacyLockGracePeriod) => {
+    setPrivacyGracePeriod(nextPeriod);
+    const state = await setNativePrivacyLockGracePeriod(nextPeriod);
+    setPrivacyGracePeriod(state.gracePeriod);
+  };
+
+  const handleToggleBlurSwitcher = async (nextVal: boolean) => {
+    setBlurInAppSwitcher(nextVal);
+    const state = await setNativeBlurInAppSwitcher(nextVal);
+    setBlurInAppSwitcher(state.blurInAppSwitcher);
+  };
+
+  const isPresetAccent = ACCENT_COLOR_PRESETS.some((p) => p.key === accentColor);
+  const accentSelection = isPresetAccent ? accentColor : CUSTOM_ACCENT_KEY;
+
+  const imageServiceLabel = !imageServiceEnabled
+    ? '纯文字'
+    : !imageServiceCustom
+      ? imageServiceHasBuiltIn
+        ? '默认服务'
+        : '智能封面'
+      : imageServiceUrl
+        ? '自定义'
+        : '未配置';
+
+  const selectionHaptic = () => void Haptics.selectionAsync();
+
+  return (
+    <SafeScreen>
+      <Stack.Screen options={{ title }} />
+      <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
+        <Form modifiers={[tint(colors.brand)]}>
+          {/* MARK: 账号 */}
+          <Section title="账号">
+            {isAuthenticated ? (
+              <Button
+                onPress={() => {
+                  selectionHaptic();
+                  router.push('/profile');
+                }}
+              >
+                <HStack spacing={12}>
+                  <RNHostView matchContents>
+                    <AvatarImage
+                      uri={member?.avatar}
+                      style={[styles.avatar, { backgroundColor: colors.surface2 }]}
+                      iconSize={22}
+                    />
+                  </RNHostView>
+                  <VStack alignment="leading" spacing={3}>
+                    <Text
+                      modifiers={[
+                        font({ textStyle: 'headline' }),
+                        foregroundStyle({ type: 'hierarchical', style: 'primary' }),
+                      ]}
+                    >
+                      {member?.username ?? '已登录'}
+                    </Text>
+                    <Text
+                      modifiers={[
+                        font({ textStyle: 'subheadline' }),
+                        foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                      ]}
+                    >
+                      {`个人主页 · ${AUTH_MODE_LABEL[authMode]}`}
+                    </Text>
+                  </VStack>
+                  <Spacer />
+                  <Image
+                    systemName="chevron.right"
+                    size={13}
+                    modifiers={[
+                      font({ size: 13, weight: 'semibold' }),
+                      foregroundStyle({ type: 'hierarchical', style: 'tertiary' }),
+                    ]}
+                  />
+                </HStack>
+              </Button>
+            ) : (
+              <SettingsLinkRow
+                title="登录 NodeSeek"
+                subtitle="登录后可回复、发帖、签到与接收通知"
+                systemName="person.crop.circle.badge.plus"
+                color="blue"
+                onPress={() => router.push('/web-signin')}
+              />
+            )}
+          </Section>
+
+          {/* MARK: 外观 */}
+          <Section title="外观">
+            <Picker
+              label={<SettingsIconTitle title="主题模式" systemName="circle.lefthalf.filled" color="indigo" />}
+              selection={themeMode}
+              onSelectionChange={(next: string) => {
+                selectionHaptic();
+                setThemeMode(next as ThemeMode);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {THEME_OPTIONS.map((opt) => (
+                <Text key={opt.key} modifiers={[tag(opt.key)]}>
+                  {opt.label}
+                </Text>
+              ))}
+            </Picker>
+
+            <Picker
+              label={<SettingsIconTitle title="主题色" systemName="paintpalette.fill" color="pink" />}
+              selection={accentSelection}
+              onSelectionChange={(next: string) => {
+                if (next === CUSTOM_ACCENT_KEY) return;
+                selectionHaptic();
+                setAccentColor(next as AccentColorValue);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {ACCENT_COLOR_PRESETS.map((preset) => (
+                <Text key={preset.key} modifiers={[tag(preset.key)]}>
+                  {preset.label}
+                </Text>
+              ))}
+              {!isPresetAccent ? (
+                <Text key={CUSTOM_ACCENT_KEY} modifiers={[tag(CUSTOM_ACCENT_KEY)]}>
+                  自定义
+                </Text>
+              ) : null}
+            </Picker>
+
+            <HStack spacing={8}>
+              <SettingsIconTitle title="自定义颜色" systemName="eyedropper.halffull" color="purple" />
+              <Spacer />
+              <ColorPicker
+                selection={colors.brand}
+                supportsOpacity={false}
+                onSelectionChange={(value) => {
+                  const normalized = normalizeHexColor(value);
+                  if (normalized) setAccentColor(normalized);
+                }}
+                modifiers={[labelsHidden()]}
+              />
+            </HStack>
+
+            <Picker
+              label={<SettingsIconTitle title="文字大小" systemName="textformat.size" color="blue" />}
+              selection={fontSizeMode}
+              onSelectionChange={(next: string) => {
+                selectionHaptic();
+                setFontSizeMode(next as FontSizeMode);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {FONT_SIZE_OPTIONS.map((opt) => (
+                <Text key={opt.key} modifiers={[tag(opt.key)]}>
+                  {opt.label}
+                </Text>
+              ))}
+            </Picker>
+
+            <SettingsLinkRow
+              title="应用图标"
+              systemName="app.badge.fill"
+              color="orange"
+              trailing={
+                <RNHostView matchContents>
+                  <ExpoImage
+                    source={currentAppIcon.source}
+                    style={[styles.appIconPreview, { borderColor: colors.divider }]}
+                    contentFit="cover"
+                  />
+                </RNHostView>
+              }
+              onPress={() => router.push('/app-icon')}
+            />
+          </Section>
+
+          {/* MARK: 阅读 */}
+          <Section title="阅读">
+            <Picker
+              label={<SettingsIconTitle title="列表样式" systemName="list.bullet.rectangle.fill" color="teal" />}
+              selection={viewMode}
+              onSelectionChange={(next: string) => {
+                selectionHaptic();
+                setViewMode(next as ViewMode);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {VIEW_MODE_OPTIONS.map((opt) => (
+                <Text key={opt.key} modifiers={[tag(opt.key)]}>
+                  {opt.label}
+                </Text>
+              ))}
+            </Picker>
+
+            <Picker
+              label={
+                <SettingsIconTitle
+                  title="回复样式"
+                  systemName="bubble.left.and.bubble.right.fill"
+                  color="green"
+                />
+              }
+              selection={replyDisplayMode}
+              onSelectionChange={(next: string) => {
+                selectionHaptic();
+                setReplyDisplayMode(next as ReplyDisplayMode);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {REPLY_MODE_OPTIONS.map((opt) => (
+                <Text key={opt.key} modifiers={[tag(opt.key)]}>
+                  {opt.label}
+                </Text>
+              ))}
+            </Picker>
+
+            <Picker
+              label={<SettingsIconTitle title="外链打开方式" systemName="safari.fill" color="cyan" />}
+              selection={externalLinkMode}
+              onSelectionChange={(next: string) => {
+                selectionHaptic();
+                setExternalLinkMode(next as ExternalLinkMode);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {LINK_MODE_OPTIONS.map((opt) => (
+                <Text key={opt.key} modifiers={[tag(opt.key)]}>
+                  {opt.label}
+                </Text>
+              ))}
+            </Picker>
+          </Section>
+
+          {/* MARK: 签到 */}
+          <Section
+            title="每日签到"
+            footer={
+              <Text>
+                {isAuthenticated
+                  ? '按北京时间每日 00:00 后在打开应用或返回前台时自动领取鸡腿，已签到时不打扰。'
+                  : '自动领取每日鸡腿奖励，需先登录 NodeSeek 账号。'}
+              </Text>
+            }
+          >
+            <Toggle
+              isOn={autoCheckinEnabled}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                void setAutoCheckinEnabled(next);
+              }}
+            >
+              <SettingsIconTitle title="自动签到" systemName="calendar.badge.checkmark" color="green" />
+            </Toggle>
+            <Toggle
+              isOn={autoCheckinRandomMode}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                void setAutoCheckinRandomMode(next);
+              }}
+            >
+              <SettingsIconTitle
+                title="随机试试手气"
+                subtitle={autoCheckinRandomMode ? '随机抽取每日鸡腿奖励' : '固定领取保底 5 个鸡腿'}
+                systemName="dice.fill"
+                color="orange"
+              />
+            </Toggle>
+          </Section>
+
+          {/* MARK: 扩展服务 */}
+          <Section title="扩展服务">
+            <SettingsLinkRow
+              title="生图服务"
+              systemName="sparkles"
+              color="purple"
+              value={imageServiceLabel}
+              onPress={() => router.push('/image-service')}
+            />
+            {ENABLE_IMAGE_UPLOAD ? (
+              <SettingsLinkRow
+                title="NodeImage 图床"
+                systemName="photo.on.rectangle.angled"
+                color="mint"
+                value={nodeImageConfigured ? '已授权' : '未配置'}
+                onPress={() => router.push('/nodeimage-config')}
+              />
+            ) : null}
+          </Section>
+
+          {/* MARK: 隐私 */}
+          {privacySupported ? (
+            <Section
+              title="隐私与安全"
+              footer={
+                <Text>
+                  {privacyLockEnabled
+                    ? `冷启动或按所选时间从后台返回时需验证${biometryTitle}或锁屏密码，切到多任务界面时自动模糊遮挡。`
+                    : '仅开启「多任务模糊防窥」时无需解锁，但在多任务卡片中会遮盖屏幕内容。'}
+                </Text>
+              }
+            >
+              <Toggle
+                isOn={privacyLockEnabled}
+                onIsOnChange={(next) => void handleTogglePrivacyLock(next)}
+              >
+                <SettingsIconTitle
+                  title={`${biometryTitle}隐私锁`}
+                  systemName={biometryTitle.includes('指纹') ? 'touchid' : 'faceid'}
+                  color="green"
+                />
+              </Toggle>
+              {privacyLockEnabled ? (
+                <Picker
+                  label={<SettingsIconTitle title="自动锁定" systemName="lock.fill" color="blue" />}
+                  selection={privacyGracePeriod}
+                  onSelectionChange={(next: string) => {
+                    selectionHaptic();
+                    void handleSelectGracePeriod(next as PrivacyLockGracePeriod);
+                  }}
+                  modifiers={[pickerStyle('menu')]}
+                >
+                  {GRACE_OPTIONS.map((opt) => (
+                    <Text key={opt.key} modifiers={[tag(opt.key)]}>
+                      {opt.label}
+                    </Text>
+                  ))}
+                </Picker>
+              ) : (
+                <Toggle
+                  isOn={blurInAppSwitcher}
+                  onIsOnChange={(next) => {
+                    selectionHaptic();
+                    void handleToggleBlurSwitcher(next);
+                  }}
+                >
+                  <SettingsIconTitle title="多任务模糊防窥" systemName="eye.slash.fill" color="indigo" />
+                </Toggle>
+              )}
+              <SettingsLinkRow
+                title="屏蔽管理"
+                systemName="hand.raised.fill"
+                color="red"
+                value={moderationCount > 0 ? `${moderationCount} 项` : '无'}
+                onPress={() => router.push('/moderation')}
+              />
+            </Section>
+          ) : (
+            <Section title="隐私与安全">
+              <SettingsLinkRow
+                title="屏蔽管理"
+                systemName="hand.raised.fill"
+                color="red"
+                value={moderationCount > 0 ? `${moderationCount} 项` : '无'}
+                onPress={() => router.push('/moderation')}
+              />
+            </Section>
+          )}
+
+          {/* MARK: 通知 */}
+          <Section
+            title="通知"
+            footer={<Text>由系统在后台定时检查新消息并推送本地通知，同步桌面角标，账号凭证仅保存在本机。</Text>}
+          >
+            <Toggle
+              isOn={bgNotifyEnabled}
+              onIsOnChange={(next) => void handleToggleBgNotifications(next)}
+            >
+              <SettingsIconTitle title="后台消息通知" systemName="bell.badge.fill" color="red" />
+            </Toggle>
+            {__DEV__ && bgNotifyEnabled ? (
+              <SettingsLinkRow
+                title="发送示例通知"
+                systemName="paperplane.fill"
+                color="blue"
+                hideChevron
+                onPress={() => void handleSendTestNotification()}
+              />
+            ) : null}
+          </Section>
+
+          {/* MARK: 存储 */}
+          <Section title="存储">
+            <SettingsLinkRow
+              title="清理缓存"
+              systemName="internaldrive.fill"
+              color="gray"
+              value={cacheSizeLabel}
+              onPress={() => router.push('/storage')}
+            />
+          </Section>
+
+          {/* MARK: 关于 */}
+          <Section
+            title="关于"
+            footer={<Text>ns2 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。</Text>}
+          >
+            <SettingsLinkRow
+              title="反馈与举报"
+              systemName="bubble.left.and.exclamationmark.bubble.right.fill"
+              color="blue"
+              external
+              onPress={() => void openSupportForm()}
+            />
+            <SettingsLinkRow
+              title="隐私政策"
+              systemName="hand.raised.square.fill"
+              color="indigo"
+              onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}
+            />
+            <SettingsLinkRow
+              title="用户协议与社区规范"
+              systemName="doc.text.fill"
+              color="gray"
+              onPress={() => router.push({ pathname: '/legal', params: { tab: 'terms' } })}
+            />
+            <SettingsValueRow
+              title="当前版本"
+              systemName="info.circle.fill"
+              color="teal"
+              value={`v${appVersion}${currentUpdateLabel ? ` (${currentUpdateLabel})` : ''}`}
+            />
+          </Section>
+
+          {/* MARK: 退出登录 */}
+          {isAuthenticated ? (
+            <Section>
+              <Button role="destructive" onPress={handleLogout}>
+                <HStack spacing={12}>
+                  <SettingsIcon systemName="rectangle.portrait.and.arrow.right" color="red" />
+                  <Text modifiers={[foregroundStyle('#FF3B30')]}>退出登录</Text>
+                </HStack>
+              </Button>
+            </Section>
+          ) : null}
+        </Form>
+      </Host>
+    </SafeScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  host: {
+    flex: 1,
+  },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+  },
+  appIconPreview: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+});
