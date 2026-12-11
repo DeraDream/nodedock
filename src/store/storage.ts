@@ -7,6 +7,7 @@ import {
   LEGACY_SECURE_KEY_MAP,
   LEGACY_SECURE_KEYS_TO_DELETE,
 } from '@/store/migrations';
+import { logger } from '@/utils/logger';
 
 export const STORAGE_KEYS = {
   WEB_SESSION: 'ns2_web_session',
@@ -37,34 +38,39 @@ export async function getSecureItem(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
     try {
       return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
-    } catch {
+    } catch (err) {
+      logger.warn(`[storage] Failed to read web secure item "${key}":`, err);
       return null;
     }
   }
   try {
     return await SecureStore.getItemAsync(key);
   } catch (err) {
-    console.warn(`[storage] Failed to read secure item "${key}":`, err);
+    logger.warn(`[storage] Failed to read secure item "${key}":`, err);
     return null;
   }
 }
 
-export async function setSecureItem(key: string, value: string): Promise<void> {
+export async function setSecureItem(key: string, value: string): Promise<boolean> {
   await ensureMigrated();
   if (Platform.OS === 'web') {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(key, value);
+        return true;
       }
-    } catch {
-      // ignore storage errors on web
+      return false;
+    } catch (err) {
+      logger.warn(`[storage] Failed to write web secure item "${key}":`, err);
+      return false;
     }
-    return;
   }
   try {
     await SecureStore.setItemAsync(key, value);
+    return true;
   } catch (err) {
-    console.warn(`[storage] Failed to write secure item "${key}":`, err);
+    logger.warn(`[storage] Failed to write secure item "${key}":`, err);
+    return false;
   }
 }
 
@@ -75,15 +81,15 @@ export async function deleteSecureItem(key: string): Promise<void> {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(key);
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      logger.warn(`[storage] Failed to delete web secure item "${key}":`, err);
     }
     return;
   }
   try {
     await SecureStore.deleteItemAsync(key);
   } catch (err) {
-    console.warn(`[storage] Failed to delete secure item "${key}":`, err);
+    logger.warn(`[storage] Failed to delete secure item "${key}":`, err);
   }
 }
 
@@ -91,7 +97,8 @@ export async function getPrefItem(key: string): Promise<string | null> {
   await ensureMigrated();
   try {
     return await AsyncStorage.getItem(key);
-  } catch {
+  } catch (err) {
+    logger.warn(`[storage] Failed to read pref item "${key}":`, err);
     return null;
   }
 }
@@ -100,8 +107,8 @@ export async function setPrefItem(key: string, value: string): Promise<void> {
   await ensureMigrated();
   try {
     await AsyncStorage.setItem(key, value);
-  } catch {
-    // ignore
+  } catch (err) {
+    logger.warn(`[storage] Failed to write pref item "${key}":`, err);
   }
 }
 
@@ -109,8 +116,8 @@ export async function deletePrefItem(key: string): Promise<void> {
   await ensureMigrated();
   try {
     await AsyncStorage.removeItem(key);
-  } catch {
-    // ignore
+  } catch (err) {
+    logger.warn(`[storage] Failed to delete pref item "${key}":`, err);
   }
 }
 
@@ -152,6 +159,6 @@ export async function clearAllStorage(): Promise<void> {
   try {
     await AsyncStorage.clear();
   } catch (err) {
-    console.warn('[storage] Failed to clear AsyncStorage:', err);
+    logger.warn('[storage] Failed to clear AsyncStorage:', err);
   }
 }

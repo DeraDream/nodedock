@@ -35,7 +35,9 @@ import {
   setSecureItem,
   STORAGE_KEYS,
 } from '@/store/storage';
+import { logger } from '@/utils/logger';
 import { refreshNodeSeekCookieCache } from '@/utils/nodeseekImage';
+import { toastError } from '@/utils/toast';
 
 interface AuthContextValue {
   webSession: WebSession | null;
@@ -69,13 +71,38 @@ const AuthContext = createContext<AuthContextValue>({
   setHost: async () => {},
 });
 
+const SESSION_PERSIST_DEBOUNCE_MS = 500;
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [webSession, setWebSession] = useState<WebSession | null>(null);
+  const webSessionRef = useRef<WebSession | null>(null);
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loggingOutRef = useRef<Promise<void> | null>(null);
   const [host, setHostState] = useState<ApiHost>(DEFAULT_API_HOST);
   const [isHydrated, setIsHydrated] = useState(false);
   const [rateLimit, setRateLimit] = useState<RateLimitInfo | null>(null);
+
+  const cancelPendingSessionPersist = useCallback(() => {
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleSessionPersist = useCallback(() => {
+    cancelPendingSessionPersist();
+    persistTimerRef.current = setTimeout(() => {
+      persistTimerRef.current = null;
+      const latest = webSessionRef.current;
+      if (!latest) return;
+      void setSecureItem(STORAGE_KEYS.WEB_SESSION, JSON.stringify(latest)).then((ok) => {
+        if (!ok) {
+          toastError('保存登录状态失败', '本地安全存储写入异常，重启应用后可能需要重新登录');
+        }
+      });
+    }, SESSION_PERSIST_DEBOUNCE_MS);
+  }, [cancelPendingSessionPersist]);
 
   const logout = useCallback(async () => {
     if (loggingOutRef.current) {
@@ -87,19 +114,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const task = (async () => {
       try {
+        cancelPendingSessionPersist();
         await queryClient.cancelQueries();
         if (hadWebSession) {
           await auth.signout(cachedOnce);
         } else {
           await clearNativeCookies();
         }
-      } catch {
-        // Best-effort remote signout; always clear local credentials below
+      } catch (err) {
+        // 远端登出或清 Cookie 失败时仍继续清理本地凭证，属于安全兜底
+        logger.warn('[AuthProvider] Remote signout failed during logout:', err);
       } finally {
+        cancelPendingSessionPersist();
         await Promise.allSettled([
           deleteSecureItem(STORAGE_KEYS.WEB_SESSION),
           clearNotificationTrackingState(),
         ]);
+        webSessionRef.current = null;
         setWebSession(null);
         configureApiClient({ webSession: null });
         queryClient.clear();
@@ -109,7 +140,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     loggingOutRef.current = task;
     return task;
-  }, [queryClient, webSession]);
+  }, [cancelPendingSessionPersist, queryClient, webSession]);
 
   useEffect(() => {
     let active = true;
@@ -139,16 +170,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             };
           });
         }
-        setWebSession((prev) => {
-          if (!prev) return prev;
-          if (
-            prev.uid === observed.uid &&
-            prev.rank === observed.rank &&
-            prev.coin === observed.coin &&
-            prev.stardust === observed.stardust
-          ) {
-            return prev;
-          }
+        const prev = webSessionRef.current;
+        if (
+          prev &&
+          (prev.uid !== observed.uid ||
+            prev.rank !== observed.rank ||
+            prev.coin !== observed.coin ||
+            prev.stardust !== observed.stardust)
+        ) {
           const updated: WebSession = {
             ...prev,
             uid: observed.uid || prev.uid,
@@ -159,9 +188,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             csrfToken: observed.csrfToken ?? prev.csrfToken,
             once: observed.csrfToken ?? prev.once,
           };
-          void setSecureItem(STORAGE_KEYS.WEB_SESSION, JSON.stringify(updated));
-          return updated;
-        });
+          webSessionRef.current = updated;
+          setWebSession(updated);
+          scheduleSessionPersist();
+        }
       },
     });
 
@@ -177,7 +207,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (savedWebJson) {
           try {
             parsedWebSession = JSON.parse(savedWebJson) as WebSession;
-          } catch {
+          } catch (err) {
+            logger.warn('[AuthProvider] Corrupted webSession JSON in SecureStore:', err);
             parsedWebSession = null;
           }
         }
@@ -187,10 +218,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           host: DEFAULT_API_HOST,
         });
 
+        webSessionRef.current = parsedWebSession;
         setWebSession(parsedWebSession);
         setHostState(DEFAULT_API_HOST);
       } catch (err) {
-        console.warn('[AuthProvider] Failed to hydrate auth state:', err);
+        logger.warn('[AuthProvider] Failed to hydrate auth state:', err);
       } finally {
         if (active) {
           setIsHydrated(true);
@@ -200,8 +232,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       active = false;
+      cancelPendingSessionPersist();
     };
-  }, [queryClient]);
+  }, [cancelPendingSessionPersist, queryClient, scheduleSessionPersist]);
 
   const loginWithWebSession = useCallback(
     async (input: Omit<WebSession, 'loggedInAt'>): Promise<Member> => {
@@ -209,19 +242,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await loggingOutRef.current;
       }
 
+      cancelPendingSessionPersist();
       const nextSession: WebSession = {
         ...input,
         loggedInAt: Date.now(),
       };
 
-      await setSecureItem(STORAGE_KEYS.WEB_SESSION, JSON.stringify(nextSession));
+      const persisted = await setSecureItem(STORAGE_KEYS.WEB_SESSION, JSON.stringify(nextSession));
+      if (!persisted) {
+        toastError('保存登录状态失败', '本地安全存储写入异常，重启应用后可能需要重新登录');
+      }
       configureApiClient({ webSession: nextSession });
+      webSessionRef.current = nextSession;
       setWebSession(nextSession);
 
       let member: Member;
       try {
         member = await members.get(nextSession.username);
-      } catch {
+      } catch (err) {
+        // 登录后拉取个人资料失败时使用 session 中的基础信息兜底，不阻断登录流程
+        logger.warn('[AuthProvider] Failed to fetch member profile after login:', err);
         member = {
           id: 0,
           username: nextSession.username,
@@ -242,7 +282,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       return member;
     },
-    [queryClient],
+    [cancelPendingSessionPersist, queryClient],
   );
 
   const resetAppAuth = useCallback(async () => {
@@ -253,16 +293,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cachedOnce = webSession?.once;
     const task = (async () => {
       try {
+        cancelPendingSessionPersist();
         await queryClient.cancelQueries();
         await auth.signout(cachedOnce);
-      } catch {
-        // Ignore network errors when clearing server/webview cookies
+      } catch (err) {
+        // 重置应用时忽略远端登出错误，确保本地存储清理继续执行
+        logger.warn('[AuthProvider] Remote signout failed during resetAppAuth:', err);
       } finally {
+        cancelPendingSessionPersist();
         await Promise.allSettled([disableBackgroundNotifications(), clearAllStorage()]);
         configureApiClient({
           webSession: null,
           host: DEFAULT_API_HOST,
         });
+        webSessionRef.current = null;
         setWebSession(null);
         setHostState(DEFAULT_API_HOST);
         setRateLimit(null);
@@ -273,7 +317,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     loggingOutRef.current = task;
     return task;
-  }, [queryClient, webSession]);
+  }, [cancelPendingSessionPersist, queryClient, webSession]);
 
   const setHost = useCallback(
     async (_nextHost: ApiHost) => {
