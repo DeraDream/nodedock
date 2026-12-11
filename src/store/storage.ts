@@ -2,15 +2,21 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import {
+  ensureMigrated,
+  LEGACY_SECURE_KEY_MAP,
+  LEGACY_SECURE_KEYS_TO_DELETE,
+} from '@/store/migrations';
+
 export const STORAGE_KEYS = {
-  WEB_SESSION: 'v2ex_web_session',
-  THEME_MODE: 'v2ex_theme_mode',
-  VIEW_MODE: 'v2ex_view_mode',
-  REPLY_QUOTE_MODE: 'v2ex_reply_quote_mode',
-  FONT_SIZE: 'v2ex_font_size',
-  ACCENT_COLOR: 'v2ex_accent_color',
-  EXTERNAL_LINK_MODE: 'v2ex_external_link_mode',
-  BG_NOTIFICATIONS_ENABLED: 'v2ex_bg_notifications_enabled',
+  WEB_SESSION: 'ns2_web_session',
+  THEME_MODE: 'ns2_theme_mode',
+  VIEW_MODE: 'ns2_view_mode',
+  REPLY_QUOTE_MODE: 'ns2_reply_quote_mode',
+  FONT_SIZE: 'ns2_font_size',
+  ACCENT_COLOR: 'ns2_accent_color',
+  EXTERNAL_LINK_MODE: 'ns2_external_link_mode',
+  BG_NOTIFICATIONS_ENABLED: 'ns2_bg_notifications_enabled',
   AUTO_CHECKIN_ENABLED: 'ns2_auto_checkin_enabled',
   AUTO_CHECKIN_RANDOM: 'ns2_auto_checkin_random',
   AUTO_CHECKIN_LAST_UTC_DATE: 'ns2_auto_checkin_last_date',
@@ -20,13 +26,14 @@ export const STORAGE_KEYS = {
   SEARCH_HISTORY: 'ns2_search_history',
   BROWSING_HISTORY: 'ns2_browsing_history_v1',
   HOME_TABS: 'ns2_home_tabs_v1',
-  IMAGE_SERVICE: 'v2ex_image_service',
+  IMAGE_SERVICE: 'ns2_image_service',
   NODEIMAGE_API_KEY: 'ns2_nodeimage_api_key',
-  MODERATION: 'v2ex_moderation_v1',
-  EULA_ACCEPTED: 'v2ex_eula_accepted_v1',
+  MODERATION: 'ns2_moderation_v1',
+  EULA_ACCEPTED: 'ns2_eula_accepted_v1',
 } as const;
 
 export async function getSecureItem(key: string): Promise<string | null> {
+  await ensureMigrated();
   if (Platform.OS === 'web') {
     try {
       return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
@@ -43,6 +50,7 @@ export async function getSecureItem(key: string): Promise<string | null> {
 }
 
 export async function setSecureItem(key: string, value: string): Promise<void> {
+  await ensureMigrated();
   if (Platform.OS === 'web') {
     try {
       if (typeof localStorage !== 'undefined') {
@@ -61,6 +69,7 @@ export async function setSecureItem(key: string, value: string): Promise<void> {
 }
 
 export async function deleteSecureItem(key: string): Promise<void> {
+  await ensureMigrated();
   if (Platform.OS === 'web') {
     try {
       if (typeof localStorage !== 'undefined') {
@@ -79,6 +88,7 @@ export async function deleteSecureItem(key: string): Promise<void> {
 }
 
 export async function getPrefItem(key: string): Promise<string | null> {
+  await ensureMigrated();
   try {
     return await AsyncStorage.getItem(key);
   } catch {
@@ -87,6 +97,7 @@ export async function getPrefItem(key: string): Promise<string | null> {
 }
 
 export async function setPrefItem(key: string, value: string): Promise<void> {
+  await ensureMigrated();
   try {
     await AsyncStorage.setItem(key, value);
   } catch {
@@ -95,6 +106,7 @@ export async function setPrefItem(key: string, value: string): Promise<void> {
 }
 
 export async function deletePrefItem(key: string): Promise<void> {
+  await ensureMigrated();
   try {
     await AsyncStorage.removeItem(key);
   } catch {
@@ -130,7 +142,12 @@ export async function setScopedPrefItem(
 }
 
 export async function clearAllStorage(): Promise<void> {
-  await deleteSecureItem(STORAGE_KEYS.WEB_SESSION);
+  await ensureMigrated();
+  await Promise.all([
+    deleteSecureItem(STORAGE_KEYS.WEB_SESSION),
+    ...LEGACY_SECURE_KEY_MAP.map(({ oldKey }) => deleteSecureItem(oldKey)),
+    ...LEGACY_SECURE_KEYS_TO_DELETE.map((oldKey) => deleteSecureItem(oldKey)),
+  ]);
 
   try {
     await AsyncStorage.clear();
