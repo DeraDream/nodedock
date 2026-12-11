@@ -78,8 +78,12 @@ export const nodes = {
     return v1.nodes.get(nodeName);
   },
 
-  async topics(nodeName: string, page = 1): Promise<PaginatedResult<TopicSummary>> {
-    const result = await web.topics.byNode(nodeName, page);
+  async topics(
+    nodeName: string,
+    page = 1,
+    signal?: AbortSignal,
+  ): Promise<PaginatedResult<TopicSummary>> {
+    const result = await web.topics.byNode(nodeName, page, signal);
     if (page === 1 && result.items.length > 0) {
       void syncNodeTopicsToWidget(nodeName, result.items);
     }
@@ -88,12 +92,12 @@ export const nodes = {
 } as const;
 
 export const topics = {
-  hot(page = 1): Promise<PaginatedResult<TopicSummary>> {
-    return web.topics.hot(page);
+  hot(page = 1, signal?: AbortSignal): Promise<PaginatedResult<TopicSummary>> {
+    return web.topics.hot(page, signal);
   },
 
-  latest(page = 1): Promise<PaginatedResult<TopicSummary>> {
-    return web.topics.recent(page);
+  latest(page = 1, signal?: AbortSignal): Promise<PaginatedResult<TopicSummary>> {
+    return web.topics.recent(page, signal);
   },
 
   async trending(limit = 10): Promise<TopicSummary[]> {
@@ -104,23 +108,27 @@ export const topics = {
     return items;
   },
 
-  feed(feedKey: string, page = 1): Promise<PaginatedResult<TopicSummary>> {
+  feed(
+    feedKey: string,
+    page = 1,
+    signal?: AbortSignal,
+  ): Promise<PaginatedResult<TopicSummary>> {
     if (feedKey === 'hot') {
-      return topics.hot(page);
+      return topics.hot(page, signal);
     }
     if (feedKey === 'latest') {
-      return topics.latest(page);
+      return topics.latest(page, signal);
     }
     const nodeName = feedKey.startsWith('node:') ? feedKey.slice(5) : feedKey;
-    return nodes.topics(nodeName, page);
+    return nodes.topics(nodeName, page, signal);
   },
 
-  get(topicId: number): Promise<TopicDetail> {
-    return web.topics.detail(topicId);
+  get(topicId: number, signal?: AbortSignal): Promise<TopicDetail> {
+    return web.topics.detail(topicId, signal);
   },
 
-  replies(topicId: number, page = 1): Promise<PaginatedResult<Reply>> {
-    return web.topics.replies(topicId, page);
+  replies(topicId: number, page = 1, signal?: AbortSignal): Promise<PaginatedResult<Reply>> {
+    return web.topics.replies(topicId, page, signal);
   },
 
   reply(topicId: number, content: string): Promise<Reply> {
@@ -270,9 +278,9 @@ export const notifications = {
     return Promise.resolve({ reply: 0, atMe: 0, message: 0, total: 0 });
   },
 
-  list(page = 1): Promise<PaginatedResult<NotificationItem>> {
+  list(page = 1, signal?: AbortSignal): Promise<PaginatedResult<NotificationItem>> {
     if (hasWebSession()) {
-      return web.notifications.list(page);
+      return web.notifications.list(page, signal);
     }
     throw new NodeSeekApiError('请先登录 NodeSeek 后查看消息提醒', 401, 'UNAUTHORIZED');
   },

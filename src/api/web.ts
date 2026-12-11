@@ -3,6 +3,7 @@ import {
   getCsrfToken,
   getWebSession,
   hasWebSession,
+  isAbortError,
   requestNodeSeekJson,
   requestNodeSeekRss,
   requestWeb,
@@ -180,12 +181,17 @@ export function invalidatePostPageCache(topicId?: number) {
 /** RSS 短时缓存（避免游客模式下多个 Tab 同时拉取 RSS） */
 let cachedRssEntry: { expiresAt: number; promise: Promise<TopicSummary[]> } | null = null;
 
-async function fetchRssTopicsCached(): Promise<TopicSummary[]> {
+async function fetchRssTopicsCached(signal?: AbortSignal): Promise<TopicSummary[]> {
+  if (signal?.aborted) {
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    throw err;
+  }
   const now = Date.now();
   if (cachedRssEntry && cachedRssEntry.expiresAt > now) {
     return cachedRssEntry.promise;
   }
-  const promise = requestNodeSeekRss()
+  const promise = requestNodeSeekRss(undefined, signal)
     .then((xml) => parseNodeSeekRssXml(xml))
     .catch((err) => {
       cachedRssEntry = null;
@@ -201,6 +207,7 @@ async function fetchRssTopicsCached(): Promise<TopicSummary[]> {
 async function fetchParsedPostPage(
   topicId: number,
   page = 1,
+  signal?: AbortSignal,
 ): Promise<ParsedNodeSeekPostPage> {
   const normalizedPage = Math.max(1, Math.floor(page));
   const cacheKey = `${topicId}:${normalizedPage}`;
@@ -214,6 +221,7 @@ async function fetchParsedPostPage(
     try {
       const html = await requestWeb(`/post-${topicId}-${normalizedPage}`, {
         refererPath: '/',
+        signal,
       });
       const parsed = parseNodeSeekPostPageHtml(html, topicId, normalizedPage);
       if (parsed.detail.member?.username && parsed.detail.member?.id) {
@@ -223,6 +231,9 @@ async function fetchParsedPostPage(
       return parsed;
     } catch (err) {
       postPageCache.delete(cacheKey);
+      if (isAbortError(err)) {
+        throw err;
+      }
       // 游客未过盾时尝试从官方 RSS 缓存中提取摘要兜底
       if (
         normalizedPage === 1 &&
@@ -231,7 +242,7 @@ async function fetchParsedPostPage(
         (err.code === 'CHALLENGE_REQUIRED' || err.status === 403)
       ) {
         try {
-          const rssItems = await fetchRssTopicsCached();
+          const rssItems = await fetchRssTopicsCached(signal);
           const matched = rssItems.find((item) => item.id === topicId);
           if (matched) {
             return {
@@ -438,20 +449,21 @@ export const web = {
       categoryName: string | null,
       page = 1,
       sortBy: 'replyTime' | 'postTime' = 'replyTime',
+      signal?: AbortSignal,
     ): Promise<PaginatedResult<TopicSummary>> {
       const catMeta = categoryName ? getNodeSeekCategory(categoryName) : undefined;
       const fallbackNode = catMeta ? { name: catMeta.name, title: catMeta.title } : undefined;
       const path = buildNodeSeekListPath(categoryName, page, sortBy);
 
       try {
-        const html = await requestWeb(path, { refererPath: '/' });
+        const html = await requestWeb(path, { refererPath: '/', signal });
         const result = parseNodeSeekPostListHtml(html, page, fallbackNode);
         rememberMembersFromTopics(result.items);
         if (result.items.length > 0 || page > 1) {
           return result;
         }
       } catch (err) {
-        if (page > 1) {
+        if (isAbortError(err) || page > 1) {
           throw err;
         }
         // Page 1 fallback to official open RSS feed when main site hits Cloudflare challenge
@@ -463,7 +475,7 @@ export const web = {
         }
       }
 
-      const rssItems = await fetchRssTopicsCached();
+      const rssItems = await fetchRssTopicsCached(signal);
       const filtered = catMeta
         ? rssItems.filter(
             (t) =>
@@ -480,12 +492,12 @@ export const web = {
       };
     },
 
-    recent(page = 1): Promise<PaginatedResult<TopicSummary>> {
-      return web.topics.list(null, page, 'replyTime');
+    recent(page = 1, signal?: AbortSignal): Promise<PaginatedResult<TopicSummary>> {
+      return web.topics.list(null, page, 'replyTime', signal);
     },
 
-    hot(page = 1): Promise<PaginatedResult<TopicSummary>> {
-      return web.topics.list(null, page, 'postTime');
+    hot(page = 1, signal?: AbortSignal): Promise<PaginatedResult<TopicSummary>> {
+      return web.topics.list(null, page, 'postTime', signal);
     },
 
     /**
@@ -513,17 +525,25 @@ export const web = {
       return pool.sort((a, b) => score(b) - score(a)).slice(0, limit);
     },
 
-    byNode(nodeName: string, page = 1): Promise<PaginatedResult<TopicSummary>> {
-      return web.topics.list(nodeName, page, 'replyTime');
+    byNode(
+      nodeName: string,
+      page = 1,
+      signal?: AbortSignal,
+    ): Promise<PaginatedResult<TopicSummary>> {
+      return web.topics.list(nodeName, page, 'replyTime', signal);
     },
 
-    async detail(topicId: number): Promise<TopicDetail> {
-      const parsed = await fetchParsedPostPage(topicId, 1);
+    async detail(topicId: number, signal?: AbortSignal): Promise<TopicDetail> {
+      const parsed = await fetchParsedPostPage(topicId, 1, signal);
       return parsed.detail;
     },
 
-    async replies(topicId: number, page = 1): Promise<PaginatedResult<Reply>> {
-      const parsed = await fetchParsedPostPage(topicId, page);
+    async replies(
+      topicId: number,
+      page = 1,
+      signal?: AbortSignal,
+    ): Promise<PaginatedResult<Reply>> {
+      const parsed = await fetchParsedPostPage(topicId, page, signal);
       return parsed.repliesPage;
     },
 
@@ -1353,7 +1373,7 @@ export const web = {
       return { reply, atMe, message, total };
     },
 
-    async list(page = 1): Promise<PaginatedResult<NotificationItem>> {
+    async list(page = 1, signal?: AbortSignal): Promise<PaginatedResult<NotificationItem>> {
       const normalizedPage = Math.max(1, Math.floor(page));
       const pageQuery = normalizedPage > 1 ? `?page=${normalizedPage}` : '';
 
@@ -1363,16 +1383,25 @@ export const web = {
       const [repliesRes, atMeRes, msgRes] = await Promise.all([
         requestNodeSeekJson<{ success?: boolean; data?: NodeSeekNotificationListItem[] }>(
           `/api/notification/reply-to-me/list${pageQuery}`,
-          { refererPath: '/notification' },
-        ).catch(() => ({ success: false, data: [] })),
+          { refererPath: '/notification', signal },
+        ).catch((err) => {
+          if (isAbortError(err)) throw err;
+          return { success: false, data: [] };
+        }),
         requestNodeSeekJson<{ success?: boolean; data?: NodeSeekNotificationListItem[] }>(
           `/api/notification/at-me/list${pageQuery}`,
-          { refererPath: '/notification' },
-        ).catch(() => ({ success: false, data: [] })),
+          { refererPath: '/notification', signal },
+        ).catch((err) => {
+          if (isAbortError(err)) throw err;
+          return { success: false, data: [] };
+        }),
         requestNodeSeekJson<{ success?: boolean; msgArray?: NodeSeekMessageListItem[] }>(
           `/api/notification/message/list${pageQuery}`,
-          { refererPath: '/notification' },
-        ).catch(() => ({ success: false, msgArray: [] })),
+          { refererPath: '/notification', signal },
+        ).catch((err) => {
+          if (isAbortError(err)) throw err;
+          return { success: false, msgArray: [] };
+        }),
       ]);
 
       const items: NotificationItem[] = [];

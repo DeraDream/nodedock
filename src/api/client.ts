@@ -7,6 +7,7 @@ import {
   getNativeCookieHeader,
   syncWebViewCookies,
 } from '@/utils/cookieBridge';
+import { logger } from '@/utils/logger';
 
 interface NativeNetworkingModule {
   clearCookies?: (callback: (cleared: boolean) => void) => void;
@@ -169,17 +170,45 @@ export const WEB_USER_AGENT =
     ? 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
     : 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 
+function createAbortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<Response> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (signal?.aborted || (!timedOut && isAbortError(err))) {
+      throw createAbortError();
+    }
+    if (timedOut && isAbortError(err)) {
       throw new NodeSeekApiError(
         `请求超时（${Math.round(timeoutMs / 1000)}s），请检查网络连接后重试`,
         0,
@@ -189,6 +218,7 @@ async function fetchWithTimeout(
     throw err;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -248,10 +278,31 @@ function nativeXhrRequest<T extends string | Blob>(options: {
   body?: string;
   responseType: 'text' | 'blob';
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<NativeXhrResponse<T>> {
+  if (options.signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return new Promise<NativeXhrResponse<T>>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    let settled = false;
+
+    const cleanup = () => {
+      options.signal?.removeEventListener('abort', onAbort);
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      xhr.abort();
+      reject(createAbortError());
+    };
+
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+
     xhr.open(options.method, options.url, true);
     xhr.withCredentials = true;
     xhr.timeout = timeoutMs;
@@ -266,6 +317,9 @@ function nativeXhrRequest<T extends string | Blob>(options: {
     }
 
     xhr.onload = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       const contentType = xhr.getResponseHeader('content-type') ?? '';
       const cfMitigated = xhr.getResponseHeader('cf-mitigated');
       const finalUrl = xhr.responseURL || options.url;
@@ -279,7 +333,17 @@ function nativeXhrRequest<T extends string | Blob>(options: {
       });
     };
 
+    xhr.onabort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(createAbortError());
+    };
+
     xhr.ontimeout = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(
         new NodeSeekApiError(
           `请求超时（${Math.round(timeoutMs / 1000)}s），请检查网络连接后重试`,
@@ -290,6 +354,9 @@ function nativeXhrRequest<T extends string | Blob>(options: {
     };
 
     xhr.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(new NodeSeekApiError('网络请求失败，请检查网络连接', 0, 'NETWORK_ERROR'));
     };
 
@@ -342,6 +409,7 @@ export interface WebRequestOptions {
   skipStoredCookie?: boolean;
   timeoutMs?: number;
   hostOverride?: string;
+  signal?: AbortSignal;
 }
 
 export interface WebRequestResult {
@@ -402,6 +470,10 @@ export async function requestWebWithMeta(
   let responseText: string;
   let cfMitigated: string | null = null;
 
+  if (options.signal?.aborted) {
+    throw createAbortError();
+  }
+
   try {
     if (Platform.OS !== 'web') {
       const xhrRes = await nativeXhrRequest<string>({
@@ -411,6 +483,7 @@ export async function requestWebWithMeta(
         body,
         responseType: 'text',
         timeoutMs: options.timeoutMs,
+        signal: options.signal,
       });
       status = xhrRes.status;
       finalUrl = xhrRes.url;
@@ -426,6 +499,7 @@ export async function requestWebWithMeta(
           credentials: 'include',
         },
         options.timeoutMs,
+        options.signal,
       );
       status = res.status;
       finalUrl = res.url || url;
@@ -433,9 +507,8 @@ export async function requestWebWithMeta(
       responseText = await res.text();
     }
   } catch (err) {
-    if (__DEV__) {
-      console.warn(`[NodeSeek Web] ${method} ${url} failed:`, err);
-    }
+    if (isAbortError(err)) throw err;
+    logger.warn(`[NodeSeek Web] ${method} ${url} failed:`, err);
     if (err instanceof NodeSeekApiError) throw err;
     throw new NodeSeekApiError(
       err instanceof Error ? `网络请求失败：${err.message}` : '网络请求失败，请检查网络连接',
@@ -485,6 +558,7 @@ export interface NodeSeekJsonOptions {
   refererPath?: string;
   csrfTokenOverride?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export async function requestNodeSeekJson<T>(
@@ -535,6 +609,10 @@ export async function requestNodeSeekJson<T>(
   let responseText: string;
   let cfMitigated: string | null = null;
 
+  if (options.signal?.aborted) {
+    throw createAbortError();
+  }
+
   try {
     if (Platform.OS !== 'web') {
       const xhrRes = await nativeXhrRequest<string>({
@@ -544,6 +622,7 @@ export async function requestNodeSeekJson<T>(
         body: bodyString,
         responseType: 'text',
         timeoutMs: options.timeoutMs,
+        signal: options.signal,
       });
       status = xhrRes.status;
       responseText = xhrRes.data;
@@ -558,12 +637,14 @@ export async function requestNodeSeekJson<T>(
           credentials: 'include',
         },
         options.timeoutMs,
+        options.signal,
       );
       status = res.status;
       cfMitigated = res.headers.get('cf-mitigated');
       responseText = await res.text();
     }
   } catch (err) {
+    if (isAbortError(err)) throw err;
     if (err instanceof NodeSeekApiError) throw err;
     throw new NodeSeekApiError(
       err instanceof Error ? `网络请求失败：${err.message}` : '网络请求失败，请检查网络连接',
@@ -620,7 +701,10 @@ export async function requestNodeSeekJson<T>(
   return parsed as T;
 }
 
-export async function requestNodeSeekRss(timeoutMs = 8_000): Promise<string> {
+export async function requestNodeSeekRss(
+  timeoutMs = 8_000,
+  signal?: AbortSignal,
+): Promise<string> {
   let res: Response;
   try {
     res = await fetchWithTimeout(
@@ -633,8 +717,10 @@ export async function requestNodeSeekRss(timeoutMs = 8_000): Promise<string> {
         },
       },
       timeoutMs,
+      signal,
     );
   } catch (err) {
+    if (isAbortError(err)) throw err;
     if (err instanceof NodeSeekApiError) throw err;
     throw new NodeSeekApiError(
       err instanceof Error ? `RSS 请求失败：${err.message}` : 'RSS 请求失败',

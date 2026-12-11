@@ -43,7 +43,7 @@ export function useTopicsFeed(feedKey: string) {
   const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
     queryKey: queryKeys.feed(feedKey, isAuthenticated),
-    queryFn: ({ pageParam }) => topics.feed(feedKey, pageParam),
+    queryFn: ({ pageParam, signal }) => topics.feed(feedKey, pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: isHydrated,
@@ -86,7 +86,7 @@ export function useNodeTopics(nodeName: string) {
   const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
     queryKey: queryKeys.nodeTopics(nodeName, isAuthenticated),
-    queryFn: ({ pageParam }) => nodes.topics(nodeName, pageParam),
+    queryFn: ({ pageParam, signal }) => nodes.topics(nodeName, pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: isHydrated && Boolean(nodeName),
@@ -98,7 +98,7 @@ export function useTopicDetail(topicId: number) {
   const { isHydrated } = useAuth();
   return useQuery({
     queryKey: queryKeys.topic(topicId),
-    queryFn: () => topics.get(topicId),
+    queryFn: ({ signal }) => topics.get(topicId, signal),
     enabled: isHydrated && topicId > 0,
     staleTime: QUERY_STALE_TIME.TOPIC_DETAIL,
   });
@@ -108,7 +108,7 @@ export function useTopicReplies(topicId: number) {
   const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
     queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
-    queryFn: ({ pageParam }) => topics.replies(topicId, pageParam),
+    queryFn: ({ pageParam, signal }) => topics.replies(topicId, pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: isHydrated && topicId > 0,
@@ -441,7 +441,7 @@ export function useNotifications() {
   const { isAuthenticated } = useAuth();
   return useInfiniteQuery({
     queryKey: queryKeys.notifications(),
-    queryFn: ({ pageParam }) => notifications.list(pageParam),
+    queryFn: ({ pageParam, signal }) => notifications.list(pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: isAuthenticated,
