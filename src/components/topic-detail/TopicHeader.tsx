@@ -1,0 +1,155 @@
+import Ionicons from '@react-native-vector-icons/ionicons';
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import React from 'react';
+import { Pressable, Text, View } from 'react-native';
+
+import type { TopicDetail } from '@/api';
+import { AvatarImage } from '@/components/AvatarImage';
+import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
+import { ProBadge } from '@/components/ProBadge';
+import { RichContent } from '@/components/RichContent';
+import type { ReplyDisplayMode } from '@/theme/ThemeProvider';
+import type { AppColors, AppTypography } from '@/theme/tokens';
+import { formatRelativeTime } from '@/utils/format';
+
+import { REPLY_MODE_OPTIONS, styles } from './styles';
+
+export interface TopicHeaderProps {
+  topic: TopicDetail;
+  colors: AppColors;
+  typography: AppTypography;
+  isSelfTopic: boolean;
+  hasBody: boolean;
+  replyDisplayMode: ReplyDisplayMode;
+  onOpenMember: (username?: string) => void;
+  onOpenEditTopic: () => void;
+  onSelectReplyMode: (nextMode: ReplyDisplayMode) => void;
+}
+
+export function TopicHeader({
+  topic,
+  colors,
+  typography,
+  isSelfTopic,
+  hasBody,
+  replyDisplayMode,
+  onOpenMember,
+  onOpenEditTopic,
+  onSelectReplyMode,
+}: TopicHeaderProps) {
+  return (
+    <View
+      style={[
+        styles.topicHeader,
+        { backgroundColor: colors.card, borderBottomColor: colors.divider },
+      ]}
+    >
+      <View style={styles.authorRow}>
+        <Pressable
+          disabled={!topic.member?.username}
+          onPress={() => onOpenMember(topic.member?.username)}
+          style={({ pressed }) => [styles.authorPressable, pressed && { opacity: 0.65 }]}
+        >
+          <AvatarImage
+            uri={topic.member?.avatar}
+            style={[styles.avatar, { backgroundColor: colors.surface2 }]}
+            iconSize={14}
+          />
+
+          <View style={styles.authorMeta}>
+            <View style={styles.authorNameRow}>
+              <Text style={[typography.username, { color: colors.textPrimary }]}>
+                {topic.member?.username ?? '匿名'}
+              </Text>
+              {topic.member?.isPro ? <ProBadge /> : null}
+            </View>
+            <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+              {formatRelativeTime(topic.created)} • {topic.replies} 条回复
+              {topic.editedText ? ' • 已编辑' : ''}
+            </Text>
+          </View>
+        </Pressable>
+
+        {isSelfTopic && !topic.isLocked ? (
+          <Pressable
+            hitSlop={8}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onOpenEditTopic();
+            }}
+            style={({ pressed }) => [
+              styles.editTopicChip,
+              {
+                backgroundColor: `${colors.brand}16`,
+                opacity: pressed ? 0.68 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="create-outline" size={13} color={colors.brand} />
+            <Text style={[typography.nodePill, { color: colors.brand }]}>编辑</Text>
+          </Pressable>
+        ) : null}
+
+        {topic.node ? (
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/node/[name]',
+                params: { name: topic.node!.name },
+              })
+            }
+            style={[styles.nodePill, { backgroundColor: colors.surface2 }]}
+          >
+            <Text style={[typography.nodePill, { color: colors.textPrimary }]}>
+              {topic.node.title || topic.node.name}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <Text style={[typography.largeTitle, styles.title, { color: colors.textPrimary }]} selectable>
+        {topic.title}
+      </Text>
+
+      {hasBody ? (
+        <RichContent content={topic.content} contentRendered={topic.contentRendered} />
+      ) : null}
+
+      {topic.supplements && topic.supplements.length > 0 ? (
+        <View style={styles.supplementsWrap}>
+          {topic.supplements.map((sup, idx) => (
+            <View
+              key={sup.id ?? idx}
+              style={[
+                styles.supplementBox,
+                {
+                  backgroundColor: colors.surface2,
+                  borderLeftColor: colors.brand,
+                },
+              ]}
+            >
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                附言 {idx + 1} • {formatRelativeTime(sup.created)}
+              </Text>
+              <RichContent content={sup.content} contentRendered={sup.content_rendered} />
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      <View style={[styles.repliesDivider, { borderTopColor: colors.divider }]}>
+        <Text style={[typography.sectionHeader, { color: colors.textSecondary }]}>
+          全部回复 ({topic.replies})
+        </Text>
+        <NativeSegmentedControl
+          accessibilityLabel="回复样式"
+          value={replyDisplayMode}
+          onChange={onSelectReplyMode}
+          options={REPLY_MODE_OPTIONS}
+          style={styles.replyModeNative}
+        />
+      </View>
+    </View>
+  );
+}

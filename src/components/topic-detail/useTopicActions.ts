@@ -1,0 +1,494 @@
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import { useCallback } from 'react';
+import { Alert, Keyboard } from 'react-native';
+
+import {
+  NodeSeekApiError,
+  type EditReplyParams,
+  type EditTopicParams,
+  type Reply,
+  type TopicActionState,
+  type TopicDetail,
+  type WebSession,
+} from '@/api';
+import type { EditContentModalTarget } from '@/components/EditContentModal';
+import type { AppColors } from '@/theme/tokens';
+import { openExternalUrl } from '@/utils/externalLink';
+import {
+  promptSubmitModerationReport,
+  showActionMenu,
+  showReportReasonSheet,
+} from '@/utils/moderationActions';
+import { toastError, toastSuccess } from '@/utils/toast';
+
+export interface UseTopicActionsParams {
+  topicId: number;
+  topic: TopicDetail | undefined;
+  actionState: TopicActionState | undefined;
+  colors: AppColors;
+  hasWebSession: boolean;
+  webSession: WebSession | null;
+  editTarget: EditContentModalTarget | null;
+  setEditTarget: (target: EditContentModalTarget | null) => void;
+  isCollected: boolean;
+  isTopicThanked: boolean;
+  thankedReplySet: Set<number>;
+  isSelfReply: (reply: Reply) => boolean;
+  handleLeaveTopic: () => void;
+  handleReplyToUser: (username: string, floor?: number) => void;
+  refetchTopic: () => Promise<unknown>;
+  refetchReplies: () => Promise<unknown>;
+  hideTopic: (topicId: number, title?: string) => Promise<void>;
+  hideReply: (replyId: number) => Promise<void>;
+  blockUser: (username: string) => Promise<void>;
+  editTopicMutation: {
+    isPending: boolean;
+    mutateAsync: (params: Omit<EditTopicParams, 'topicId'>) => Promise<void>;
+  };
+  editReplyMutation: {
+    isPending: boolean;
+    mutateAsync: (params: Omit<EditReplyParams, 'topicId'>) => Promise<void>;
+  };
+  toggleFavoriteMutation: {
+    isPending: boolean;
+    mutateAsync: (params: { currentlyCollected: boolean; once?: string }) => Promise<boolean>;
+  };
+  thankTopicMutation: {
+    isPending: boolean;
+    mutateAsync: (params?: { once?: string; reaction?: 'upvote' | 'chickenLeg' }) => Promise<void>;
+  };
+  thankReplyMutation: {
+    isPending: boolean;
+    mutateAsync: (params: {
+      replyId: number;
+      once?: string;
+      currentThanks?: number;
+      reaction?: 'upvote' | 'chickenLeg';
+    }) => Promise<void>;
+  };
+}
+
+export function promptWebLoginForAction(actionLabel: string) {
+  Alert.alert('需要登录', `${actionLabel}需要先登录 NodeSeek 账号，是否立即前往登录？`, [
+    { text: '取消', style: 'cancel' },
+    {
+      text: '去登录',
+      onPress: () => router.push('/web-signin'),
+    },
+  ]);
+}
+
+export function useTopicActions({
+  topicId,
+  topic,
+  actionState,
+  colors,
+  hasWebSession,
+  webSession,
+  editTarget,
+  setEditTarget,
+  isCollected,
+  isTopicThanked,
+  thankedReplySet,
+  isSelfReply,
+  handleLeaveTopic,
+  handleReplyToUser,
+  refetchTopic,
+  refetchReplies,
+  hideTopic,
+  hideReply,
+  blockUser,
+  editTopicMutation,
+  editReplyMutation,
+  toggleFavoriteMutation,
+  thankTopicMutation,
+  thankReplyMutation,
+}: UseTopicActionsParams) {
+  const handleOpenEditReply = useCallback(
+    (reply: Reply, floor: number) => {
+      if (!hasWebSession) {
+        Alert.alert('请先登录', '编辑回复需要先登录 NodeSeek 账号', [
+          { text: '取消', style: 'cancel' },
+          { text: '去登录', onPress: () => router.push('/web-signin') },
+        ]);
+        return;
+      }
+      setEditTarget({
+        mode: 'reply',
+        commentId: reply.id,
+        floor,
+        initialContent: reply.rawMarkdown ?? reply.content,
+      });
+    },
+    [hasWebSession, setEditTarget],
+  );
+
+  const handleOpenEditTopic = useCallback(() => {
+    if (!topic) return;
+    if (!hasWebSession) {
+      Alert.alert('请先登录', '编辑主题需要先登录 NodeSeek 账号', [
+        { text: '取消', style: 'cancel' },
+        { text: '去登录', onPress: () => router.push('/web-signin') },
+      ]);
+      return;
+    }
+    setEditTarget({
+      mode: 'topic',
+      commentId: topic.mainCommentId ?? actionState?.mainCommentId,
+      floor: 0,
+      initialTitle: topic.title,
+      initialContent: topic.rawMarkdown ?? topic.content ?? '',
+    });
+  }, [actionState?.mainCommentId, hasWebSession, setEditTarget, topic]);
+
+  const handleSubmitEdit = async (payload: { title?: string; content: string }) => {
+    if (!editTarget) return;
+    if (editReplyMutation.isPending || editTopicMutation.isPending) return;
+
+    try {
+      if (editTarget.mode === 'topic') {
+        await editTopicMutation.mutateAsync({
+          mainCommentId: editTarget.commentId,
+          title: (payload.title ?? topic?.title ?? '').trim(),
+          content: payload.content,
+        });
+        setEditTarget(null);
+        Keyboard.dismiss();
+        void refetchTopic();
+        void refetchReplies();
+        toastSuccess('主题已更新', {
+          iosIcon: 'checkmark.circle.fill',
+        });
+      } else {
+        const floor = editTarget.floor;
+        const page = Math.max(1, Math.ceil(floor / (topic?.commentsPerPage ?? 10)));
+        await editReplyMutation.mutateAsync({
+          commentId: editTarget.commentId ?? 0,
+          floor,
+          page,
+          content: payload.content,
+        });
+        setEditTarget(null);
+        Keyboard.dismiss();
+        void refetchReplies();
+        void refetchTopic();
+        toastSuccess('回复已修改', {
+          iosIcon: 'checkmark.circle.fill',
+        });
+      }
+    } catch (err) {
+      if (
+        err instanceof NodeSeekApiError &&
+        (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
+      ) {
+        Alert.alert('需要验证登录态', err.message, [
+          { text: '取消', style: 'cancel' },
+          { text: '前往验证', onPress: () => router.push('/web-signin') },
+        ]);
+      } else {
+        toastError('保存修改失败', err instanceof Error ? err.message : '请稍后重试');
+      }
+    }
+  };
+
+  const handleTopicMore = () => {
+    const authorName = topic?.member?.username;
+    const isSelfAuthor = Boolean(
+      topic?.isMe ||
+        (authorName &&
+          webSession?.username &&
+          authorName.toLowerCase() === webSession.username.toLowerCase()),
+    );
+
+    const options: {
+      label: string;
+      destructive?: boolean;
+      onPress: () => void;
+    }[] = [];
+
+    if (isSelfAuthor && topic && !topic.isLocked) {
+      options.push({
+        label: '编辑此主题',
+        onPress: () => handleOpenEditTopic(),
+      });
+    }
+
+    options.push(
+      {
+        label: '在浏览器中打开',
+        onPress: () => {
+          void openExternalUrl(`https://www.nodeseek.com/post-${topicId}-1`);
+        },
+      },
+      {
+        label: '举报此主题',
+        onPress: () => {
+          showReportReasonSheet('主题', (reason) => {
+            void hideTopic(topicId, topic?.title);
+            handleLeaveTopic();
+            promptSubmitModerationReport({
+              targetType: 'topic',
+              targetId: `#${topicId}`,
+              targetTitle: topic?.title,
+              authorUsername: authorName,
+              targetUrl: `https://www.nodeseek.com/post-${topicId}-1`,
+              reason,
+            });
+          });
+        },
+      },
+      {
+        label: '隐藏此主题',
+        onPress: () => {
+          void hideTopic(topicId, topic?.title);
+          toastSuccess('已隐藏该主题', {
+            iosIcon: 'eye.slash.fill',
+            iosIconColor: colors.brand,
+          });
+          handleLeaveTopic();
+        },
+      },
+    );
+
+    if (authorName && !isSelfAuthor) {
+      options.push({
+        label: `屏蔽作者 @${authorName}`,
+        destructive: true,
+        onPress: () => {
+          Alert.alert(
+            `屏蔽 @${authorName}`,
+            '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
+            [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '确认屏蔽',
+                style: 'destructive',
+                onPress: () => {
+                  void blockUser(authorName);
+                  toastSuccess(`已屏蔽 @${authorName}`, {
+                    iosIcon: 'hand.raised.fill',
+                    iosIconColor: colors.brand,
+                  });
+                  handleLeaveTopic();
+                },
+              },
+            ],
+          );
+        },
+      } as (typeof options)[number]);
+    }
+
+    showActionMenu(topic?.title ? `主题 #${topicId}` : '更多操作', undefined, options);
+  };
+
+  const handleReplyMore = (reply: Reply) => {
+    const authorName = reply.member.username;
+    const isSelfAuthor = isSelfReply(reply);
+
+    const options: {
+      label: string;
+      destructive?: boolean;
+      onPress: () => void;
+    }[] = [];
+
+    options.push(
+      {
+        label: '回复',
+        onPress: () => handleReplyToUser(authorName, reply.floor),
+      },
+      {
+        label: '复制内容',
+        onPress: () => {
+          void Clipboard.setStringAsync(reply.rawMarkdown ?? reply.content ?? '').then(() =>
+            toastSuccess('已复制', { iosIcon: 'doc.on.doc.fill' }),
+          );
+        },
+      },
+    );
+
+    if (isSelfAuthor && !topic?.isLocked) {
+      options.push({
+        label: '编辑此回复',
+        onPress: () => handleOpenEditReply(reply, reply.floor ?? 1),
+      });
+    }
+
+    options.push({
+      label: '举报此回复',
+      onPress: () => {
+        showReportReasonSheet('回复', (reason) => {
+          void hideReply(reply.id);
+          promptSubmitModerationReport({
+            targetType: 'reply',
+            targetId: `#${reply.id}（主题 #${topicId}）`,
+            targetTitle: topic?.title,
+            authorUsername: authorName,
+            targetUrl: `https://www.nodeseek.com/post-${topicId}-1#${reply.floor ?? reply.id}`,
+            reason,
+          });
+        });
+      },
+    });
+
+    if (!isSelfAuthor) {
+      options.push({
+        label: `屏蔽用户 @${authorName}`,
+        destructive: true,
+        onPress: () => {
+          Alert.alert(
+            `屏蔽 @${authorName}`,
+            '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
+            [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '确认屏蔽',
+                style: 'destructive',
+                onPress: () => {
+                  void blockUser(authorName);
+                  toastSuccess(`已屏蔽 @${authorName}`, {
+                    iosIcon: 'hand.raised.fill',
+                    iosIconColor: colors.brand,
+                  });
+                },
+              },
+            ],
+          );
+        },
+      } as (typeof options)[number]);
+    }
+
+    showActionMenu(`@${authorName} 的回复`, undefined, options);
+  };
+
+  const handleToggleFavorite = async () => {
+    if (!hasWebSession) {
+      promptWebLoginForAction('收藏主题');
+      return;
+    }
+    const nextCollected = !isCollected;
+    void Haptics.selectionAsync();
+    try {
+      await toggleFavoriteMutation.mutateAsync({
+        currentlyCollected: isCollected,
+        once: actionState?.once,
+      });
+      toastSuccess(nextCollected ? '已收藏主题' : '已取消收藏', {
+        iosIcon: nextCollected ? 'bookmark.fill' : 'bookmark.slash',
+        iosIconColor: colors.brand,
+      });
+    } catch (err) {
+      toastError(
+        nextCollected ? '收藏失败' : '取消收藏失败',
+        err instanceof Error ? err.message : '请稍后重试',
+      );
+    }
+  };
+
+  const handleThankTopic = () => {
+    if (isTopicThanked) return;
+    if (!hasWebSession) {
+      promptWebLoginForAction('互动点赞');
+      return;
+    }
+    Alert.alert('互动支持楼主', '请选择要对该主题执行的操作：', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '点赞（免费）',
+        onPress: async () => {
+          try {
+            await thankTopicMutation.mutateAsync({
+              once: actionState?.once,
+              reaction: 'upvote',
+            });
+            toastSuccess('已点赞主题', {
+              iosIcon: 'hand.thumbsup.fill',
+              iosIconColor: colors.brand,
+            });
+          } catch (err) {
+            toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
+          }
+        },
+      },
+      {
+        text: '加鸡腿 🍗',
+        onPress: async () => {
+          try {
+            await thankTopicMutation.mutateAsync({
+              once: actionState?.once,
+              reaction: 'chickenLeg',
+            });
+            toastSuccess('已给楼主加鸡腿', {
+              iosIcon: 'heart.fill',
+              iosIconColor: colors.brand,
+            });
+          } catch (err) {
+            toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleThankReply = (reply: Reply) => {
+    if (Boolean(reply.thanked) || thankedReplySet.has(reply.id)) return;
+    if (!hasWebSession) {
+      promptWebLoginForAction('互动点赞');
+      return;
+    }
+    const currentThanks = Math.max(reply.thanks ?? 0, actionState?.replyThanksMap?.[reply.id] ?? 0);
+    Alert.alert('互动支持回复', `支持 @${reply.member.username} 的这条回复：`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '点赞（免费）',
+        onPress: async () => {
+          try {
+            await thankReplyMutation.mutateAsync({
+              replyId: reply.id,
+              once: actionState?.once,
+              currentThanks,
+              reaction: 'upvote',
+            });
+            toastSuccess('已点赞回复', {
+              iosIcon: 'hand.thumbsup.fill',
+              iosIconColor: colors.brand,
+            });
+          } catch (err) {
+            toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
+          }
+        },
+      },
+      {
+        text: '加鸡腿 🍗',
+        onPress: async () => {
+          try {
+            await thankReplyMutation.mutateAsync({
+              replyId: reply.id,
+              once: actionState?.once,
+              currentThanks,
+              reaction: 'chickenLeg',
+            });
+            toastSuccess('已给该回复加鸡腿', {
+              iosIcon: 'heart.fill',
+              iosIconColor: colors.brand,
+            });
+          } catch (err) {
+            toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
+          }
+        },
+      },
+    ]);
+  };
+
+  return {
+    handleOpenEditReply,
+    handleOpenEditTopic,
+    handleSubmitEdit,
+    handleTopicMore,
+    handleReplyMore,
+    handleToggleFavorite,
+    handleThankTopic,
+    handleThankReply,
+  };
+}
