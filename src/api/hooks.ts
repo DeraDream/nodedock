@@ -347,13 +347,40 @@ export function useCreateReply(topicId: number) {
 
   return useMutation({
     mutationFn: (content: string) => topics.reply(topicId, content),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
+    onSuccess: (newReply) => {
+      const repliesKey = queryKeys.topicReplies(topicId, isAuthenticated);
+      const topicKey = queryKeys.topic(topicId);
+
+      queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(repliesKey, (prev) => {
+        if (!prev || prev.pages.length === 0) return prev;
+        const alreadyExists = prev.pages.some((p) => p.items.some((r) => r.id === newReply.id));
+        if (alreadyExists) return prev;
+        const lastIdx = prev.pages.length - 1;
+        const lastPage = prev.pages[lastIdx];
+        if (lastPage.hasMore) return prev;
+        const maxFloor = prev.pages.reduce(
+          (max, p) => p.items.reduce((m, r) => Math.max(m, r.floor ?? 0), max),
+          0,
+        );
+        const totalLoaded = prev.pages.reduce((sum, p) => sum + p.items.length, 0);
+        const appended: Reply = {
+          ...newReply,
+          floor: newReply.floor ?? Math.max(maxFloor, totalLoaded) + 1,
+        };
+        return {
+          ...prev,
+          pages: prev.pages.map((p, idx) =>
+            idx === lastIdx ? { ...p, items: [...p.items, appended] } : p,
+          ),
+        };
       });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.topic(topicId),
-      });
+
+      queryClient.setQueryData<{ replies?: number } | undefined>(topicKey, (prev) =>
+        prev ? { ...prev, replies: (prev.replies ?? 0) + 1 } : prev,
+      );
+
+      void queryClient.invalidateQueries({ queryKey: repliesKey });
+      void queryClient.invalidateQueries({ queryKey: topicKey });
     },
   });
 }

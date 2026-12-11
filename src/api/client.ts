@@ -410,6 +410,7 @@ export interface WebRequestOptions {
   timeoutMs?: number;
   hostOverride?: string;
   signal?: AbortSignal;
+  noCache?: boolean;
 }
 
 export interface WebRequestResult {
@@ -440,6 +441,11 @@ export async function requestWebWithMeta(
 
   if (options.includeOrigin || method === 'POST') {
     headers.Origin = origin;
+  }
+
+  if (options.noCache) {
+    headers['Cache-Control'] = 'no-cache';
+    headers.Pragma = 'no-cache';
   }
 
   const csrfToken = getCsrfToken();

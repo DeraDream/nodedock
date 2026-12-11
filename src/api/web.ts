@@ -164,12 +164,15 @@ interface CachedPostPageEntry {
 
 const POST_PAGE_CACHE_TTL_MS = 15_000;
 const postPageCache = new Map<string, CachedPostPageEntry>();
+const postPageNoCacheUntil = new Map<number, number>();
 
 export function invalidatePostPageCache(topicId?: number) {
   if (topicId === undefined) {
     postPageCache.clear();
+    postPageNoCacheUntil.clear();
     return;
   }
+  postPageNoCacheUntil.set(topicId, Date.now() + 10_000);
   const prefix = `${topicId}:`;
   for (const key of postPageCache.keys()) {
     if (key.startsWith(prefix)) {
@@ -217,11 +220,13 @@ async function fetchParsedPostPage(
     return hit.promise;
   }
 
+  const noCache = (postPageNoCacheUntil.get(topicId) ?? 0) > now;
   const promise = (async (): Promise<ParsedNodeSeekPostPage> => {
     try {
       const html = await requestWeb(`/post-${topicId}-${normalizedPage}`, {
         refererPath: '/',
         signal,
+        noCache,
       });
       const parsed = parseNodeSeekPostPageHtml(html, topicId, normalizedPage);
       if (parsed.detail.member?.username && parsed.detail.member?.id) {
