@@ -216,7 +216,7 @@ export function NotificationsAndAboutSection({
       </View>
 
       <Text style={[typography.metadata, styles.disclaimerText, { color: colors.textTertiary }]}>
-        ns2 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
+        NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
       </Text>
 
       {isAuthenticated ? (

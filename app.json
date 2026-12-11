@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "ns2",
+    "name": "NodeDock",
     "slug": "ns2",
     "version": "1.2.0",
     "runtimeVersion": {
@@ -14,7 +14,7 @@
     },
     "orientation": "portrait",
     "icon": "./assets/app-icons/dark-1.png",
-    "scheme": "ns2",
+    "scheme": "nodedock",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/app-icons/dark-1.png",
@@ -27,8 +27,8 @@
           "zh-Hans"
         ],
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "允许 ns2 使用相机拍摄并上传图片。",
-        "NSFaceIDUsageDescription": "使用面容 ID 或设备密码解锁 ns2，保护你的浏览与账号隐私。"
+        "NSCameraUsageDescription": "允许 NodeDock 使用相机拍摄并上传图片。",
+        "NSFaceIDUsageDescription": "使用面容 ID 或设备密码解锁 NodeDock，保护你的浏览与账号隐私。"
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -216,8 +216,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "允许 ns2 访问您的相册，用于发帖和回复时上传图片。",
-          "cameraPermission": "允许 ns2 使用相机拍摄并上传图片。",
+          "photosPermission": "允许 NodeDock 访问您的相册，用于发帖和回复时上传图片。",
+          "cameraPermission": "允许 NodeDock 使用相机拍摄并上传图片。",
           "microphonePermission": false
         }
       ],

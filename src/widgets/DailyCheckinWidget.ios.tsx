@@ -46,7 +46,7 @@ function DailyCheckinWidgetLayout(props: DailyCheckinWidgetProps, environment: W
 
   const isCheckedIn = status === 'checked_in';
   const isNotCheckedIn = status === 'not_checked_in';
-  const targetUrl = isNotCheckedIn ? 'ns2://?checkin=1' : 'ns2://';
+  const targetUrl = isNotCheckedIn ? 'nodedock://?checkin=1' : 'nodedock://';
 
   const coins: { key: string; value: number; color: string }[] = [];
   if (balance) {
@@ -297,7 +297,7 @@ function DailyCheckinWidgetLayout(props: DailyCheckinWidgetProps, environment: W
         />
         <Spacer />
         <Text modifiers={[font({ size: 10, weight: 'semibold' }), foregroundStyle(textSecondary)]}>
-          ns2
+          NodeDock
         </Text>
       </HStack>
 

@@ -44,7 +44,7 @@ function NodeTopicsWidgetLayout(
     (typeof props?.nodeTitles?.[nodeName] === 'string' && props.nodeTitles[nodeName].trim()) ||
     nodeName;
   const topics = Array.isArray(bucket?.topics) ? bucket.topics : [];
-  const nodeUrl = `ns2://node/${encodeURIComponent(nodeName)}?widgetSync=1`;
+  const nodeUrl = `nodedock://node/${encodeURIComponent(nodeName)}?widgetSync=1`;
 
   const bgColor = isDark ? '#1C1C1E' : '#FFFFFF';
   const surfaceColor = isDark ? '#2C2C2E' : '#F2F3F5';
@@ -220,7 +220,7 @@ function NodeTopicsWidgetLayout(
                   : undefined
               }
             >
-              <Link destination={`ns2://topic/${topic.id}`}>
+              <Link destination={`nodedock://topic/${topic.id}`}>
                 <HStack alignment="center" spacing={7}>
                   <Text
                     modifiers={[
@@ -300,7 +300,7 @@ function NodeTopicsWidgetLayout(
       <VStack alignment="leading" spacing={6}>
         {largeTopics.map((topic, index) => (
           <VStack key={String(topic.id)} alignment="leading" spacing={6}>
-            <Link destination={`ns2://topic/${topic.id}`}>
+            <Link destination={`nodedock://topic/${topic.id}`}>
               <HStack alignment="center" spacing={8}>
                 <Text
                   modifiers={[

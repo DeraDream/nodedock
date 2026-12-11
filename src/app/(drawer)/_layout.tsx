@@ -44,7 +44,7 @@ export default function DrawerLayout() {
       <Drawer.Screen
         name="(tabs)"
         options={{
-          title: 'ns2',
+          title: 'NodeDock',
         }}
       />
     </Drawer>

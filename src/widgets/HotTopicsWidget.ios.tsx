@@ -52,7 +52,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
         modifiers={[
           frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'center' }),
           containerBackground(bgColor, 'widget'),
-          widgetURL('ns2://'),
+          widgetURL('nodedock://'),
         ]}
       >
         <Image systemName="flame.fill" size={22} color={brandColor} />
@@ -81,7 +81,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
         modifiers={[
           frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'topLeading' }),
           containerBackground(bgColor, 'widget'),
-          widgetURL(`ns2://topic/${smallTopics[0].id}`),
+          widgetURL(`nodedock://topic/${smallTopics[0].id}`),
         ]}
       >
         <HStack alignment="center" spacing={4}>
@@ -93,7 +93,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
           <Text
             modifiers={[font({ size: 10, weight: 'semibold' }), foregroundStyle(textSecondary)]}
           >
-            ns2
+            NodeDock
           </Text>
         </HStack>
 
@@ -138,7 +138,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
         modifiers={[
           frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'topLeading' }),
           containerBackground(bgColor, 'widget'),
-          widgetURL('ns2://'),
+          widgetURL('nodedock://'),
         ]}
       >
         <HStack alignment="center" spacing={5}>
@@ -188,7 +188,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
                 }
               >
                 <HStack alignment="center" spacing={6}>
-                  <Link destination={`ns2://topic/${topic.id}`}>
+                  <Link destination={`nodedock://topic/${topic.id}`}>
                     <HStack alignment="center" spacing={6}>
                       <Text
                         modifiers={[
@@ -213,13 +213,13 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
                     </HStack>
                   </Link>
                   {nodeSlug ? (
-                    <Link destination={`ns2://node/${encodeURIComponent(nodeSlug)}`}>
+                    <Link destination={`nodedock://node/${encodeURIComponent(nodeSlug)}`}>
                       {nodeBadge}
                     </Link>
                   ) : (
                     nodeBadge
                   )}
-                  <Link destination={`ns2://topic/${topic.id}`}>
+                  <Link destination={`nodedock://topic/${topic.id}`}>
                     <Text
                       modifiers={[
                         font({ size: 11, weight: 'semibold' }),
@@ -252,7 +252,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
       modifiers={[
         frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'topLeading' }),
         containerBackground(bgColor, 'widget'),
-        widgetURL('ns2://'),
+        widgetURL('nodedock://'),
       ]}
     >
       <HStack alignment="center" spacing={6}>
@@ -271,7 +271,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
           return (
             <VStack key={String(topic.id)} alignment="leading" spacing={6}>
               <HStack alignment="center" spacing={8}>
-                <Link destination={`ns2://topic/${topic.id}`}>
+                <Link destination={`nodedock://topic/${topic.id}`}>
                   <Text
                     modifiers={[
                       font({ size: 12, weight: 'bold' }),
@@ -286,7 +286,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
                   </Text>
                 </Link>
                 <VStack alignment="leading" spacing={2}>
-                  <Link destination={`ns2://topic/${topic.id}`}>
+                  <Link destination={`nodedock://topic/${topic.id}`}>
                     <Text
                       modifiers={[
                         font({ size: 13, weight: 'semibold' }),
@@ -299,7 +299,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
                   </Link>
                   <HStack alignment="center" spacing={4}>
                     {nodeSlug ? (
-                      <Link destination={`ns2://node/${encodeURIComponent(nodeSlug)}`}>
+                      <Link destination={`nodedock://node/${encodeURIComponent(nodeSlug)}`}>
                         <Text
                           modifiers={[
                             font({ size: 10.5, weight: 'medium' }),
@@ -338,7 +338,7 @@ function HotTopicsWidgetLayout(props: HotTopicsWidgetProps, environment: WidgetE
                   </HStack>
                 </VStack>
                 <Spacer />
-                <Link destination={`ns2://topic/${topic.id}`}>
+                <Link destination={`nodedock://topic/${topic.id}`}>
                   <Text
                     modifiers={[
                       font({ size: 11, weight: 'semibold' }),

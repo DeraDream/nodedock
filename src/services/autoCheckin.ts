@@ -84,7 +84,7 @@ function notifyEnabledListeners(enabled: boolean): void {
   }
 }
 
-/** 判断深链 URL 是否为小组件触发的「立即签到」动作（如 ns2://?checkin=1） */
+/** 判断深链 URL 是否为小组件触发的「立即签到」动作（如 nodedock://?checkin=1） */
 export function isWidgetCheckinUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   try {
@@ -234,7 +234,7 @@ function navigateToHomeForWidgetCheckin(): void {
     }
     router.navigate('/');
   } catch (err) {
-    // Expo Router 自身也会响应 ns2://?checkin=1 跳转至首页，导航异常不阻塞签到
+    // Expo Router 自身也会响应 nodedock://?checkin=1 跳转至首页，导航异常不阻塞签到
     logger.debug('[autoCheckin] Widget checkin navigation skipped:', err);
   }
 }
@@ -244,7 +244,7 @@ function navigateToHomeForWidgetCheckin(): void {
  * - 按 NodeSeek 北京时间（UTC+8 00:00 刷新）判断当日是否需要签到；
  * - 开启自动签到时：在冷启动、刚登录、开启开关、UTC 跨天切回前台、网络恢复时自动签到；
  * - 关闭自动签到时：只读同步当前签到状态到桌面小组件，不替用户签到；
- * - 监听小组件点击深链 `ns2://?checkin=1`：跳转首页并无视开关立即执行签到操作；
+ * - 监听小组件点击深链 `nodedock://?checkin=1`：跳转首页并无视开关立即执行签到操作；
  * - 所有签到结果实时同步到 React Query 缓存与桌面小组件（iOS 附带次日 08:00 自动翻转 timeline）。
  */
 export function useAutoCheckin(): void {
@@ -624,7 +624,7 @@ export function useAutoCheckin(): void {
     }
   }, [runSharedCheckin]);
 
-  // 监听桌面小组件深链（ns2://?checkin=1）：冷启动 & 热启动均支持
+  // 监听桌面小组件深链（nodedock://?checkin=1）：冷启动 & 热启动均支持
   useEffect(() => {
     const handleIncomingUrl = (url: string | null | undefined) => {
       if (!isWidgetCheckinUrl(url)) return;

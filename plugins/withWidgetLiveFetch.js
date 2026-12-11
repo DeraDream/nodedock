@@ -130,7 +130,7 @@ private enum V2PalNodeTopicsFetcher {
     request.cachePolicy = .reloadIgnoringLocalCacheData
     request.timeoutInterval = timeout
     request.setValue("application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8", forHTTPHeaderField: "Accept")
-    request.setValue("ns2-Widget/1.0", forHTTPHeaderField: "User-Agent")
+    request.setValue("NodeDock-Widget/1.0", forHTTPHeaderField: "User-Agent")
 
     do {
       let (data, response) = try await URLSession.shared.data(for: request)
@@ -435,7 +435,7 @@ private enum V2PalHotTopicsFetcher {
     request.cachePolicy = .reloadIgnoringLocalCacheData
     request.timeoutInterval = timeout
     request.setValue("application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8", forHTTPHeaderField: "Accept")
-    request.setValue("ns2-Widget/1.0", forHTTPHeaderField: "User-Agent")
+    request.setValue("NodeDock-Widget/1.0", forHTTPHeaderField: "User-Agent")
 
     do {
       let (data, response) = try await URLSession.shared.data(for: request)

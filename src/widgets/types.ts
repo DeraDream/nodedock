@@ -108,8 +108,8 @@ export interface DailyCheckinWidgetHandle {
 }
 
 export const DAILY_CHECKIN_WIDGET_NAME = 'DailyCheckinWidget';
-export const WIDGET_HOME_URL = 'ns2://';
-export const WIDGET_CHECKIN_URL = 'ns2://?checkin=1';
+export const WIDGET_HOME_URL = 'nodedock://';
+export const WIDGET_CHECKIN_URL = 'nodedock://?checkin=1';
 
 export const INITIAL_DAILY_CHECKIN_WIDGET_PROPS: DailyCheckinWidgetProps = {
   status: 'logged_out',

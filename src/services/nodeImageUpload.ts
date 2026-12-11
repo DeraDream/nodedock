@@ -141,7 +141,7 @@ async function launchLibrary(): Promise<ImagePicker.ImagePickerAsset | null> {
 async function launchCamera(): Promise<ImagePicker.ImagePickerAsset | null> {
   const perm = await ImagePicker.requestCameraPermissionsAsync();
   if (!perm.granted) {
-    Alert.alert('无相机权限', '请在系统设置中允许 ns2 访问相机后再拍照上传。');
+    Alert.alert('无相机权限', '请在系统设置中允许 NodeDock 访问相机后再拍照上传。');
     return null;
   }
   const result = await ImagePicker.launchCameraAsync({

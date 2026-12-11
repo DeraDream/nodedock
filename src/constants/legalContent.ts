@@ -17,11 +17,11 @@ const SECURE_STORAGE_NAME =
 export const PRIVACY_SECTIONS: SectionBlock[] = [
   {
     heading: '1. 客户端性质说明',
-    body: 'ns2 是一款独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方不存在隶属或合作关系。你在本应用中浏览、发布和交互的内容均直接来源于 NodeSeek 社区。',
+    body: 'NodeDock 是一款独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方不存在隶属或合作关系。你在本应用中浏览、发布和交互的内容均直接来源于 NodeSeek 社区。',
   },
   {
     heading: '2. 我们如何处理你的数据',
-    body: `ns2 不设立开发者自有的用户账号服务器，不收集、不追踪、不向任何第三方出售你的个人数据。你的 NodeSeek 网页会话凭证仅通过系统安全存储（${SECURE_STORAGE_NAME}）保存在你的本地设备中，并仅在向 NodeSeek 发起请求时使用。`,
+    body: `NodeDock 不设立开发者自有的用户账号服务器，不收集、不追踪、不向任何第三方出售你的个人数据。你的 NodeSeek 网页会话凭证仅通过系统安全存储（${SECURE_STORAGE_NAME}）保存在你的本地设备中，并仅在向 NodeSeek 发起请求时使用。`,
   },
   {
     heading: '3. 本地偏好与缓存',
@@ -40,7 +40,7 @@ export const PRIVACY_SECTIONS: SectionBlock[] = [
 export const TERMS_SECTIONS: SectionBlock[] = [
   {
     heading: '1. 协议接受',
-    body: '下载、安装或使用 ns2 即表示你同意遵守本《用户协议与社区规范》（EULA）以及 NodeSeek 社区的使用条款。如你不同意本协议，请停止使用本应用。',
+    body: '下载、安装或使用 NodeDock 即表示你同意遵守本《用户协议与社区规范》（EULA）以及 NodeSeek 社区的使用条款。如你不同意本协议，请停止使用本应用。',
   },
   {
     heading: '2. 对不当内容的零容忍政策',
@@ -52,7 +52,7 @@ export const TERMS_SECTIONS: SectionBlock[] = [
   },
   {
     heading: '4. 第三方免责声明',
-    body: 'ns2 仅为内容展示与交互工具，所有社区主题与回复均由 NodeSeek 注册用户自行发布，不代表本应用开发者立场。因站点接口变动、网络波动或社区账号限制导致的功能不可用，开发者不承担连带责任。',
+    body: 'NodeDock 仅为内容展示与交互工具，所有社区主题与回复均由 NodeSeek 注册用户自行发布，不代表本应用开发者立场。因站点接口变动、网络波动或社区账号限制导致的功能不可用，开发者不承担连带责任。',
   },
   {
     heading: '5. 联系与反馈',

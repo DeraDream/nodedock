@@ -58,7 +58,7 @@ export function buildModerationReportUrl(payload: ModerationReportPayload): stri
     entries.push(['v2exUrl', payload.targetUrl]);
   }
 
-  entries.push(['appVersion', `ns2 v${appVersion} (${Platform.OS})`]);
+  entries.push(['appVersion', `NodeDock v${appVersion} (${Platform.OS})`]);
 
   const query = entries
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
@@ -173,7 +173,7 @@ export function promptEulaConsent(onAccept: () => void, onViewTerms?: () => void
 
   Alert.alert(
     '社区内容规范与用户协议',
-    '使用 ns2 发布主题或回复前，请确认你已阅读并同意《用户协议与社区规范》。本应用对违法、色情、骚扰、仇恨言论及垃圾广告等不当内容采取零容忍政策，违规内容将被隐藏或举报处理。',
+    '使用 NodeDock 发布主题或回复前，请确认你已阅读并同意《用户协议与社区规范》。本应用对违法、色情、骚扰、仇恨言论及垃圾广告等不当内容采取零容忍政策，违规内容将被隐藏或举报处理。',
     buttons,
   );
 }

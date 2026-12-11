@@ -217,7 +217,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
         const result = await enableBackgroundNotifications();
         if (!result.granted) {
           setBgNotifyEnabled(false);
-          Alert.alert('未开启系统通知权限', '请在系统设置中允许 ns2 发送通知后再开启此功能。', [
+          Alert.alert('未开启系统通知权限', '请在系统设置中允许 NodeDock 发送通知后再开启此功能。', [
             { text: '取消', style: 'cancel' },
             { text: '前往系统设置', onPress: () => void Linking.openSettings() },
           ]);
@@ -653,7 +653,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
           {/* MARK: 关于 */}
           <Section
             title="关于"
-            footer={<Text>ns2 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。</Text>}
+            footer={<Text>NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。</Text>}
           >
             <SettingsLinkRow
               title="反馈与举报"

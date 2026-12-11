@@ -165,7 +165,7 @@ function DailyCheckinWidgetLayout(props: DailyCheckinWidgetProps, environment: W
           style={{ fontSize: 10, fontWeight: 'bold' }}
           maxLines={1}
         >
-          {isNotCheckedIn ? '待签到' : 'ns2'}
+          {isNotCheckedIn ? '待签到' : 'NodeDock'}
         </Text>
       </Row>
 

@@ -220,7 +220,7 @@ export async function sendTestLocalNotification(): Promise<void> {
   await ensureAndroidChannel();
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: 'ns2 消息通知已开启',
+      title: 'NodeDock 消息通知已开启',
       body: '当后台检测到 NodeSeek 新消息时，将会通过系统通知提醒你。',
       sound: true,
       data: { route: '/notifications' },

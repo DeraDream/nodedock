@@ -132,7 +132,7 @@ export function LegacySettingsScreen() {
         const result = await enableBackgroundNotifications();
         if (!result.granted) {
           setBgNotifyEnabled(false);
-          Alert.alert('未开启系统通知权限', '请在系统设置中允许 ns2 发送通知后再开启此功能。', [
+          Alert.alert('未开启系统通知权限', '请在系统设置中允许 NodeDock 发送通知后再开启此功能。', [
             { text: '取消', style: 'cancel' },
             {
               text: '前往系统设置',
