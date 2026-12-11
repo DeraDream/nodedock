@@ -159,7 +159,7 @@ export function MemberProfileContent({
               targetType: 'member',
               targetId: `@${targetUsername}`,
               authorUsername: targetUsername,
-              v2exUrl:
+              targetUrl:
                 member?.url ||
                 (member?.id
                   ? `https://www.nodeseek.com/space/${member.id}`

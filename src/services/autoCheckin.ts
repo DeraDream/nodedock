@@ -8,8 +8,8 @@ import { AppState, type AppStateStatus } from 'react-native';
 import {
   members,
   useMyBalance,
-  v2exKeys,
-  V2exApiError,
+  queryKeys,
+  NodeSeekApiError,
   type BalanceInfo,
   type DailyCheckinResult,
   type DailyCheckinStatus,
@@ -83,7 +83,7 @@ function notifyEnabledListeners(enabled: boolean): void {
   }
 }
 
-/** 判断深链 URL 是否为小组件触发的「立即签到」动作（如 v2pal://?checkin=1） */
+/** 判断深链 URL 是否为小组件触发的「立即签到」动作（如 ns2://?checkin=1） */
 export function isWidgetCheckinUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   try {
@@ -231,16 +231,16 @@ function navigateToHomeForWidgetCheckin(): void {
     }
     router.navigate('/');
   } catch {
-    // Expo Router 自身也会响应 v2pal://?checkin=1 跳转至首页
+    // Expo Router 自身也会响应 ns2://?checkin=1 跳转至首页
   }
 }
 
 /**
  * 全局自动签到与签到小组件同步 Hook：
- * - 严格按 V2EX 官方 UTC 日期（UTC 00:00 / 北京时间 08:00 刷新）判断当日是否需要签到；
+ * - 按 NodeSeek 北京时间（UTC+8 00:00 刷新）判断当日是否需要签到；
  * - 开启自动签到时：在冷启动、刚登录、开启开关、UTC 跨天切回前台、网络恢复时自动签到；
  * - 关闭自动签到时：只读同步当前签到状态到桌面小组件，不替用户签到；
- * - 监听小组件点击深链 `v2pal://?checkin=1`：跳转首页并无视开关立即执行签到操作；
+ * - 监听小组件点击深链 `ns2://?checkin=1`：跳转首页并无视开关立即执行签到操作；
  * - 所有签到结果实时同步到 React Query 缓存与桌面小组件（iOS 附带次日 08:00 自动翻转 timeline）。
  */
 export function useAutoCheckin(): void {
@@ -287,13 +287,13 @@ export function useAutoCheckin(): void {
   ]);
 
   const getLatestAvatarUrl = useCallback(
-    () => queryClient.getQueryData<Member>(v2exKeys.me())?.avatar ?? latestRef.current.avatarUrl,
+    () => queryClient.getQueryData<Member>(queryKeys.me())?.avatar ?? latestRef.current.avatarUrl,
     [queryClient],
   );
 
   const getLatestBalance = useCallback(
     () =>
-      queryClient.getQueryData<BalanceInfo | null>(v2exKeys.balance()) ?? latestRef.current.balance,
+      queryClient.getQueryData<BalanceInfo | null>(queryKeys.balance()) ?? latestRef.current.balance,
     [queryClient],
   );
 
@@ -316,15 +316,15 @@ export function useAutoCheckin(): void {
             now: finishedAt,
           });
 
-          queryClient.setQueryData<DailyCheckinStatus | null>(v2exKeys.checkinStatus(), (prev) => ({
+          queryClient.setQueryData<DailyCheckinStatus | null>(queryKeys.checkinStatus(), (prev) => ({
             checkedIn: result.checkedIn,
             streakDays: result.streakDays ?? prev?.streakDays,
           }));
 
           if (result.balance) {
-            queryClient.setQueryData(v2exKeys.balance(), result.balance);
+            queryClient.setQueryData(queryKeys.balance(), result.balance);
           } else if (!result.alreadyCheckedIn) {
-            void queryClient.invalidateQueries({ queryKey: v2exKeys.balance() });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
           }
 
           syncDailyCheckinWidget({
@@ -377,7 +377,7 @@ export function useAutoCheckin(): void {
 
       if (completedUtcDayByAccount.get(targetAccount) === utcDay) {
         const cached = queryClient.getQueryData<DailyCheckinStatus | null>(
-          v2exKeys.checkinStatus(),
+          queryKeys.checkinStatus(),
         );
         syncDailyCheckinWidget({
           status: 'checked_in',
@@ -409,7 +409,7 @@ export function useAutoCheckin(): void {
           if (persistedUtcDay === utcDay) {
             completedUtcDayByAccount.set(targetAccount, utcDay);
             const cached = queryClient.getQueryData<DailyCheckinStatus | null>(
-              v2exKeys.checkinStatus(),
+              queryKeys.checkinStatus(),
             );
             syncDailyCheckinWidget({
               status: 'checked_in',
@@ -427,7 +427,7 @@ export function useAutoCheckin(): void {
             return;
           }
 
-          queryClient.setQueryData<DailyCheckinStatus | null>(v2exKeys.checkinStatus(), status);
+          queryClient.setQueryData<DailyCheckinStatus | null>(queryKeys.checkinStatus(), status);
 
           if (status.checkedIn) {
             markDailyCheckinCompleted(targetAccount, { alreadyCheckedIn: true });
@@ -449,7 +449,7 @@ export function useAutoCheckin(): void {
           }
         } catch (err) {
           lastCooldownAtByAccount.set(targetAccount, Date.now());
-          if (err instanceof V2exApiError && err.code === 'UNAUTHORIZED') {
+          if (err instanceof NodeSeekApiError && err.code === 'UNAUTHORIZED') {
             syncDailyCheckinWidget({ status: 'logged_out' });
           }
         }
@@ -487,7 +487,7 @@ export function useAutoCheckin(): void {
 
       if (completedUtcDayByAccount.get(targetAccount) === utcDay) {
         const cached = queryClient.getQueryData<DailyCheckinStatus | null>(
-          v2exKeys.checkinStatus(),
+          queryKeys.checkinStatus(),
         );
         syncDailyCheckinWidget({
           status: 'checked_in',
@@ -518,7 +518,7 @@ export function useAutoCheckin(): void {
         if (persistedUtcDay === utcDay) {
           completedUtcDayByAccount.set(targetAccount, utcDay);
           const cached = queryClient.getQueryData<DailyCheckinStatus | null>(
-            v2exKeys.checkinStatus(),
+            queryKeys.checkinStatus(),
           );
           syncDailyCheckinWidget({
             status: 'checked_in',
@@ -555,7 +555,7 @@ export function useAutoCheckin(): void {
         }
       } catch (err) {
         lastCooldownAtByAccount.set(targetAccount, Date.now());
-        if (err instanceof V2exApiError && err.code === 'UNAUTHORIZED') {
+        if (err instanceof NodeSeekApiError && err.code === 'UNAUTHORIZED') {
           syncDailyCheckinWidget({ status: 'logged_out' });
         }
       }
@@ -612,14 +612,14 @@ export function useAutoCheckin(): void {
       });
     } catch (err) {
       lastCooldownAtByAccount.set(targetAccount, Date.now());
-      if (err instanceof V2exApiError && err.code === 'UNAUTHORIZED') {
+      if (err instanceof NodeSeekApiError && err.code === 'UNAUTHORIZED') {
         syncDailyCheckinWidget({ status: 'logged_out' });
       }
       toastError('签到失败', err instanceof Error ? err.message : '请稍后重试');
     }
   }, [runSharedCheckin]);
 
-  // 监听桌面小组件深链（v2pal://?checkin=1）：冷启动 & 热启动均支持
+  // 监听桌面小组件深链（ns2://?checkin=1）：冷启动 & 热启动均支持
   useEffect(() => {
     const handleIncomingUrl = (url: string | null | undefined) => {
       if (!isWidgetCheckinUrl(url)) return;
@@ -674,7 +674,7 @@ export function useAutoCheckin(): void {
       return;
     }
     const cachedStatus = queryClient.getQueryData<DailyCheckinStatus | null>(
-      v2exKeys.checkinStatus(),
+      queryKeys.checkinStatus(),
     );
     const isCompletedToday = completedUtcDayByAccount.get(accountKey) === getUtcDateKey();
     if (!cachedStatus && !isCompletedToday) {

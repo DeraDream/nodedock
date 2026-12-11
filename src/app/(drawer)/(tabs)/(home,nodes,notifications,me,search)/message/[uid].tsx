@@ -15,7 +15,7 @@ import {
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useMessageThread, useSendMessage, V2exApiError, type PrivateMessage } from '@/api';
+import { useMessageThread, useSendMessage, NodeSeekApiError, type PrivateMessage } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { EmptyState } from '@/components/EmptyState';
 import {
@@ -173,7 +173,7 @@ export default function MessageThreadScreen() {
     } catch (err) {
       setDraft(content);
       if (
-        err instanceof V2exApiError &&
+        err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
       ) {
         router.push('/web-signin');

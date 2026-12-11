@@ -32,7 +32,7 @@ import {
   useTopicActionState,
   useTopicDetail,
   useTopicReplies,
-  V2exApiError,
+  NodeSeekApiError,
   type Reply,
 } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
@@ -352,7 +352,7 @@ export function TopicDetailContent({
       }
     } catch (err) {
       if (
-        err instanceof V2exApiError &&
+        err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
       ) {
         Alert.alert('需要验证登录态', err.message, [
@@ -532,7 +532,7 @@ export function TopicDetailContent({
       });
     } catch (err) {
       if (
-        err instanceof V2exApiError &&
+        err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
       ) {
         Alert.alert('需要验证登录态', err.message, [
@@ -611,7 +611,7 @@ export function TopicDetailContent({
               targetId: `#${topicId}`,
               targetTitle: topic?.title,
               authorUsername: authorName,
-              v2exUrl: `https://www.nodeseek.com/post-${topicId}-1`,
+              targetUrl: `https://www.nodeseek.com/post-${topicId}-1`,
               reason,
             });
           });
@@ -703,7 +703,7 @@ export function TopicDetailContent({
               targetId: `#${reply.id}（主题 #${topicId}）`,
               targetTitle: topic?.title,
               authorUsername: authorName,
-              v2exUrl: `https://www.nodeseek.com/post-${topicId}-1#${reply.floor ?? reply.id}`,
+              targetUrl: `https://www.nodeseek.com/post-${topicId}-1#${reply.floor ?? reply.id}`,
               reason,
             });
           });

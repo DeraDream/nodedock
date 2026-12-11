@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { V2exApiError } from '@/api';
+import { NodeSeekApiError } from '@/api';
 import { Base64DecodeHost } from '@/components/Base64DecodeModal';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
 import { useDuo } from '@/hooks/useDuo';
@@ -146,7 +146,7 @@ export default function RootLayout() {
           queries: {
             retry: (failureCount, error) => {
               if (failureCount >= 1) return false;
-              if (error instanceof V2exApiError) {
+              if (error instanceof NodeSeekApiError) {
                 if (
                   error.code === 'UNAUTHORIZED' ||
                   error.code === 'RATE_LIMITED' ||

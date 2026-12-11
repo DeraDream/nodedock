@@ -16,7 +16,7 @@ export function ProBadge() {
           borderColor: colors.isDark ? colors.brand : '#333344',
         },
       ]}
-      accessibilityLabel="V2EX Pro 会员"
+      accessibilityLabel="NodeSeek 认证会员"
     >
       <Text
         style={[styles.text, { color: colors.isDark ? colors.brand : '#FFFFFF' }]}

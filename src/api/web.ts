@@ -7,7 +7,7 @@ import {
   requestNodeSeekRss,
   requestWeb,
   setCsrfToken,
-  V2exApiError,
+  NodeSeekApiError,
 } from '@/api/client';
 import {
   buildNodeSeekListPath,
@@ -227,7 +227,7 @@ async function fetchParsedPostPage(
       if (
         normalizedPage === 1 &&
         !hasWebSession() &&
-        err instanceof V2exApiError &&
+        err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.status === 403)
       ) {
         try {
@@ -413,7 +413,7 @@ export const web = {
     },
 
     async signin(_params: SigninParams): Promise<SigninResult> {
-      throw new V2exApiError(
+      throw new NodeSeekApiError(
         'NodeSeek 请使用网页登录完成人机验证与账号登录',
         400,
         'API_ERROR',
@@ -456,7 +456,7 @@ export const web = {
         }
         // Page 1 fallback to official open RSS feed when main site hits Cloudflare challenge
         const canFallbackToRss =
-          err instanceof V2exApiError &&
+          err instanceof NodeSeekApiError &&
           (err.code === 'CHALLENGE_REQUIRED' || err.code === 'NETWORK_ERROR' || err.status === 403);
         if (!canFallbackToRss) {
           throw err;
@@ -557,7 +557,7 @@ export const web = {
         });
 
         if (res && res.success === false) {
-          throw new V2exApiError(
+          throw new NodeSeekApiError(
             res.message || res.msg || res.error || '发表回复失败',
             400,
             'API_ERROR',
@@ -588,7 +588,7 @@ export const web = {
 
     async editReply(params: EditReplyParams): Promise<void> {
       if (!isNodeSeekWebActionHostMounted()) {
-        throw new V2exApiError('页面环境尚未就绪，请稍后重试', 503, 'API_ERROR');
+        throw new NodeSeekApiError('页面环境尚未就绪，请稍后重试', 503, 'API_ERROR');
       }
       await editNodeSeekContentViaWebView({
         topicId: params.topicId,
@@ -602,7 +602,7 @@ export const web = {
 
     async editTopic(params: EditTopicParams): Promise<void> {
       if (!isNodeSeekWebActionHostMounted()) {
-        throw new V2exApiError('页面环境尚未就绪，请稍后重试', 503, 'API_ERROR');
+        throw new NodeSeekApiError('页面环境尚未就绪，请稍后重试', 503, 'API_ERROR');
       }
       await editNodeSeekContentViaWebView({
         topicId: params.topicId,
@@ -656,7 +656,7 @@ export const web = {
       });
 
       if (res && res.success === false) {
-        throw new V2exApiError(
+        throw new NodeSeekApiError(
           res.message || res.msg || res.error || '发布主题失败',
           400,
           'API_ERROR',
@@ -734,7 +734,7 @@ export const web = {
           })();
 
       if (res && res.success === false) {
-        throw new V2exApiError(res.message || res.msg || '收藏操作失败', 400, 'API_ERROR');
+        throw new NodeSeekApiError(res.message || res.msg || '收藏操作失败', 400, 'API_ERROR');
       }
 
       invalidatePostPageCache(topicId);
@@ -750,7 +750,7 @@ export const web = {
       const parsed = await fetchParsedPostPage(topicId, 1);
       const commentId = parsed.actionState.mainCommentId ?? parsed.detail.mainCommentId;
       if (!commentId) {
-        throw new V2exApiError('未能定位主题主楼 ID，请刷新后重试', 404, 'API_ERROR');
+        throw new NodeSeekApiError('未能定位主题主楼 ID，请刷新后重试', 404, 'API_ERROR');
       }
 
       const endpoint =
@@ -787,7 +787,7 @@ export const web = {
           })();
 
       if (res && res.success === false) {
-        throw new V2exApiError(
+        throw new NodeSeekApiError(
           res.message || res.msg || (reaction === 'upvote' ? '点赞失败' : '投喂鸡腿失败'),
           400,
           'API_ERROR',
@@ -838,7 +838,7 @@ export const web = {
           })();
 
       if (res && res.success === false) {
-        throw new V2exApiError(
+        throw new NodeSeekApiError(
           res.message || res.msg || (reaction === 'upvote' ? '点赞失败' : '投喂鸡腿失败'),
           400,
           'API_ERROR',
@@ -1178,7 +1178,7 @@ export const web = {
         res?.success === false && /今天已完成签到|今日已签到|请勿重复|already/i.test(msg);
 
       if (res?.success === false && !alreadyCheckedIn) {
-        throw new V2exApiError(msg || '签到失败，请稍后重试', 400, 'API_ERROR');
+        throw new NodeSeekApiError(msg || '签到失败，请稍后重试', 400, 'API_ERROR');
       }
 
       const gainMatch = msg.match(/(\d+)\s*个?鸡腿/);
@@ -1241,7 +1241,7 @@ export const web = {
       });
 
       if (res?.success === false) {
-        throw new V2exApiError(res.message || '读取私信失败', 400, 'API_ERROR');
+        throw new NodeSeekApiError(res.message || '读取私信失败', 400, 'API_ERROR');
       }
 
       const session = getWebSession();
@@ -1310,7 +1310,7 @@ export const web = {
         });
       }
       if (!res || res.success !== true) {
-        throw new V2exApiError(res?.message || res?.msg || '私信发送失败', 400, 'API_ERROR');
+        throw new NodeSeekApiError(res?.message || res?.msg || '私信发送失败', 400, 'API_ERROR');
       }
     },
 
@@ -1592,7 +1592,7 @@ export const web = {
         // Guest RSS local search fallback if main site search requires Cloudflare verification
         if (
           normalizedPage === 1 &&
-          err instanceof V2exApiError &&
+          err instanceof NodeSeekApiError &&
           (err.code === 'CHALLENGE_REQUIRED' || err.status === 403)
         ) {
           const rssItems = await fetchRssTopicsCached();

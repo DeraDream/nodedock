@@ -9,7 +9,7 @@ import {
 import { auth, members, messages, nodes, notifications, search, topics } from '@/api/api';
 import { QUERY_STALE_TIME } from '@/api/config';
 import type { BalanceInfo, DailyCheckinStatus } from '@/api/parsers';
-import { v2exKeys } from '@/api/queryKeys';
+import { queryKeys } from '@/api/queryKeys';
 import type {
   EditReplyParams,
   EditTopicParams,
@@ -32,7 +32,7 @@ import { useAuth } from '@/store/AuthProvider';
 export function useCurrentMember() {
   const { isAuthenticated } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.me(),
+    queryKey: queryKeys.me(),
     queryFn: () => auth.me(),
     enabled: isAuthenticated,
     staleTime: QUERY_STALE_TIME.MEMBER,
@@ -42,7 +42,7 @@ export function useCurrentMember() {
 export function useTopicsFeed(feedKey: string) {
   const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.feed(feedKey, isAuthenticated),
+    queryKey: queryKeys.feed(feedKey, isAuthenticated),
     queryFn: ({ pageParam }) => topics.feed(feedKey, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -55,7 +55,7 @@ export function useTopicsFeed(feedKey: string) {
 export function useTrendingTopics(limit = 10) {
   const { isHydrated } = useAuth();
   return useQuery({
-    queryKey: [...v2exKeys.feeds(), 'trending', limit] as const,
+    queryKey: [...queryKeys.feeds(), 'trending', limit] as const,
     queryFn: () => topics.trending(limit),
     enabled: isHydrated,
     staleTime: 5 * 60 * 1000,
@@ -65,7 +65,7 @@ export function useTrendingTopics(limit = 10) {
 export function useAllNodes() {
   const { isHydrated } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.allNodes(),
+    queryKey: queryKeys.allNodes(),
     queryFn: () => nodes.list(),
     enabled: isHydrated,
     staleTime: QUERY_STALE_TIME.NODE,
@@ -75,7 +75,7 @@ export function useAllNodes() {
 export function useNodeDetail(nodeName: string) {
   const { isHydrated } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.node(nodeName),
+    queryKey: queryKeys.node(nodeName),
     queryFn: () => nodes.get(nodeName),
     enabled: isHydrated && Boolean(nodeName),
     staleTime: QUERY_STALE_TIME.NODE,
@@ -85,7 +85,7 @@ export function useNodeDetail(nodeName: string) {
 export function useNodeTopics(nodeName: string) {
   const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.nodeTopics(nodeName, isAuthenticated),
+    queryKey: queryKeys.nodeTopics(nodeName, isAuthenticated),
     queryFn: ({ pageParam }) => nodes.topics(nodeName, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -97,7 +97,7 @@ export function useNodeTopics(nodeName: string) {
 export function useTopicDetail(topicId: number) {
   const { isHydrated } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.topic(topicId),
+    queryKey: queryKeys.topic(topicId),
     queryFn: () => topics.get(topicId),
     enabled: isHydrated && topicId > 0,
     staleTime: QUERY_STALE_TIME.TOPIC_DETAIL,
@@ -107,7 +107,7 @@ export function useTopicDetail(topicId: number) {
 export function useTopicReplies(topicId: number) {
   const { isAuthenticated, isHydrated } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
+    queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
     queryFn: ({ pageParam }) => topics.replies(topicId, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -119,7 +119,7 @@ export function useTopicReplies(topicId: number) {
 export function useTopicActionState(topicId: number) {
   const { isHydrated, hasWebSession } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.topicActionState(topicId),
+    queryKey: queryKeys.topicActionState(topicId),
     queryFn: () => topics.actionState(topicId),
     enabled: isHydrated && hasWebSession && topicId > 0,
     staleTime: QUERY_STALE_TIME.TOPIC_DETAIL,
@@ -128,7 +128,7 @@ export function useTopicActionState(topicId: number) {
 
 export function useToggleFavoriteTopic(topicId: number) {
   const queryClient = useQueryClient();
-  const key = v2exKeys.topicActionState(topicId);
+  const key = queryKeys.topicActionState(topicId);
 
   return useMutation({
     mutationFn: (params: { currentlyCollected: boolean; once?: string }) =>
@@ -150,14 +150,14 @@ export function useToggleFavoriteTopic(topicId: number) {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: key });
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.favoriteTopics() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.favoriteTopics() });
     },
   });
 }
 
 export function useThankTopic(topicId: number) {
   const queryClient = useQueryClient();
-  const key = v2exKeys.topicActionState(topicId);
+  const key = queryKeys.topicActionState(topicId);
 
   return useMutation({
     mutationKey: ['thankTopic', topicId],
@@ -186,7 +186,7 @@ export function useThankTopic(topicId: number) {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: key });
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.balance() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
     },
   });
 }
@@ -194,8 +194,8 @@ export function useThankTopic(topicId: number) {
 export function useThankReply(topicId: number) {
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuth();
-  const actionStateKey = v2exKeys.topicActionState(topicId);
-  const repliesKey = v2exKeys.topicReplies(topicId, isAuthenticated);
+  const actionStateKey = queryKeys.topicActionState(topicId);
+  const repliesKey = queryKeys.topicReplies(topicId, isAuthenticated);
 
   return useMutation({
     mutationKey: ['thankReply', topicId],
@@ -335,7 +335,7 @@ export function useThankReply(topicId: number) {
     onSettled: () => {
       if (queryClient.isMutating({ mutationKey: ['thankReply', topicId] }) <= 1) {
         void queryClient.invalidateQueries({ queryKey: actionStateKey });
-        void queryClient.invalidateQueries({ queryKey: v2exKeys.balance() });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
       }
     },
   });
@@ -349,10 +349,10 @@ export function useCreateReply(topicId: number) {
     mutationFn: (content: string) => topics.reply(topicId, content),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
+        queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
       });
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topic(topicId),
+        queryKey: queryKeys.topic(topicId),
       });
     },
   });
@@ -367,10 +367,10 @@ export function useEditReply(topicId: number) {
       topics.editReply({ topicId, ...params }),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
+        queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
       });
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topic(topicId),
+        queryKey: queryKeys.topic(topicId),
       });
     },
   });
@@ -385,13 +385,13 @@ export function useEditTopic(topicId: number) {
       topics.editTopic({ topicId, ...params }),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topic(topicId),
+        queryKey: queryKeys.topic(topicId),
       });
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.topicReplies(topicId, isAuthenticated),
+        queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
       });
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.feeds(),
+        queryKey: queryKeys.feeds(),
       });
     },
   });
@@ -403,8 +403,8 @@ export function useCreateTopic() {
   return useMutation({
     mutationFn: (params: CreateTopicParams) => topics.create(params),
     onSuccess: (_data, variables) => {
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.feeds() });
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.node(variables.nodeName) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.feeds() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.node(variables.nodeName) });
     },
   });
 }
@@ -424,10 +424,10 @@ export function useNotificationUnreadCounts() {
   const queryClient = useQueryClient();
 
   return useQuery({
-    queryKey: v2exKeys.notificationUnreadCounts(),
+    queryKey: queryKeys.notificationUnreadCounts(),
     queryFn: async () => {
       const counts = await notifications.unreadCount();
-      queryClient.setQueryData<BalanceInfo | null>(v2exKeys.balance(), (prev) =>
+      queryClient.setQueryData<BalanceInfo | null>(queryKeys.balance(), (prev) =>
         prev ? { ...prev, unreadNotifications: counts.total } : prev,
       );
       return counts;
@@ -440,7 +440,7 @@ export function useNotificationUnreadCounts() {
 export function useNotifications() {
   const { isAuthenticated } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.notifications(),
+    queryKey: queryKeys.notifications(),
     queryFn: ({ pageParam }) => notifications.list(pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -458,22 +458,22 @@ export function useMarkNotificationViewed() {
     onMutate: async (item) => {
       noteUnreadStateMutated();
       await Promise.all([
-        queryClient.cancelQueries({ queryKey: v2exKeys.notifications() }),
-        queryClient.cancelQueries({ queryKey: v2exKeys.notificationUnreadCounts() }),
+        queryClient.cancelQueries({ queryKey: queryKeys.notifications() }),
+        queryClient.cancelQueries({ queryKey: queryKeys.notificationUnreadCounts() }),
       ]);
 
       const previousList = queryClient.getQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-        v2exKeys.notifications(),
+        queryKeys.notifications(),
       );
       const previousCounts = queryClient.getQueryData<NotificationUnreadCounts>(
-        v2exKeys.notificationUnreadCounts(),
+        queryKeys.notificationUnreadCounts(),
       );
-      const previousBalance = queryClient.getQueryData<BalanceInfo | null>(v2exKeys.balance());
+      const previousBalance = queryClient.getQueryData<BalanceInfo | null>(queryKeys.balance());
 
       let wasUnread = Boolean(item.isUnread);
       if (previousList) {
         queryClient.setQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-          v2exKeys.notifications(),
+          queryKeys.notifications(),
           {
             ...previousList,
             pages: previousList.pages.map((page) => ({
@@ -502,9 +502,9 @@ export function useMarkNotificationViewed() {
                 (tabKey === 'message' ? nextTabCount : previousCounts.message),
             ),
           };
-          queryClient.setQueryData(v2exKeys.notificationUnreadCounts(), nextCounts);
+          queryClient.setQueryData(queryKeys.notificationUnreadCounts(), nextCounts);
         }
-        queryClient.setQueryData<BalanceInfo | null>(v2exKeys.balance(), (prev) =>
+        queryClient.setQueryData<BalanceInfo | null>(queryKeys.balance(), (prev) =>
           prev
             ? {
                 ...prev,
@@ -518,18 +518,18 @@ export function useMarkNotificationViewed() {
     },
     onError: (_err, _item, ctx) => {
       if (ctx?.previousList) {
-        queryClient.setQueryData(v2exKeys.notifications(), ctx.previousList);
+        queryClient.setQueryData(queryKeys.notifications(), ctx.previousList);
       }
       if (ctx?.previousCounts) {
-        queryClient.setQueryData(v2exKeys.notificationUnreadCounts(), ctx.previousCounts);
+        queryClient.setQueryData(queryKeys.notificationUnreadCounts(), ctx.previousCounts);
       }
       if (ctx?.previousBalance !== undefined) {
-        queryClient.setQueryData(v2exKeys.balance(), ctx.previousBalance);
+        queryClient.setQueryData(queryKeys.balance(), ctx.previousBalance);
       }
     },
     onSettled: () => {
       noteUnreadStateMutated();
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.notificationUnreadCounts() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationUnreadCounts() });
     },
   });
 }
@@ -543,21 +543,21 @@ export function useMarkAllNotificationsViewed() {
     onMutate: async (scope = 'all') => {
       noteUnreadStateMutated();
       await Promise.all([
-        queryClient.cancelQueries({ queryKey: v2exKeys.notifications() }),
-        queryClient.cancelQueries({ queryKey: v2exKeys.notificationUnreadCounts() }),
+        queryClient.cancelQueries({ queryKey: queryKeys.notifications() }),
+        queryClient.cancelQueries({ queryKey: queryKeys.notificationUnreadCounts() }),
       ]);
 
       const previousList = queryClient.getQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-        v2exKeys.notifications(),
+        queryKeys.notifications(),
       );
       const previousCounts = queryClient.getQueryData<NotificationUnreadCounts>(
-        v2exKeys.notificationUnreadCounts(),
+        queryKeys.notificationUnreadCounts(),
       );
-      const previousBalance = queryClient.getQueryData<BalanceInfo | null>(v2exKeys.balance());
+      const previousBalance = queryClient.getQueryData<BalanceInfo | null>(queryKeys.balance());
 
       if (previousList) {
         queryClient.setQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-          v2exKeys.notifications(),
+          queryKeys.notifications(),
           {
             ...previousList,
             pages: previousList.pages.map((page) => ({
@@ -584,8 +584,8 @@ export function useMarkAllNotificationsViewed() {
                 (scope === 'atMe' ? 0 : previousCounts.atMe) +
                 (scope === 'message' ? 0 : previousCounts.message),
             };
-      queryClient.setQueryData(v2exKeys.notificationUnreadCounts(), nextCounts);
-      queryClient.setQueryData<BalanceInfo | null>(v2exKeys.balance(), (prev) =>
+      queryClient.setQueryData(queryKeys.notificationUnreadCounts(), nextCounts);
+      queryClient.setQueryData<BalanceInfo | null>(queryKeys.balance(), (prev) =>
         prev ? { ...prev, unreadNotifications: nextCounts.total } : prev,
       );
 
@@ -593,19 +593,19 @@ export function useMarkAllNotificationsViewed() {
     },
     onError: (_err, _scope, ctx) => {
       if (ctx?.previousList) {
-        queryClient.setQueryData(v2exKeys.notifications(), ctx.previousList);
+        queryClient.setQueryData(queryKeys.notifications(), ctx.previousList);
       }
       if (ctx?.previousCounts) {
-        queryClient.setQueryData(v2exKeys.notificationUnreadCounts(), ctx.previousCounts);
+        queryClient.setQueryData(queryKeys.notificationUnreadCounts(), ctx.previousCounts);
       }
       if (ctx?.previousBalance !== undefined) {
-        queryClient.setQueryData(v2exKeys.balance(), ctx.previousBalance);
+        queryClient.setQueryData(queryKeys.balance(), ctx.previousBalance);
       }
     },
     onSettled: () => {
       noteUnreadStateMutated();
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.notificationUnreadCounts() });
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.notifications() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificationUnreadCounts() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications() });
     },
   });
 }
@@ -622,14 +622,14 @@ export function useDeleteNotification() {
     },
     onMutate: async (params) => {
       const notificationId = typeof params === 'number' ? params : params.id;
-      await queryClient.cancelQueries({ queryKey: v2exKeys.notifications() });
+      await queryClient.cancelQueries({ queryKey: queryKeys.notifications() });
       const previous = queryClient.getQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-        v2exKeys.notifications(),
+        queryKeys.notifications(),
       );
 
       if (previous) {
         queryClient.setQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-          v2exKeys.notifications(),
+          queryKeys.notifications(),
           {
             ...previous,
             pages: previous.pages.map((page) => ({
@@ -644,11 +644,11 @@ export function useDeleteNotification() {
     },
     onError: (_err, _id, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(v2exKeys.notifications(), context.previous);
+        queryClient.setQueryData(queryKeys.notifications(), context.previous);
       }
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.notifications() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications() });
     },
   });
 }
@@ -656,7 +656,7 @@ export function useDeleteNotification() {
 export function useMemberProfile(username?: string) {
   const { isHydrated } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.member(username ?? ''),
+    queryKey: queryKeys.member(username ?? ''),
     queryFn: () => members.get(username!),
     enabled: isHydrated && Boolean(username),
     staleTime: QUERY_STALE_TIME.MEMBER,
@@ -665,7 +665,7 @@ export function useMemberProfile(username?: string) {
 
 export function useMemberTopics(username?: string) {
   return useInfiniteQuery({
-    queryKey: v2exKeys.memberTopics(username ?? ''),
+    queryKey: queryKeys.memberTopics(username ?? ''),
     queryFn: ({ pageParam }) => members.topics(username!, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -676,7 +676,7 @@ export function useMemberTopics(username?: string) {
 
 export function useMemberReplies(username?: string) {
   return useInfiniteQuery({
-    queryKey: v2exKeys.memberReplies(username ?? ''),
+    queryKey: queryKeys.memberReplies(username ?? ''),
     queryFn: ({ pageParam }) => members.replies(username!, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -688,7 +688,7 @@ export function useMemberReplies(username?: string) {
 export function useFavoriteTopics(enabled = true) {
   const { isHydrated, hasWebSession } = useAuth();
   return useInfiniteQuery({
-    queryKey: v2exKeys.favoriteTopics(),
+    queryKey: queryKeys.favoriteTopics(),
     queryFn: ({ pageParam }) => members.favoriteTopics(pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -700,7 +700,7 @@ export function useFavoriteTopics(enabled = true) {
 export function useFavoriteNodes(enabled = true) {
   const { isHydrated, hasWebSession } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.favoriteNodes(),
+    queryKey: queryKeys.favoriteNodes(),
     queryFn: () => members.favoriteNodes(),
     enabled: isHydrated && hasWebSession && enabled,
     staleTime: QUERY_STALE_TIME.NODE,
@@ -710,7 +710,7 @@ export function useFavoriteNodes(enabled = true) {
 export function useMyBalance(enabled = true) {
   const { isHydrated, hasWebSession } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.balance(),
+    queryKey: queryKeys.balance(),
     queryFn: () => members.balance(),
     enabled: isHydrated && hasWebSession && enabled,
     staleTime: 2 * 60 * 1000,
@@ -722,7 +722,7 @@ export function useMyBalance(enabled = true) {
 export function useDailyCheckinStatus(enabled = true) {
   const { isHydrated, hasWebSession } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.checkinStatus(),
+    queryKey: queryKeys.checkinStatus(),
     queryFn: () => members.checkinStatus(),
     enabled: isHydrated && hasWebSession && enabled,
     staleTime: 5 * 60 * 1000,
@@ -736,14 +736,14 @@ export function useDailyCheckin() {
     mutationKey: ['dailyCheckin'],
     mutationFn: () => members.checkin(),
     onSuccess: (result) => {
-      queryClient.setQueryData<DailyCheckinStatus | null>(v2exKeys.checkinStatus(), (prev) => ({
+      queryClient.setQueryData<DailyCheckinStatus | null>(queryKeys.checkinStatus(), (prev) => ({
         checkedIn: result.checkedIn,
         streakDays: result.streakDays ?? prev?.streakDays,
       }));
       if (result.balance) {
-        queryClient.setQueryData(v2exKeys.balance(), result.balance);
+        queryClient.setQueryData(queryKeys.balance(), result.balance);
       } else {
-        void queryClient.invalidateQueries({ queryKey: v2exKeys.balance() });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
       }
     },
   });
@@ -752,7 +752,7 @@ export function useDailyCheckin() {
 export function useMemberActionState(username?: string, enabled = true) {
   const { isHydrated, hasWebSession } = useAuth();
   return useQuery({
-    queryKey: v2exKeys.memberActionState(username ?? ''),
+    queryKey: queryKeys.memberActionState(username ?? ''),
     queryFn: () => members.actionState(username!),
     enabled: isHydrated && hasWebSession && Boolean(username) && enabled,
     staleTime: 60 * 1000,
@@ -761,7 +761,7 @@ export function useMemberActionState(username?: string, enabled = true) {
 
 export function useToggleFollowMember(username: string) {
   const queryClient = useQueryClient();
-  const key = v2exKeys.memberActionState(username);
+  const key = queryKeys.memberActionState(username);
 
   return useMutation({
     mutationFn: (params: { currentlyFollowing: boolean; memberId?: number }) =>
@@ -790,7 +790,7 @@ export function useToggleFollowMember(username: string) {
 export function useSearchTopics(query: string, sort: SearchSortMode = 'sumup') {
   const trimmed = query.trim();
   return useInfiniteQuery({
-    queryKey: v2exKeys.searchTopics(trimmed, sort),
+    queryKey: queryKeys.searchTopics(trimmed, sort),
     queryFn: ({ pageParam }) => search.topics(trimmed, pageParam, sort),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -804,14 +804,14 @@ export function useMessageThread(peerUid: number) {
   const { hasWebSession } = useAuth();
   const queryClient = useQueryClient();
   return useQuery({
-    queryKey: v2exKeys.messageThread(peerUid),
+    queryKey: queryKeys.messageThread(peerUid),
     queryFn: async () => {
       const data = await messages.thread(peerUid);
       if (data.messages.some((m) => !m.isMine && !m.viewed)) {
         noteUnreadStateMutated();
         setTimeout(() => {
-          void queryClient.invalidateQueries({ queryKey: v2exKeys.notificationUnreadCounts() });
-          void queryClient.invalidateQueries({ queryKey: v2exKeys.notifications() });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.notificationUnreadCounts() });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.notifications() });
         }, 600);
       }
       return data;
@@ -826,7 +826,7 @@ export function useMessageThread(peerUid: number) {
 /** 发送私信：乐观插入一条「发送中」消息，成功后重新拉取会话 */
 export function useSendMessage(peerUid: number) {
   const queryClient = useQueryClient();
-  const key = v2exKeys.messageThread(peerUid);
+  const key = queryKeys.messageThread(peerUid);
 
   return useMutation({
     mutationFn: (content: string) => messages.send(peerUid, content),
@@ -860,7 +860,7 @@ export function useSendMessage(peerUid: number) {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: key });
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.notifications() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications() });
     },
   });
 }

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 
-import { DEFAULT_API_HOST, topics, v2exKeys, type TopicDetail, type TopicSummary } from '@/api';
+import { DEFAULT_API_HOST, topics, queryKeys, type TopicDetail, type TopicSummary } from '@/api';
 import { isNodeSeekStickerUrl } from '@/utils/nodeseekImage';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -313,7 +313,7 @@ export function useHotTopicCovers(
         continue;
       }
 
-      const cachedDetail = queryClient.getQueryData<TopicDetail>(v2exKeys.topic(item.id));
+      const cachedDetail = queryClient.getQueryData<TopicDetail>(queryKeys.topic(item.id));
       if (cachedDetail) {
         setCachedCover(item.id, extractCoverImageFromTopicDetail(cachedDetail));
         continue;
@@ -333,7 +333,7 @@ export function useHotTopicCovers(
         const createdLookup: Promise<string | null> = topics
           .get(topicId)
           .then((detail) => {
-            queryClient.setQueryData(v2exKeys.topic(topicId), detail);
+            queryClient.setQueryData(queryKeys.topic(topicId), detail);
             const cover = extractCoverImageFromTopicDetail(detail);
             setCachedCover(topicId, cover);
             return cover;

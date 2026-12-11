@@ -6,8 +6,8 @@ import {
   nodes,
   useAllNodes,
   useFavoriteNodes,
-  V2exApiError,
-  v2exKeys,
+  NodeSeekApiError,
+  queryKeys,
   type PaginatedResult,
   type TopicSummary,
 } from '@/api';
@@ -99,7 +99,7 @@ export function useNodeTopicsWidgetSync(): void {
             break;
           }
 
-          const queryKey = v2exKeys.nodeTopics(nodeName, isAuthenticated);
+          const queryKey = queryKeys.nodeTopics(nodeName, isAuthenticated);
           const state = queryClient.getQueryState(queryKey);
           if (state?.fetchStatus === 'fetching') {
             continue;
@@ -134,7 +134,7 @@ export function useNodeTopicsWidgetSync(): void {
             }
           } catch (error) {
             if (
-              error instanceof V2exApiError &&
+              error instanceof NodeSeekApiError &&
               (error.code === 'RATE_LIMITED' || error.code === 'NETWORK_ERROR')
             ) {
               break;

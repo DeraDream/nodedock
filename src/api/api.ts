@@ -1,4 +1,4 @@
-import { getWebSession, hasWebSession, V2exApiError } from '@/api/client';
+import { getWebSession, hasWebSession, NodeSeekApiError } from '@/api/client';
 import type { BalanceInfo, DailyCheckinResult, DailyCheckinStatus } from '@/api/parsers';
 import type {
   EditReplyParams,
@@ -45,7 +45,7 @@ export const auth = {
     if (status.username) {
       return web.members.get(status.username);
     }
-    throw new V2exApiError('尚未登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('尚未登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   sessionStatus(): Promise<WebSessionIdentity> {
@@ -127,28 +127,28 @@ export const topics = {
     if (hasWebSession()) {
       return web.topics.reply(topicId, content);
     }
-    throw new V2exApiError('请先登录 NodeSeek 后再发表回复', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('请先登录 NodeSeek 后再发表回复', 401, 'UNAUTHORIZED');
   },
 
   create(params: CreateTopicParams): Promise<{ topicId?: number }> {
     if (hasWebSession()) {
       return web.topics.create(params);
     }
-    throw new V2exApiError('发帖需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('发帖需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   editReply(params: EditReplyParams): Promise<void> {
     if (hasWebSession()) {
       return web.topics.editReply(params);
     }
-    throw new V2exApiError('编辑回复需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('编辑回复需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   editTopic(params: EditTopicParams): Promise<void> {
     if (hasWebSession()) {
       return web.topics.editTopic(params);
     }
-    throw new V2exApiError('编辑主题需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('编辑主题需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   actionState(topicId: number): Promise<TopicActionState> {
@@ -171,7 +171,7 @@ export const topics = {
     if (hasWebSession()) {
       return web.topics.toggleFavorite(topicId, currentlyCollected, onceOverride);
     }
-    throw new V2exApiError('收藏帖子需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('收藏帖子需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   thank(
@@ -182,7 +182,7 @@ export const topics = {
     if (hasWebSession()) {
       return web.topics.thank(topicId, onceOverride, reaction);
     }
-    throw new V2exApiError('点赞/投喂鸡腿需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('点赞/投喂鸡腿需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   thankReply(
@@ -194,7 +194,7 @@ export const topics = {
     if (hasWebSession()) {
       return web.topics.thankReply(topicId, replyId, onceOverride, reaction);
     }
-    throw new V2exApiError('点赞/投喂鸡腿需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('点赞/投喂鸡腿需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 } as const;
 
@@ -215,7 +215,7 @@ export const members = {
     if (hasWebSession()) {
       return web.members.favoriteTopics(page);
     }
-    throw new V2exApiError('查看收藏需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('查看收藏需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   favoriteNodes(): Promise<NodeSummary[]> {
@@ -237,7 +237,7 @@ export const members = {
     if (hasWebSession()) {
       return web.members.toggleFollow(username, currentlyFollowing, memberIdOverride);
     }
-    throw new V2exApiError('关注用户需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('关注用户需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
   balance(): Promise<BalanceInfo | null> {
@@ -258,7 +258,7 @@ export const members = {
     if (hasWebSession()) {
       return web.members.checkin(randomOverride);
     }
-    throw new V2exApiError('每日签到需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('每日签到需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 } as const;
 
@@ -274,21 +274,21 @@ export const notifications = {
     if (hasWebSession()) {
       return web.notifications.list(page);
     }
-    throw new V2exApiError('请先登录 NodeSeek 后查看消息提醒', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('请先登录 NodeSeek 后查看消息提醒', 401, 'UNAUTHORIZED');
   },
 
   markViewed(notificationId: number, onceOverride?: string): Promise<void> {
     if (hasWebSession()) {
       return web.notifications.markViewed(notificationId, onceOverride);
     }
-    throw new V2exApiError('请先登录 NodeSeek 后操作消息提醒', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('请先登录 NodeSeek 后操作消息提醒', 401, 'UNAUTHORIZED');
   },
 
   markAllViewed(scope: NotificationTabCategory | 'all' = 'all'): Promise<void> {
     if (hasWebSession()) {
       return web.notifications.markAllViewed(scope);
     }
-    throw new V2exApiError('请先登录 NodeSeek 后操作消息提醒', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('请先登录 NodeSeek 后操作消息提醒', 401, 'UNAUTHORIZED');
   },
 
   remove(notificationId: number, onceOverride?: string): Promise<void> {
@@ -311,13 +311,13 @@ export const messages = {
     if (hasWebSession()) {
       return web.messages.thread(peerUid);
     }
-    throw new V2exApiError('请先登录 NodeSeek 后查看私信', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('请先登录 NodeSeek 后查看私信', 401, 'UNAUTHORIZED');
   },
 
   send(peerUid: number, content: string): Promise<void> {
     if (hasWebSession()) {
       return web.messages.send(peerUid, content);
     }
-    throw new V2exApiError('请先登录 NodeSeek 后发送私信', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('请先登录 NodeSeek 后发送私信', 401, 'UNAUTHORIZED');
   },
 } as const;

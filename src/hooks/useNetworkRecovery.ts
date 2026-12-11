@@ -3,7 +3,7 @@ import * as Network from 'expo-network';
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { V2exApiError } from '@/api';
+import { NodeSeekApiError } from '@/api';
 
 function isNetworkOnline(state: Network.NetworkState): boolean {
   return Boolean(state.isConnected) && state.isInternetReachable !== false;
@@ -43,7 +43,7 @@ function isRecoverableFailedQuery(query: Query): boolean {
   if (query.state.fetchStatus === 'fetching') return false;
 
   const error = query.state.error;
-  if (error instanceof V2exApiError) {
+  if (error instanceof NodeSeekApiError) {
     if (error.code === 'UNAUTHORIZED' || error.code === 'RATE_LIMITED') {
       return false;
     }

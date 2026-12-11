@@ -24,7 +24,7 @@ export interface ModerationReportPayload {
   targetId: string;
   targetTitle?: string;
   authorUsername?: string;
-  v2exUrl?: string;
+  targetUrl?: string;
   reason: string;
 }
 
@@ -53,8 +53,9 @@ export function buildModerationReportUrl(payload: ModerationReportPayload): stri
   if (payload.authorUsername) {
     entries.push(['author', `@${payload.authorUsername}`]);
   }
-  if (payload.v2exUrl) {
-    entries.push(['v2exUrl', payload.v2exUrl]);
+  if (payload.targetUrl) {
+    // 外部 Tally 表单字段名为 v2exUrl，此处保留 query key 不变以兼容现有表单
+    entries.push(['v2exUrl', payload.targetUrl]);
   }
 
   entries.push(['appVersion', `ns2 v${appVersion} (${Platform.OS})`]);

@@ -60,13 +60,13 @@ export type ApiErrorCode =
   | 'NETWORK_ERROR'
   | 'CHALLENGE_REQUIRED';
 
-export class V2exApiError extends Error {
+export class NodeSeekApiError extends Error {
   status: number;
   code: ApiErrorCode;
 
   constructor(message: string, status: number, code: ApiErrorCode) {
     super(message);
-    this.name = 'V2exApiError';
+    this.name = 'NodeSeekApiError';
     this.status = status;
     this.code = code;
   }
@@ -180,7 +180,7 @@ async function fetchWithTimeout(
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new V2exApiError(
+      throw new NodeSeekApiError(
         `请求超时（${Math.round(timeoutMs / 1000)}s），请检查网络连接后重试`,
         0,
         'NETWORK_ERROR',
@@ -281,7 +281,7 @@ function nativeXhrRequest<T extends string | Blob>(options: {
 
     xhr.ontimeout = () => {
       reject(
-        new V2exApiError(
+        new NodeSeekApiError(
           `请求超时（${Math.round(timeoutMs / 1000)}s），请检查网络连接后重试`,
           0,
           'NETWORK_ERROR',
@@ -290,7 +290,7 @@ function nativeXhrRequest<T extends string | Blob>(options: {
     };
 
     xhr.onerror = () => {
-      reject(new V2exApiError('网络请求失败，请检查网络连接', 0, 'NETWORK_ERROR'));
+      reject(new NodeSeekApiError('网络请求失败，请检查网络连接', 0, 'NETWORK_ERROR'));
     };
 
     xhr.send(options.body ?? null);
@@ -356,7 +356,7 @@ export async function requestWebWithMeta(
   const origin = resolveTrustedOrigin(options.hostOverride);
   const isAbsoluteUrl = /^https?:\/\//i.test(path);
   if (isAbsoluteUrl && !isTrustedNodeSeekUrl(path)) {
-    throw new V2exApiError('不允许请求非受信任域名', 400, 'API_ERROR');
+    throw new NodeSeekApiError('不允许请求非受信任域名', 400, 'API_ERROR');
   }
   const url = isAbsoluteUrl ? path : `${origin}${path.startsWith('/') ? '' : '/'}${path}`;
   const isTrustedTarget = isTrustedNodeSeekUrl(url);
@@ -436,8 +436,8 @@ export async function requestWebWithMeta(
     if (__DEV__) {
       console.warn(`[NodeSeek Web] ${method} ${url} failed:`, err);
     }
-    if (err instanceof V2exApiError) throw err;
-    throw new V2exApiError(
+    if (err instanceof NodeSeekApiError) throw err;
+    throw new NodeSeekApiError(
       err instanceof Error ? `网络请求失败：${err.message}` : '网络请求失败，请检查网络连接',
       0,
       'NETWORK_ERROR',
@@ -450,11 +450,11 @@ export async function requestWebWithMeta(
   }
 
   if (status === 429) {
-    throw new V2exApiError('请求过于频繁，请稍后再试', 429, 'RATE_LIMITED');
+    throw new NodeSeekApiError('请求过于频繁，请稍后再试', 429, 'RATE_LIMITED');
   }
 
   if (isCloudflareChallengeHtml(responseText, cfMitigated)) {
-    throw new V2exApiError(
+    throw new NodeSeekApiError(
       '站点触发了安全验证，请打开网页登录/验证页面完成后重试',
       status || 403,
       'CHALLENGE_REQUIRED',
@@ -463,9 +463,9 @@ export async function requestWebWithMeta(
 
   if (status < 200 || status >= 300) {
     if (status === 401) {
-      throw new V2exApiError('登录已失效，请重新登录 NodeSeek', 401, 'UNAUTHORIZED');
+      throw new NodeSeekApiError('登录已失效，请重新登录 NodeSeek', 401, 'UNAUTHORIZED');
     }
-    throw new V2exApiError(`请求失败 (${status})`, status, 'API_ERROR');
+    throw new NodeSeekApiError(`请求失败 (${status})`, status, 'API_ERROR');
   }
 
   return {
@@ -494,7 +494,7 @@ export async function requestNodeSeekJson<T>(
   const origin = runtimeConfig.host;
   const isAbsoluteUrl = /^https?:\/\//i.test(path);
   if (isAbsoluteUrl && !isTrustedNodeSeekUrl(path)) {
-    throw new V2exApiError('不允许请求非受信任域名', 400, 'API_ERROR');
+    throw new NodeSeekApiError('不允许请求非受信任域名', 400, 'API_ERROR');
   }
   const url = isAbsoluteUrl ? path : `${origin}${path.startsWith('/') ? '' : '/'}${path}`;
   const isTrustedTarget = isTrustedNodeSeekUrl(url);
@@ -564,8 +564,8 @@ export async function requestNodeSeekJson<T>(
       responseText = await res.text();
     }
   } catch (err) {
-    if (err instanceof V2exApiError) throw err;
-    throw new V2exApiError(
+    if (err instanceof NodeSeekApiError) throw err;
+    throw new NodeSeekApiError(
       err instanceof Error ? `网络请求失败：${err.message}` : '网络请求失败，请检查网络连接',
       0,
       'NETWORK_ERROR',
@@ -573,11 +573,11 @@ export async function requestNodeSeekJson<T>(
   }
 
   if (status === 429) {
-    throw new V2exApiError('触发频率限制，请稍后再试', 429, 'RATE_LIMITED');
+    throw new NodeSeekApiError('触发频率限制，请稍后再试', 429, 'RATE_LIMITED');
   }
 
   if (isCloudflareChallengeHtml(responseText, cfMitigated)) {
-    throw new V2exApiError(
+    throw new NodeSeekApiError(
       '请求触发了 Cloudflare 安全验证，请在网页登录页完成验证后重试',
       status || 403,
       'CHALLENGE_REQUIRED',
@@ -585,7 +585,7 @@ export async function requestNodeSeekJson<T>(
   }
 
   if (status === 401) {
-    throw new V2exApiError('请先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    throw new NodeSeekApiError('请先登录 NodeSeek', 401, 'UNAUTHORIZED');
   }
 
   let parsed: unknown = null;
@@ -595,15 +595,15 @@ export async function requestNodeSeekJson<T>(
     } catch {
       if (status < 200 || status >= 300) {
         if (status === 403) {
-          throw new V2exApiError(
+          throw new NodeSeekApiError(
             '请求被拒绝 (403)，可能会话或验证已过期，请前往网页登录页刷新状态',
             403,
             'CHALLENGE_REQUIRED',
           );
         }
-        throw new V2exApiError(`接口请求失败 (${status})`, status, 'API_ERROR');
+        throw new NodeSeekApiError(`接口请求失败 (${status})`, status, 'API_ERROR');
       }
-      throw new V2exApiError('接口返回格式异常，可能需要重新完成网页登录验证', status, 'API_ERROR');
+      throw new NodeSeekApiError('接口返回格式异常，可能需要重新完成网页登录验证', status, 'API_ERROR');
     }
   }
 
@@ -614,7 +614,7 @@ export async function requestNodeSeekJson<T>(
             (parsed as { msg?: string }).msg ??
             (parsed as { error?: string }).error)
         : undefined;
-    throw new V2exApiError(errMsg || `接口请求失败 (${status})`, status, 'API_ERROR');
+    throw new NodeSeekApiError(errMsg || `接口请求失败 (${status})`, status, 'API_ERROR');
   }
 
   return parsed as T;
@@ -635,8 +635,8 @@ export async function requestNodeSeekRss(timeoutMs = 8_000): Promise<string> {
       timeoutMs,
     );
   } catch (err) {
-    if (err instanceof V2exApiError) throw err;
-    throw new V2exApiError(
+    if (err instanceof NodeSeekApiError) throw err;
+    throw new NodeSeekApiError(
       err instanceof Error ? `RSS 请求失败：${err.message}` : 'RSS 请求失败',
       0,
       'NETWORK_ERROR',
@@ -644,7 +644,7 @@ export async function requestNodeSeekRss(timeoutMs = 8_000): Promise<string> {
   }
 
   if (!res.ok) {
-    throw new V2exApiError(`RSS 请求失败 (${res.status})`, res.status, 'API_ERROR');
+    throw new NodeSeekApiError(`RSS 请求失败 (${res.status})`, res.status, 'API_ERROR');
   }
 
   return res.text();
@@ -657,7 +657,7 @@ export async function requestWebImageDataUri(
   const origin = resolveTrustedOrigin(options.hostOverride);
   const isAbsoluteUrl = /^https?:\/\//i.test(pathOrUrl);
   if (isAbsoluteUrl && !isTrustedNodeSeekUrl(pathOrUrl)) {
-    throw new V2exApiError('不允许请求非受信任域名的图片', 400, 'API_ERROR');
+    throw new NodeSeekApiError('不允许请求非受信任域名的图片', 400, 'API_ERROR');
   }
   const url = isAbsoluteUrl
     ? pathOrUrl
@@ -692,7 +692,7 @@ export async function requestWebImageDataUri(
   }
 
   if (status < 200 || status >= 300) {
-    throw new V2exApiError(`图片加载失败 (${status})`, status, 'API_ERROR');
+    throw new NodeSeekApiError(`图片加载失败 (${status})`, status, 'API_ERROR');
   }
 
   return new Promise<string>((resolve, reject) => {
@@ -701,11 +701,11 @@ export async function requestWebImageDataUri(
       if (typeof reader.result === 'string' && reader.result.startsWith('data:')) {
         resolve(reader.result);
       } else {
-        reject(new V2exApiError('图片解析失败', 0, 'API_ERROR'));
+        reject(new NodeSeekApiError('图片解析失败', 0, 'API_ERROR'));
       }
     };
     reader.onerror = () => {
-      reject(new V2exApiError('图片读取失败', 0, 'API_ERROR'));
+      reject(new NodeSeekApiError('图片读取失败', 0, 'API_ERROR'));
     };
     reader.readAsDataURL(blob);
   });

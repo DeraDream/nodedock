@@ -1,4 +1,4 @@
-import { V2exApiError } from '@/api/client';
+import { NodeSeekApiError } from '@/api/client';
 import { DEFAULT_API_HOST, getNodeSeekCategory } from '@/api/config';
 import { syncWebViewCookies } from '@/utils/cookieBridge';
 
@@ -66,7 +66,7 @@ function throwForBridgeFailure(
   const msg = (result.message || '').trim();
 
   if (reason === 'challenge_required') {
-    throw new V2exApiError(
+    throw new NodeSeekApiError(
       msg || '触发 Cloudflare 安全验证，请前往登录页完成验证后重试',
       403,
       'CHALLENGE_REQUIRED',
@@ -74,7 +74,7 @@ function throwForBridgeFailure(
   }
 
   if (reason === 'login_required' || result.statusCode === 401) {
-    throw new V2exApiError(
+    throw new NodeSeekApiError(
       msg || '登录状态已失效，请重新登录 NodeSeek',
       401,
       'UNAUTHORIZED',
@@ -82,14 +82,14 @@ function throwForBridgeFailure(
   }
 
   if (reason === 'editor_not_found') {
-    throw new V2exApiError(
+    throw new NodeSeekApiError(
       msg || '未找到编辑器（该主题可能已锁定、无回复权限或登录已过期）',
       403,
       'API_ERROR',
     );
   }
 
-  throw new V2exApiError(
+  throw new NodeSeekApiError(
     msg || fallbackMessage,
     result.statusCode && result.statusCode >= 400 ? result.statusCode : 400,
     'API_ERROR',
@@ -148,7 +148,7 @@ export async function submitCommentViaWebView(params: {
 }): Promise<{ commentId?: number; message?: string | null }> {
   const driver = activeDriver;
   if (!driver?.isReady()) {
-    throw new V2exApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
+    throw new NodeSeekApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
   }
 
   const requestId = nextRequestId();
@@ -416,7 +416,7 @@ export async function submitNewDiscussionViaWebView(params: {
 }): Promise<{ topicId?: number }> {
   const driver = activeDriver;
   if (!driver?.isReady()) {
-    throw new V2exApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
+    throw new NodeSeekApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
   }
 
   const catMeta = getNodeSeekCategory(params.category);
@@ -731,7 +731,7 @@ export async function fetchNodeSeekJsonViaWebView<T = Record<string, unknown>>(p
 }): Promise<T> {
   const driver = activeDriver;
   if (!driver?.isReady()) {
-    throw new V2exApiError('页面组件尚未就绪', 503, 'API_ERROR');
+    throw new NodeSeekApiError('页面组件尚未就绪', 503, 'API_ERROR');
   }
 
   const requestId = nextRequestId();
@@ -840,7 +840,7 @@ export async function editNodeSeekContentViaWebView(params: {
 }): Promise<void> {
   const driver = activeDriver;
   if (!driver?.isReady()) {
-    throw new V2exApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
+    throw new NodeSeekApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
   }
 
   const normalizedContent = params.content.replace(/\r\n/g, '\n');
@@ -1226,7 +1226,7 @@ true;
     }
 
     if (!/\/new-discussion|[/?&]edit/i.test(followEditUrl) || /\/post-\d+/i.test(new URL(followEditUrl).pathname)) {
-      throw new V2exApiError('未能进入编辑页面，已取消提交', 400, 'API_ERROR');
+      throw new NodeSeekApiError('未能进入编辑页面，已取消提交', 400, 'API_ERROR');
     }
 
     // Stage 2: Dedicated edit page (e.g. /new-discussion?... for main post or standalone edit route)

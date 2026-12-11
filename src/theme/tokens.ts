@@ -144,7 +144,7 @@ export type AppTypography = typeof typography;
 
 export type FontSizeMode = 'small' | 'standard' | 'large' | 'xlarge';
 
-export type AccentColorKey = 'v2ex' | 'blue' | 'green' | 'red' | 'orange';
+export type AccentColorKey = 'default' | 'blue' | 'green' | 'red' | 'orange';
 export type AccentColorValue = AccentColorKey | `#${string}`;
 
 export interface AccentColorPreset {
@@ -158,7 +158,7 @@ export interface AccentColorPreset {
 
 export const ACCENT_COLOR_PRESETS: AccentColorPreset[] = [
   {
-    key: 'v2ex',
+    key: 'default',
     label: '默认',
     light: '#333344',
     lightPressed: '#222230',

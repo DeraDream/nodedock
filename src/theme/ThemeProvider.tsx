@@ -54,7 +54,7 @@ const AppThemeContext = createContext<AppThemeContextValue>({
   fontScale: 1,
   fontSizeMode: 'standard',
   setFontSizeMode: () => {},
-  accentColor: 'v2ex',
+  accentColor: 'default',
   setAccentColor: () => {},
   themeMode: 'system',
   setThemeMode: () => {},
@@ -77,7 +77,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const [viewMode, setViewModeState] = useState<ViewMode>('card');
   const [replyDisplayMode, setReplyDisplayModeState] = useState<ReplyDisplayMode>('flat');
   const [fontSizeMode, setFontSizeModeState] = useState<FontSizeMode>('standard');
-  const [accentColor, setAccentColorState] = useState<AccentColorValue>('v2ex');
+  const [accentColor, setAccentColorState] = useState<AccentColorValue>('default');
   const [externalLinkMode, setExternalLinkModeState] = useState<ExternalLinkMode>('in_app');
   const [isThemeReady, setIsThemeReady] = useState(false);
 
@@ -124,12 +124,14 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
           : 'standard',
       );
 
-      if (savedAccent && isPresetAccentKey(savedAccent)) {
+      if (savedAccent === 'v2ex' || savedAccent === 'default') {
+        setAccentColorState('default');
+      } else if (savedAccent && isPresetAccentKey(savedAccent)) {
         setAccentColorState(savedAccent);
       } else if (savedAccent) {
-        setAccentColorState(normalizeHexColor(savedAccent) ?? 'v2ex');
+        setAccentColorState(normalizeHexColor(savedAccent) ?? 'default');
       } else {
-        setAccentColorState('v2ex');
+        setAccentColorState('default');
       }
 
       const resolvedLinkMode: ExternalLinkMode =
@@ -214,7 +216,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     setViewModeState('card');
     setReplyDisplayModeState('flat');
     setFontSizeModeState('standard');
-    setAccentColorState('v2ex');
+    setAccentColorState('default');
     setExternalLinkModeState('in_app');
     setRuntimeExternalLinkMode('in_app');
   }, []);

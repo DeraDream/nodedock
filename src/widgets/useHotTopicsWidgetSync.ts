@@ -2,7 +2,7 @@ import { onlineManager, useQueryClient, type InfiniteData } from '@tanstack/reac
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { topics, v2exKeys, type PaginatedResult, type TopicSummary } from '@/api';
+import { topics, queryKeys, type PaginatedResult, type TopicSummary } from '@/api';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 
@@ -26,7 +26,7 @@ export function useHotTopicsWidgetSync(): void {
       return;
     }
 
-    const hotKey = v2exKeys.feed('hot', isAuthenticated);
+    const hotKey = queryKeys.feed('hot', isAuthenticated);
 
     const refreshHotIfStale = () => {
       if (!onlineManager.isOnline()) {
@@ -80,7 +80,7 @@ export function useHotTopicsWidgetSync(): void {
     if (!isHydrated || !moderationLoaded) {
       return;
     }
-    const hotKey = v2exKeys.feed('hot', isAuthenticated);
+    const hotKey = queryKeys.feed('hot', isAuthenticated);
     const cached = queryClient.getQueryData<InfiniteData<PaginatedResult<TopicSummary>>>(hotKey);
     const items = cached?.pages[0]?.items;
     if (items && items.length > 0) {

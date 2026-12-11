@@ -5,7 +5,7 @@ import { RefreshControl, StyleSheet } from 'react-native';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useTopicsFeed, v2exKeys, type TopicSummary } from '@/api';
+import { useTopicsFeed, queryKeys, type TopicSummary } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { TopicCard } from '@/components/TopicCard';
@@ -50,7 +50,7 @@ export function FeedTabPanel({
     void refetch();
 
     if (feedKey !== 'hot') {
-      const hotKey = v2exKeys.feed('hot', isAuthenticated);
+      const hotKey = queryKeys.feed('hot', isAuthenticated);
       const hotState = queryClient.getQueryState(hotKey);
       const isFetching = hotState?.fetchStatus === 'fetching';
       const isCoolingDown =

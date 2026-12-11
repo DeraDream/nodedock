@@ -16,7 +16,7 @@ import {
   DEFAULT_API_HOST,
   isWithinUnreadMutationCooldown,
   members,
-  v2exKeys,
+  queryKeys,
   type ApiHost,
   type AuthMode,
   type BalanceInfo,
@@ -118,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       onRateLimit: (info) => setRateLimit(info),
       onAccountObserved: (observed) => {
         if (observed.coin !== undefined || observed.rank !== undefined) {
-          queryClient.setQueryData<BalanceInfo | null>(v2exKeys.balance(), (prev) => {
+          queryClient.setQueryData<BalanceInfo | null>(queryKeys.balance(), (prev) => {
             const coin = observed.coin ?? prev?.coin ?? prev?.bronze ?? 0;
             const rank = observed.rank ?? prev?.rank ?? prev?.silver ?? 0;
             const stardust = observed.stardust ?? prev?.stardust ?? prev?.gold ?? 0;
@@ -229,15 +229,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      queryClient.setQueryData(v2exKeys.me(), member);
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.notifications() });
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.balance() });
-      void queryClient.invalidateQueries({ queryKey: v2exKeys.checkinStatus() });
+      queryClient.setQueryData(queryKeys.me(), member);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.checkinStatus() });
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.memberTopics(nextSession.username),
+        queryKey: queryKeys.memberTopics(nextSession.username),
       });
       void queryClient.invalidateQueries({
-        queryKey: v2exKeys.memberReplies(nextSession.username),
+        queryKey: queryKeys.memberReplies(nextSession.username),
       });
 
       return member;

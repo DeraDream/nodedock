@@ -40,7 +40,7 @@ function parseFloorHint(a?: string, b?: string, c?: string): number | undefined 
 
 /**
  * 提取回复中的 @ 提及列表（支持 `@username`、`@username #12`、`@username 12楼`），
- * 优先解析 V2EX 服务端已校验的 `contentRendered` HTML 链接，缺失时兜底解析纯文本。
+ * 优先解析服务端返回的 `contentRendered` HTML 链接，缺失时兜底解析纯文本。
  */
 export function extractReplyMentions(
   reply: Pick<Reply, 'content' | 'contentRendered'>,

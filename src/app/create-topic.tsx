@@ -22,7 +22,7 @@ import {
   ENABLE_IMAGE_UPLOAD,
   useAllNodes,
   useCreateTopic,
-  V2exApiError,
+  NodeSeekApiError,
   type NodeSummary,
 } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
@@ -144,7 +144,7 @@ export default function CreateTopicScreen() {
     } catch (err) {
       submittingRef.current = false;
       if (
-        err instanceof V2exApiError &&
+        err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
       ) {
         Alert.alert('需要验证登录态', err.message, [

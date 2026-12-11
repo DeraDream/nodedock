@@ -496,7 +496,7 @@ function promoteBlockImages(markdown: string): string {
 }
 
 /**
- * Prepare V2EX post/reply content for EnrichedMarkdownText:
+ * Prepare NodeSeek post/reply content for EnrichedMarkdownText:
  * 1. Preserves <img src="..."> from HTML payloads (including web-parsed replies and
  *    raw HTML pasted into Markdown posts) as standard Markdown images.
  * 2. Unwraps image-host linked images ([![alt](img)](viewer)) and normalizes image syntax.

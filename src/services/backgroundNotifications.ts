@@ -15,7 +15,8 @@ import {
   STORAGE_KEYS,
 } from '@/store/storage';
 
-export const V2EX_NOTIFICATION_TASK = 'V2EX_BACKGROUND_NOTIFICATIONS_TASK';
+// 保留历史字符串值不改，避免已安装用户的后台任务注册或 Android 通知渠道失效
+export const NOTIFICATION_BG_TASK = 'V2EX_BACKGROUND_NOTIFICATIONS_TASK';
 const ANDROID_CHANNEL_ID = 'v2ex-messages';
 
 if (Platform.OS !== 'web') {
@@ -84,7 +85,7 @@ async function hydrateCredentialsForBackground(): Promise<WebSession | null> {
 }
 
 /**
- * 检查 V2EX 新消息并发送本地通知（后台任务与前台复用）
+ * 检查 NodeSeek 新消息并发送本地通知（后台任务与前台复用）
  */
 export async function checkAndNotifyNewMessages(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
@@ -108,7 +109,7 @@ export async function checkAndNotifyNewMessages(): Promise<boolean> {
   if (unread > prevUnread) {
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: 'V2EX 新消息',
+        title: 'NodeSeek 新消息',
         body: `你有 ${unread} 条未读提醒`,
         sound: true,
         badge: unread,
@@ -122,8 +123,8 @@ export async function checkAndNotifyNewMessages(): Promise<boolean> {
   return false;
 }
 
-if (Platform.OS !== 'web' && !TaskManager.isTaskDefined(V2EX_NOTIFICATION_TASK)) {
-  TaskManager.defineTask(V2EX_NOTIFICATION_TASK, async () => {
+if (Platform.OS !== 'web' && !TaskManager.isTaskDefined(NOTIFICATION_BG_TASK)) {
+  TaskManager.defineTask(NOTIFICATION_BG_TASK, async () => {
     try {
       await checkAndNotifyNewMessages();
       return BackgroundTask.BackgroundTaskResult.Success;
@@ -177,9 +178,9 @@ export async function enableBackgroundNotifications(): Promise<{
     const bgStatus = await BackgroundTask.getStatusAsync();
     backgroundAvailable = bgStatus === BackgroundTask.BackgroundTaskStatus.Available;
     if (backgroundAvailable) {
-      const isRegistered = await TaskManager.isTaskRegisteredAsync(V2EX_NOTIFICATION_TASK);
+      const isRegistered = await TaskManager.isTaskRegisteredAsync(NOTIFICATION_BG_TASK);
       if (!isRegistered) {
-        await BackgroundTask.registerTaskAsync(V2EX_NOTIFICATION_TASK, {
+        await BackgroundTask.registerTaskAsync(NOTIFICATION_BG_TASK, {
           minimumInterval: 15,
         });
       }
@@ -198,9 +199,9 @@ export async function disableBackgroundNotifications(): Promise<void> {
   if (Platform.OS === 'web') return;
 
   try {
-    const isRegistered = await TaskManager.isTaskRegisteredAsync(V2EX_NOTIFICATION_TASK);
+    const isRegistered = await TaskManager.isTaskRegisteredAsync(NOTIFICATION_BG_TASK);
     if (isRegistered) {
-      await BackgroundTask.unregisterTaskAsync(V2EX_NOTIFICATION_TASK);
+      await BackgroundTask.unregisterTaskAsync(NOTIFICATION_BG_TASK);
     }
   } catch {
     // Ignore unregister errors
