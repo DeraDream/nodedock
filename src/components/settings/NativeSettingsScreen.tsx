@@ -110,6 +110,7 @@ const CONTENT_IMAGE_MODE_OPTIONS: { key: ContentImageMode; label: string }[] = [
 ];
 
 const UPSTREAM_REPO_URL = 'https://github.com/lusfern/v2pal';
+const ZHDSMY_GITHUB_URL = 'https://github.com/zhdsmy';
 
 const LINK_MODE_OPTIONS: { key: ExternalLinkMode; label: string }[] = [
   { key: 'in_app', label: '内置浏览器' },
@@ -807,6 +808,15 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               value="lusfern/v2pal"
               external
               onPress={() => void openExternalUrl(UPSTREAM_REPO_URL)}
+            />
+            <SettingsLinkRow
+              title="特别鸣谢"
+              subtitle="NodeSeek 社区生态与设计参考"
+              systemName="sparkles"
+              color="orange"
+              value="zhdsmy"
+              external
+              onPress={() => void openExternalUrl(ZHDSMY_GITHUB_URL)}
             />
             <SettingsLinkRow
               title="举报不良内容"

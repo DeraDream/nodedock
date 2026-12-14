@@ -14,6 +14,7 @@ import {
 import Animated, { type AnimatedStyle } from 'react-native-reanimated';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
+import { DrumstickIcon } from '@/components/DrumstickIcon';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import type { AppColors } from '@/theme/tokens';
 import type { NodeSeekStickerItem, TextSelectionRange } from '@/utils/nodeseekStickers';
@@ -295,14 +296,14 @@ export function TopicComposerBar({
                   onThankTopic();
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={isTopicThanked ? '已感谢' : '感谢'}
+                accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
                 style={({ pressed }) => [
                   styles.glassActionItem,
                   { opacity: pressed && !isTopicThanked ? 0.65 : 1 },
                 ]}
               >
-                <Ionicons
-                  name={isTopicThanked ? 'heart' : 'heart-outline'}
+                <DrumstickIcon
+                  active={isTopicThanked}
                   size={21}
                   color={isTopicThanked ? colors.brand : colors.textPrimary}
                 />
@@ -386,14 +387,14 @@ export function TopicComposerBar({
                   onThankTopic();
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={isTopicThanked ? '已感谢' : '感谢'}
+                accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
                 style={({ pressed }) => [
                   styles.bottomActionBtn,
                   { opacity: pressed && !isTopicThanked ? 0.65 : 1 },
                 ]}
               >
-                <Ionicons
-                  name={isTopicThanked ? 'heart' : 'heart-outline'}
+                <DrumstickIcon
+                  active={isTopicThanked}
                   size={22}
                   color={isTopicThanked ? colors.brand : colors.textSecondary}
                 />

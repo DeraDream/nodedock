@@ -15,6 +15,7 @@ import { toastError } from '@/utils/toast';
 import { styles } from './styles';
 
 const UPSTREAM_REPO_URL = 'https://github.com/lusfern/v2pal';
+const ZHDSMY_GITHUB_URL = 'https://github.com/zhdsmy';
 
 export interface NotificationsAndAboutSectionProps {
   colors: AppColors;
@@ -248,6 +249,21 @@ export function NotificationsAndAboutSection({
           <Ionicons name="logo-github" size={18} color={colors.textSecondary} />
           <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>开源鸣谢</Text>
           <Text style={[typography.metadata, { color: colors.textSecondary }]}>lusfern/v2pal</Text>
+          <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
+        </Pressable>
+
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            void openExternalUrl(ZHDSMY_GITHUB_URL);
+          }}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="sparkles-outline" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>特别鸣谢</Text>
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>zhdsmy</Text>
           <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
         </Pressable>
 

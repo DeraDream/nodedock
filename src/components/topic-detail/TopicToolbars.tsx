@@ -146,16 +146,16 @@ export function TopicToolbars({
             {isCollected ? '已收藏' : '收藏'}
           </Stack.Toolbar.Button>
           <Stack.Toolbar.Button
-            icon={isTopicThanked ? 'heart.fill' : 'heart'}
+            icon={isTopicThanked ? 'flame.fill' : 'flame'}
             tintColor={isTopicThanked ? colors.brand : undefined}
             disabled={isTopicThanked || isThankingTopic}
-            accessibilityLabel={isTopicThanked ? '已感谢' : '感谢'}
+            accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
             onPress={() => {
               void Haptics.selectionAsync();
               onThankTopic();
             }}
           >
-            {isTopicThanked ? '已感谢' : '感谢'}
+            {isTopicThanked ? '已加鸡腿' : '鸡腿'}
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}

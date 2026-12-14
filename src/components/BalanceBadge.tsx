@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { BalanceInfo } from '@/api/parsers';
+import { DrumstickIcon } from '@/components/DrumstickIcon';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 
@@ -45,12 +46,7 @@ export function BalanceBadge({ balance, compact = false, style }: BalanceBadgePr
       ) : null}
 
       <View style={styles.coinItem}>
-        <Text
-          style={[styles.iconText, compact ? styles.countTextCompact : null]}
-          allowFontScaling={false}
-        >
-          🍗
-        </Text>
+        <DrumstickIcon colored size={compact ? 13 : 15} />
         <Text
           style={[
             styles.countText,

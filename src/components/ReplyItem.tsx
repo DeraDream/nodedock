@@ -6,6 +6,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Reply } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
+import { DrumstickIcon } from '@/components/DrumstickIcon';
 import { ProBadge } from '@/components/ProBadge';
 import { ReplyMoreMenu } from '@/components/ReplyMoreMenu';
 import { RichContent } from '@/components/RichContent';
@@ -283,11 +284,7 @@ function ReplyItemBody({
 
             {displayThanks > 0 ? (
               <View style={styles.thanksBadge}>
-                <Ionicons
-                  name="heart"
-                  size={11}
-                  color={isThanked ? colors.brand : colors.accentWarm}
-                />
+                <DrumstickIcon colored size={13} />
                 <Text
                   style={[
                     typography.metadata,
@@ -345,9 +342,9 @@ function ReplyItemBody({
                   pressed && !isThanked ? { opacity: 0.65 } : null,
                 ]}
               >
-                <Ionicons
-                  name={isThanked ? 'heart' : 'heart-outline'}
-                  size={14}
+                <DrumstickIcon
+                  active={isThanked}
+                  size={15}
                   color={isThanked ? colors.brand : colors.iconInactive}
                 />
                 <Text
@@ -357,7 +354,7 @@ function ReplyItemBody({
                   ]}
                   maxFontSizeMultiplier={1.35}
                 >
-                  {isThanked ? '已感谢' : '感谢'}
+                  {isThanked ? '已加鸡腿' : '鸡腿'}
                 </Text>
               </Pressable>
             ) : null}
@@ -531,11 +528,7 @@ function ReplyItemBody({
 
           {displayThanks > 0 ? (
             <View style={styles.thanksBadge}>
-              <Ionicons
-                name="heart"
-                size={11}
-                color={isThanked ? colors.brand : colors.accentWarm}
-              />
+              <DrumstickIcon colored size={13} />
               <Text
                 style={[
                   typography.metadata,
@@ -668,9 +661,9 @@ function ReplyItemBody({
                   pressed && !isThanked ? { opacity: 0.65 } : null,
                 ]}
               >
-                <Ionicons
-                  name={isThanked ? 'heart' : 'heart-outline'}
-                  size={14}
+                <DrumstickIcon
+                  active={isThanked}
+                  size={15}
                   color={isThanked ? colors.brand : colors.iconInactive}
                 />
                 <Text
@@ -680,7 +673,7 @@ function ReplyItemBody({
                   ]}
                   maxFontSizeMultiplier={1.35}
                 >
-                  {isThanked ? '已感谢' : '感谢'}
+                  {isThanked ? '已加鸡腿' : '鸡腿'}
                 </Text>
               </Pressable>
             ) : null}
