@@ -77,7 +77,7 @@ import {
 } from '@/utils/cookieBridge';
 import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
 import { openExternalUrl } from '@/utils/externalLink';
-import { openSupportForm, SUPPORT_EMAIL } from '@/utils/moderationActions';
+import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -817,11 +817,10 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`)}
             />
             <SettingsLinkRow
-              title="反馈与举报"
+              title="反馈与支持"
               systemName="bubble.left.and.exclamationmark.bubble.right.fill"
               color="blue"
-              external
-              onPress={() => void openSupportForm()}
+              onPress={() => router.push('/feedback')}
             />
             <SettingsLinkRow
               title="隐私政策"

@@ -9,7 +9,7 @@ import { setQuietHoursSettings, useQuietHoursSettings } from '@/services/backgro
 import { formatQuietRange } from '@/services/quietHours';
 import { typography, type AppColors } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
-import { openSupportForm, SUPPORT_EMAIL } from '@/utils/moderationActions';
+import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { toastError } from '@/utils/toast';
 
 import { styles } from './styles';
@@ -272,16 +272,16 @@ export function NotificationsAndAboutSection({
         <Pressable
           onPress={() => {
             void Haptics.selectionAsync();
-            void openSupportForm();
+            router.push('/feedback');
           }}
           style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
         >
           <Ionicons name="chatbox-ellipses-outline" size={18} color={colors.textSecondary} />
           <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
-            反馈与举报
+            反馈与支持
           </Text>
-          <Text style={[typography.metadata, { color: colors.textSecondary }]}>在线表单</Text>
-          <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>GitHub Issues</Text>
+          <Ionicons name="chevron-forward" size={15} color={colors.textTertiary} />
         </Pressable>
 
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />

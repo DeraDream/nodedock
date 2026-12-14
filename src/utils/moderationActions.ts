@@ -3,7 +3,8 @@ import { ActionSheetIOS, Alert, Platform } from 'react-native';
 
 import { openExternalUrl } from '@/utils/externalLink';
 
-export const SUPPORT_FORM_URL = 'https://tally.so/r/NqWKLp';
+export const GITHUB_REPO_URL = 'https://github.com/yaog6700-bit/nodedock';
+export const SUPPORT_FORM_URL = `${GITHUB_REPO_URL}/issues`;
 export const SUPPORT_EMAIL = 'yaog6700@gmail.com';
 
 export const REPORT_REASONS = [
@@ -36,35 +37,38 @@ const TARGET_TYPE_LABEL: Record<ModerationReportPayload['targetType'], string> =
 };
 
 /**
- * Build a pre-filled Tally form URL so users can submit formal UGC violation reports.
+ * Build a pre-filled GitHub Issue URL so users can submit formal UGC violation reports.
  */
 export function buildModerationReportUrl(payload: ModerationReportPayload): string {
   const typeLabel = TARGET_TYPE_LABEL[payload.targetType];
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const title = `[举报${typeLabel}] ${payload.targetTitle ? payload.targetTitle.slice(0, 36) : payload.targetId}`;
 
-  const entries: [string, string][] = [
-    ['type', typeLabel],
-    ['reason', payload.reason],
-    ['targetId', payload.targetId],
+  const bodyLines: string[] = [
+    '### 违规内容举报',
+    `- **举报对象**: ${typeLabel} (${payload.targetId})`,
+    `- **违规原因**: ${payload.reason}`,
   ];
-
-  if (payload.targetTitle) {
-    entries.push(['targetTitle', payload.targetTitle]);
-  }
   if (payload.authorUsername) {
-    entries.push(['author', `@${payload.authorUsername}`]);
+    bodyLines.push(`- **相关用户**: @${payload.authorUsername}`);
+  }
+  if (payload.targetTitle) {
+    bodyLines.push(`- **主题标题**: ${payload.targetTitle}`);
   }
   if (payload.targetUrl) {
-    // 外部 Tally 表单字段名为 v2exUrl，此处保留 query key 不变以兼容现有表单
-    entries.push(['v2exUrl', payload.targetUrl]);
+    bodyLines.push(`- **原始链接**: ${payload.targetUrl}`);
   }
+  bodyLines.push(`- **客户端版本**: NodeDock v${appVersion} (${Platform.OS})`);
 
-  entries.push(['appVersion', `NodeDock v${appVersion} (${Platform.OS})`]);
-
-  const query = entries
-    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+  const params = [
+    ['title', title],
+    ['labels', 'moderation'],
+    ['body', bodyLines.join('\n')],
+  ]
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
     .join('&');
-  return `${SUPPORT_FORM_URL}?${query}`;
+
+  return `${GITHUB_REPO_URL}/issues/new?${params}`;
 }
 
 /**
