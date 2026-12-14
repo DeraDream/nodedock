@@ -160,7 +160,9 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
   const { blockedUsers, hiddenTopics } = useModeration();
   const moderationCount = blockedUsers.length + hiddenTopics.length;
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
-  const appStoreId = (Constants.expoConfig?.extra as { appStoreId?: string } | undefined)?.appStoreId;
+  const appStoreId =
+    (Constants.expoConfig?.extra as { appStoreId?: string } | undefined)?.appStoreId ||
+    '6846087574';
   const currentUpdateLabel = getCurrentUpdateLabel();
   const queryClient = useQueryClient();
   const { settings: quietHours } = useQuietHoursSettings();
@@ -783,17 +785,10 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
             }
           >
             <SettingsLinkRow
-              title="给 NodeDock 评分"
-              systemName="star.fill"
-              color="yellow"
-              value="App Store"
-              external
-              onPress={() => {
-                const reviewUrl = appStoreId
-                  ? `https://apps.apple.com/app/id${appStoreId}?action=write-review`
-                  : 'itms-apps://itunes.apple.com/WebObjects/MZStore.woa/wa/search?term=NodeDock';
-                void Linking.openURL(reviewUrl).catch(() => toastError('无法打开 App Store'));
-              }}
+              title="隐私政策"
+              systemName="hand.raised.square.fill"
+              color="indigo"
+              onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}
             />
             <SettingsLinkRow
               title="反馈与支持"
@@ -817,10 +812,18 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`)}
             />
             <SettingsLinkRow
-              title="隐私政策"
-              systemName="hand.raised.square.fill"
-              color="indigo"
-              onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}
+              title="给 NodeDock 评分"
+              systemName="star.fill"
+              color="yellow"
+              value="App Store"
+              external
+              onPress={() => {
+                const itmsUrl = `itms-apps://apps.apple.com/app/id${appStoreId}?action=write-review`;
+                const webUrl = `https://apps.apple.com/app/nodedock/id${appStoreId}?action=write-review`;
+                void Linking.openURL(itmsUrl).catch(() =>
+                  Linking.openURL(webUrl).catch(() => toastError('无法打开 App Store')),
+                );
+              }}
             />
             <SettingsLinkRow
               title="用户协议与社区规范"

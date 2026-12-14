@@ -49,7 +49,9 @@ export function NotificationsAndAboutSection({
   onDeleteAccount,
 }: NotificationsAndAboutSectionProps) {
   const { settings: quietHours } = useQuietHoursSettings();
-  const appStoreId = (Constants.expoConfig?.extra as { appStoreId?: string } | undefined)?.appStoreId;
+  const appStoreId =
+    (Constants.expoConfig?.extra as { appStoreId?: string } | undefined)?.appStoreId ||
+    '6846087574';
 
   return (
     <>
@@ -217,9 +219,7 @@ export function NotificationsAndAboutSection({
             <Pressable
               onPress={() => {
                 void Haptics.selectionAsync();
-                const reviewUrl = appStoreId
-                  ? `https://apps.apple.com/app/id${appStoreId}?action=write-review`
-                  : 'itms-apps://itunes.apple.com/WebObjects/MZStore.woa/wa/search?term=NodeDock';
+                const reviewUrl = `https://apps.apple.com/app/nodedock/id${appStoreId}?action=write-review`;
                 void Linking.openURL(reviewUrl).catch(() => toastError('无法打开 App Store'));
               }}
               style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}

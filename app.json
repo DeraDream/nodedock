@@ -229,6 +229,7 @@
       "reactCompiler": true
     },
     "extra": {
+      "appStoreId": "6846087574",
       "router": {
         "asyncRoutes": {
           "web": true
