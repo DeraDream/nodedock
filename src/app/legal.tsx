@@ -4,6 +4,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
 import { SafeScreen } from '@/components/SafeScreen';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from '@/constants/legalContent';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -35,46 +36,18 @@ export default function LegalScreen() {
       ) : null}
 
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
-        <View style={[styles.segmentWrap, { backgroundColor: colors.surface2 }]}>
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setActiveTab('privacy');
-            }}
-            style={[styles.segmentBtn, activeTab === 'privacy' && { backgroundColor: colors.card }]}
-          >
-            <Text
-              style={[
-                typography.body,
-                {
-                  color: activeTab === 'privacy' ? colors.textPrimary : colors.textSecondary,
-                  fontWeight: activeTab === 'privacy' ? '600' : '400',
-                },
-              ]}
-            >
-              隐私政策
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setActiveTab('terms');
-            }}
-            style={[styles.segmentBtn, activeTab === 'terms' && { backgroundColor: colors.card }]}
-          >
-            <Text
-              style={[
-                typography.body,
-                {
-                  color: activeTab === 'terms' ? colors.textPrimary : colors.textSecondary,
-                  fontWeight: activeTab === 'terms' ? '600' : '400',
-                },
-              ]}
-            >
-              用户协议 (EULA)
-            </Text>
-          </Pressable>
-        </View>
+        <NativeSegmentedControl
+          accessibilityLabel="隐私与条款切换"
+          value={activeTab}
+          options={[
+            { key: 'privacy', label: '隐私政策' },
+            { key: 'terms', label: '用户协议 (EULA)' },
+          ]}
+          onChange={(next) => {
+            void Haptics.selectionAsync();
+            setActiveTab(next);
+          }}
+        />
 
         <View style={[styles.card, { backgroundColor: colors.card }]}>
           {sections.map((section, idx) => (

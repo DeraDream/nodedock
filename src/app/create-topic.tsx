@@ -2,13 +2,12 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -24,13 +23,13 @@ import {
   useAllNodes,
   useCreateTopic,
   NodeSeekApiError,
-  type NodeSummary,
 } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
 import { EmptyState } from '@/components/EmptyState';
 import { LinkInsertModal } from '@/components/LinkInsertModal';
 import { MarkdownToolbar } from '@/components/MarkdownToolbar';
 import type { MarkdownFormatAction } from '@/components/MarkdownToolbar.types';
+import { NodePickerSheet } from '@/components/NodePickerSheet';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { SafeScreen } from '@/components/SafeScreen';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
@@ -85,7 +84,6 @@ export default function CreateTopicScreen() {
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkInitialLabel, setLinkInitialLabel] = useState('');
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
-  const [nodeSearch, setNodeSearch] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [historyFlags, setHistoryFlags] = useState({ canUndo: false, canRedo: false });
 
@@ -296,14 +294,6 @@ export default function CreateTopicScreen() {
     onUploaded: handleImageUploaded,
   });
 
-  const filteredNodes = useMemo<NodeSummary[]>(() => {
-    const q = nodeSearch.trim().toLowerCase();
-    if (!q) return allNodes.slice(0, 60);
-    return allNodes
-      .filter((n) => n.title.toLowerCase().includes(q) || n.name.toLowerCase().includes(q))
-      .slice(0, 60);
-  }, [allNodes, nodeSearch]);
-
   const hasUnsavedDraft = title.trim().length > 0 || content.trim().length > 0;
 
   const canSubmit =
@@ -484,7 +474,6 @@ export default function CreateTopicScreen() {
                 hitSlop={8}
                 onPress={() => {
                   void Haptics.selectionAsync();
-                  setNodeSearch('');
                   setNodePickerVisible(true);
                 }}
                 style={styles.moreNodeBtn}
@@ -499,7 +488,6 @@ export default function CreateTopicScreen() {
             <Pressable
               onPress={() => {
                 void Haptics.selectionAsync();
-                setNodeSearch('');
                 setNodePickerVisible(true);
               }}
               style={[
@@ -785,82 +773,13 @@ export default function CreateTopicScreen() {
         />
       ) : null}
 
-      {/* Full Node Picker Modal */}
-      <Modal
+      <NodePickerSheet
         visible={nodePickerVisible}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setNodePickerVisible(false)}
-      >
-        <View style={[styles.modalRoot, { backgroundColor: colors.canvas }]}>
-          <View
-            style={[
-              styles.modalHeader,
-              { backgroundColor: colors.card, borderBottomColor: colors.divider },
-            ]}
-          >
-            <Text style={[typography.navTitle, { color: colors.textPrimary }]}>选择发布节点</Text>
-            <Pressable hitSlop={8} onPress={() => setNodePickerVisible(false)}>
-              <Ionicons name="close" size={22} color={colors.textSecondary} />
-            </Pressable>
-          </View>
-
-          <View
-            style={[
-              styles.modalSearchWrap,
-              { backgroundColor: colors.card, borderBottomColor: colors.divider },
-            ]}
-          >
-            <View style={[styles.modalSearchBox, { backgroundColor: colors.surface2 }]}>
-              <Ionicons name="search" size={16} color={colors.textTertiary} />
-              <TextInput
-                value={nodeSearch}
-                onChangeText={setNodeSearch}
-                placeholder="搜索节点名称或英文标识..."
-                placeholderTextColor={colors.textTertiary}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={[styles.modalSearchInput, { color: colors.textPrimary }]}
-              />
-            </View>
-          </View>
-
-          <ScrollView keyboardShouldPersistTaps="handled">
-            {filteredNodes.map((node) => {
-              const active = selectedNode.name === node.name;
-              return (
-                <Pressable
-                  key={node.name}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    setSelectedNode({ name: node.name, title: node.title || node.name });
-                    setNodePickerVisible(false);
-                  }}
-                  style={({ pressed }) => [
-                    styles.modalNodeRow,
-                    {
-                      backgroundColor: pressed ? colors.surface2 : colors.card,
-                      borderBottomColor: colors.divider,
-                    },
-                  ]}
-                >
-                  <View style={styles.flex}>
-                    <Text
-                      style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}
-                    >
-                      {node.title || node.name}
-                    </Text>
-                    <Text style={[typography.metadata, { color: colors.textTertiary }]}>
-                      /{node.name}
-                    </Text>
-                  </View>
-                  {active ? <Ionicons name="checkmark" size={18} color={colors.brand} /> : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-      </Modal>
+        nodes={allNodes}
+        selectedNodeName={selectedNode.name}
+        onSelect={(node) => setSelectedNode(node)}
+        onClose={() => setNodePickerVisible(false)}
+      />
 
       {isPublishing ? (
         <View

@@ -3,7 +3,7 @@ import { LegendList } from '@legendapp/list/react-native';
 import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAllNodes, type NodeSummary } from '@/api';
@@ -135,43 +135,49 @@ export function NodesListContent({
   );
 
   const activeSelectedNode = isSplitPrimary ? selectedNodeName : null;
+  const useNativeIosSearchBar = !isSplitPrimary && Platform.OS === 'ios';
+
+  const filterHeader =
+    trimmedQuery.length === 0 ? (
+      <FilterPills
+        options={NODESEEK_BOARD_GROUPS}
+        selectedKey={category}
+        onSelect={handleSelectCategory}
+      />
+    ) : null;
 
   const body = (
     <>
-      {/* Search Bar */}
-      <View
-        style={[
-          styles.searchContainer,
-          { backgroundColor: colors.card, borderBottomColor: colors.divider },
-        ]}
-      >
-        <View style={[styles.searchBox, { backgroundColor: colors.surface2 }]}>
-          <Ionicons name="search" size={16} color={colors.textTertiary} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={handleSearchChange}
-            placeholder="搜索版块名称或标识（如 日常 / trade / dev）..."
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            style={[styles.searchInput, { color: colors.textPrimary }]}
-          />
-          {searchQuery.length > 0 ? (
-            <Pressable hitSlop={8} onPress={() => handleSearchChange('')}>
-              <Ionicons name="close-circle" size={16} color={colors.textTertiary} />
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
-
-      {/* NodeSeek Board Group Filter Pills */}
-      {trimmedQuery.length === 0 ? (
-        <FilterPills
-          options={NODESEEK_BOARD_GROUPS}
-          selectedKey={category}
-          onSelect={handleSelectCategory}
-        />
+      {/* Custom Search Bar (Split mode or Android) */}
+      {!useNativeIosSearchBar ? (
+        <>
+          <View
+            style={[
+              styles.searchContainer,
+              { backgroundColor: colors.card, borderBottomColor: colors.divider },
+            ]}
+          >
+            <View style={[styles.searchBox, { backgroundColor: colors.surface2 }]}>
+              <Ionicons name="search" size={16} color={colors.textTertiary} />
+              <TextInput
+                value={searchQuery}
+                onChangeText={handleSearchChange}
+                placeholder="搜索版块名称或标识（如 日常 / trade / dev）..."
+                placeholderTextColor={colors.textTertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                style={[styles.searchInput, { color: colors.textPrimary }]}
+              />
+              {searchQuery.length > 0 ? (
+                <Pressable hitSlop={8} onPress={() => handleSearchChange('')}>
+                  <Ionicons name="close-circle" size={16} color={colors.textTertiary} />
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+          {filterHeader}
+        </>
       ) : null}
 
       {isLoading && allNodes.length === 0 ? (
@@ -200,6 +206,7 @@ export function NodesListContent({
           refreshControl={refreshControl}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.4}
+          ListHeaderComponent={useNativeIosSearchBar ? filterHeader : undefined}
           ListFooterComponent={
             <ListFooter
               isLoadingMore={false}
@@ -260,6 +267,21 @@ export function NodesListContent({
   return (
     <SafeScreen>
       <Stack.Screen options={{ title: '节点' }} />
+      {useNativeIosSearchBar ? (
+        <Stack.SearchBar
+          placeholder="搜索版块名称或标识（如 日常 / trade / dev）"
+          cancelButtonText="取消"
+          autoCapitalize="none"
+          obscureBackground={false}
+          hideWhenScrolling={false}
+          onChangeText={(event) => {
+            handleSearchChange(event.nativeEvent.text);
+          }}
+          onCancelButtonPress={() => {
+            handleSearchChange('');
+          }}
+        />
+      ) : null}
       {body}
     </SafeScreen>
   );

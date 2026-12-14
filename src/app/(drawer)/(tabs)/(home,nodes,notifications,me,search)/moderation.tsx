@@ -2,10 +2,11 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Stack } from 'expo-router';
 import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
 import { SafeScreen } from '@/components/SafeScreen';
+import { NativeModerationScreen } from '@/components/settings/NativeModerationScreen';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
@@ -13,6 +14,13 @@ import { formatDate } from '@/utils/format';
 import { toastSuccess } from '@/utils/toast';
 
 export default function ModerationScreen() {
+  if (Platform.OS === 'ios') {
+    return <NativeModerationScreen />;
+  }
+  return <LegacyModerationScreen />;
+}
+
+function LegacyModerationScreen() {
   const { colors } = useAppTheme();
   const {
     blockedUsers,

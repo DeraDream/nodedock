@@ -196,23 +196,98 @@ export function useTopicActions({
     }
   };
 
-  const handleTopicMore = () => {
-    const topicUrl = `https://www.nodeseek.com/post-${topicId}-1`;
-    const authorName = topic?.member?.username;
-    const isSelfAuthor = Boolean(
-      topic?.isMe ||
-        (authorName &&
-          webSession?.username &&
-          authorName.toLowerCase() === webSession.username.toLowerCase()),
-    );
+  const topicUrl = `https://www.nodeseek.com/post-${topicId}-1`;
+  const topicAuthorName = topic?.member?.username;
+  const isSelfTopicAuthor = Boolean(
+    topic?.isMe ||
+      (topicAuthorName &&
+        webSession?.username &&
+        topicAuthorName.toLowerCase() === webSession.username.toLowerCase()),
+  );
 
+  const handleShareTopic = () => {
+    const title = topic?.title?.trim();
+    void Share.share(
+      Platform.OS === 'ios'
+        ? {
+            message: title || topicUrl,
+            url: topicUrl,
+          }
+        : {
+            title: title || undefined,
+            message: title ? `${title}\n${topicUrl}` : topicUrl,
+          },
+    ).catch(() => {
+      // User dismissed or system share sheet failed
+    });
+  };
+
+  const handleCopyTopicLink = () => {
+    void Clipboard.setStringAsync(topicUrl).then(() =>
+      toastSuccess('已复制链接', {
+        iosIcon: 'doc.on.doc.fill',
+        iosIconColor: colors.brand,
+      }),
+    );
+  };
+
+  const handleOpenTopicInBrowser = () => {
+    void openExternalUrl(topicUrl);
+  };
+
+  const handleHideCurrentTopic = () => {
+    void hideTopic(topicId, topic?.title);
+    toastSuccess('已隐藏该主题', {
+      iosIcon: 'eye.slash.fill',
+      iosIconColor: colors.brand,
+    });
+    handleLeaveTopic();
+  };
+
+  const handleReportTopicWithReason = (reason: string) => {
+    void hideTopic(topicId, topic?.title);
+    handleLeaveTopic();
+    promptSubmitModerationReport({
+      targetType: 'topic',
+      targetId: `#${topicId}`,
+      targetTitle: topic?.title,
+      authorUsername: topicAuthorName,
+      targetUrl: topicUrl,
+      reason,
+    });
+  };
+
+  const handleBlockTopicAuthor = () => {
+    if (!topicAuthorName || isSelfTopicAuthor) return;
+    Alert.alert(
+      `屏蔽 @${topicAuthorName}`,
+      '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '确认屏蔽',
+          style: 'destructive',
+          onPress: () => {
+            void blockUser(topicAuthorName);
+            toastSuccess(`已屏蔽 @${topicAuthorName}`, {
+              iosIcon: 'hand.raised.fill',
+              iosIconColor: colors.brand,
+            });
+            handleLeaveTopic();
+          },
+        },
+      ],
+    );
+  };
+
+  const handleTopicMore = () => {
     const options: {
       label: string;
       destructive?: boolean;
       onPress: () => void;
     }[] = [];
 
-    if (isSelfAuthor && topic && !topic.isLocked) {
+    if (isSelfTopicAuthor && topic && !topic.isLocked) {
       options.push({
         label: '编辑此主题',
         onPress: () => handleOpenEditTopic(),
@@ -222,95 +297,33 @@ export function useTopicActions({
     options.push(
       {
         label: '分享',
-        onPress: () => {
-          const title = topic?.title?.trim();
-          void Share.share(
-            Platform.OS === 'ios'
-              ? {
-                  message: title || topicUrl,
-                  url: topicUrl,
-                }
-              : {
-                  title: title || undefined,
-                  message: title ? `${title}\n${topicUrl}` : topicUrl,
-                },
-          ).catch(() => {
-            // User dismissed or system share sheet failed
-          });
-        },
+        onPress: handleShareTopic,
       },
       {
         label: '复制链接',
-        onPress: () => {
-          void Clipboard.setStringAsync(topicUrl).then(() =>
-            toastSuccess('已复制链接', {
-              iosIcon: 'doc.on.doc.fill',
-              iosIconColor: colors.brand,
-            }),
-          );
-        },
+        onPress: handleCopyTopicLink,
       },
       {
         label: '在浏览器中打开',
-        onPress: () => {
-          void openExternalUrl(topicUrl);
-        },
+        onPress: handleOpenTopicInBrowser,
       },
       {
         label: '举报此主题',
         onPress: () => {
-          showReportReasonSheet('主题', (reason) => {
-            void hideTopic(topicId, topic?.title);
-            handleLeaveTopic();
-            promptSubmitModerationReport({
-              targetType: 'topic',
-              targetId: `#${topicId}`,
-              targetTitle: topic?.title,
-              authorUsername: authorName,
-              targetUrl: topicUrl,
-              reason,
-            });
-          });
+          showReportReasonSheet('主题', handleReportTopicWithReason);
         },
       },
       {
         label: '隐藏此主题',
-        onPress: () => {
-          void hideTopic(topicId, topic?.title);
-          toastSuccess('已隐藏该主题', {
-            iosIcon: 'eye.slash.fill',
-            iosIconColor: colors.brand,
-          });
-          handleLeaveTopic();
-        },
+        onPress: handleHideCurrentTopic,
       },
     );
 
-    if (authorName && !isSelfAuthor) {
+    if (topicAuthorName && !isSelfTopicAuthor) {
       options.push({
-        label: `屏蔽作者 @${authorName}`,
+        label: `屏蔽作者 @${topicAuthorName}`,
         destructive: true,
-        onPress: () => {
-          Alert.alert(
-            `屏蔽 @${authorName}`,
-            '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
-            [
-              { text: '取消', style: 'cancel' },
-              {
-                text: '确认屏蔽',
-                style: 'destructive',
-                onPress: () => {
-                  void blockUser(authorName);
-                  toastSuccess(`已屏蔽 @${authorName}`, {
-                    iosIcon: 'hand.raised.fill',
-                    iosIconColor: colors.brand,
-                  });
-                  handleLeaveTopic();
-                },
-              },
-            ],
-          );
-        },
+        onPress: handleBlockTopicAuthor,
       } as (typeof options)[number]);
     }
 
@@ -318,6 +331,47 @@ export function useTopicActions({
       title: topic?.title ? `主题 #${topicId}` : '更多操作',
       options,
     });
+  };
+
+  const handleCopyReplyContent = (reply: Reply) => {
+    void Clipboard.setStringAsync(reply.rawMarkdown ?? reply.content ?? '').then(() =>
+      toastSuccess('已复制', { iosIcon: 'doc.on.doc.fill' }),
+    );
+  };
+
+  const handleReportReplyWithReason = (reply: Reply, reason: string) => {
+    void hideReply(reply.id);
+    promptSubmitModerationReport({
+      targetType: 'reply',
+      targetId: `#${reply.id}（主题 #${topicId}）`,
+      targetTitle: topic?.title,
+      authorUsername: reply.member.username,
+      targetUrl: `https://www.nodeseek.com/post-${topicId}-1#${reply.floor ?? reply.id}`,
+      reason,
+    });
+  };
+
+  const handleBlockReplyAuthor = (reply: Reply) => {
+    const authorName = reply.member.username;
+    if (!authorName || isSelfReply(reply)) return;
+    Alert.alert(
+      `屏蔽 @${authorName}`,
+      '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '确认屏蔽',
+          style: 'destructive',
+          onPress: () => {
+            void blockUser(authorName);
+            toastSuccess(`已屏蔽 @${authorName}`, {
+              iosIcon: 'hand.raised.fill',
+              iosIconColor: colors.brand,
+            });
+          },
+        },
+      ],
+    );
   };
 
   const handleReplyMore = (reply: Reply) => {
@@ -337,11 +391,7 @@ export function useTopicActions({
       },
       {
         label: '复制内容',
-        onPress: () => {
-          void Clipboard.setStringAsync(reply.rawMarkdown ?? reply.content ?? '').then(() =>
-            toastSuccess('已复制', { iosIcon: 'doc.on.doc.fill' }),
-          );
-        },
+        onPress: () => handleCopyReplyContent(reply),
       },
     );
 
@@ -356,15 +406,7 @@ export function useTopicActions({
       label: '举报此回复',
       onPress: () => {
         showReportReasonSheet('回复', (reason) => {
-          void hideReply(reply.id);
-          promptSubmitModerationReport({
-            targetType: 'reply',
-            targetId: `#${reply.id}（主题 #${topicId}）`,
-            targetTitle: topic?.title,
-            authorUsername: authorName,
-            targetUrl: `https://www.nodeseek.com/post-${topicId}-1#${reply.floor ?? reply.id}`,
-            reason,
-          });
+          handleReportReplyWithReason(reply, reason);
         });
       },
     });
@@ -373,26 +415,7 @@ export function useTopicActions({
       options.push({
         label: `屏蔽用户 @${authorName}`,
         destructive: true,
-        onPress: () => {
-          Alert.alert(
-            `屏蔽 @${authorName}`,
-            '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
-            [
-              { text: '取消', style: 'cancel' },
-              {
-                text: '确认屏蔽',
-                style: 'destructive',
-                onPress: () => {
-                  void blockUser(authorName);
-                  toastSuccess(`已屏蔽 @${authorName}`, {
-                    iosIcon: 'hand.raised.fill',
-                    iosIconColor: colors.brand,
-                  });
-                },
-              },
-            ],
-          );
-        },
+        onPress: () => handleBlockReplyAuthor(reply),
       } as (typeof options)[number]);
     }
 
@@ -520,11 +543,22 @@ export function useTopicActions({
 
   return {
     topicMenu,
+    topicAuthorName,
+    isSelfTopicAuthor,
     handleOpenEditReply,
     handleOpenEditTopic,
     handleSubmitEdit,
     handleTopicMore,
+    handleShareTopic,
+    handleCopyTopicLink,
+    handleOpenTopicInBrowser,
+    handleHideCurrentTopic,
+    handleReportTopicWithReason,
+    handleBlockTopicAuthor,
     handleReplyMore,
+    handleCopyReplyContent,
+    handleReportReplyWithReason,
+    handleBlockReplyAuthor,
     handleToggleFavorite,
     handleThankTopic,
     handleThankReply,

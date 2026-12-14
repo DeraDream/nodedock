@@ -79,7 +79,15 @@ export async function openExternalUrl(url: string): Promise<void> {
   }
 
   try {
-    await WebBrowser.openBrowserAsync(safeUrl);
+    await WebBrowser.openBrowserAsync(
+      safeUrl,
+      Platform.OS === 'ios'
+        ? {
+            presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+            dismissButtonStyle: 'done',
+          }
+        : undefined,
+    );
   } catch {
     // Ignore browser launch failures for malformed or cancelled requests
   }

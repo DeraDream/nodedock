@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +17,7 @@ import {
 } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
+import { NativeImageServiceScreen } from '@/components/settings/NativeImageServiceScreen';
 import {
   buildTopicImageUrl,
   IMAGE_SERVICE_FORMAT_NOTES,
@@ -30,6 +32,13 @@ import { toastError, toastSuccess } from '@/utils/toast';
 const DEFAULT_SAMPLE_TOPIC_ID = '1262166';
 
 export default function ImageServiceSettingsScreen() {
+  if (Platform.OS === 'ios') {
+    return <NativeImageServiceScreen />;
+  }
+  return <LegacyImageServiceSettingsScreen />;
+}
+
+function LegacyImageServiceSettingsScreen() {
   const { colors } = useAppTheme();
   const {
     enabled,

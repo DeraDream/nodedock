@@ -21,6 +21,7 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 
 import { WEB_USER_AGENT } from '@/api';
 import { SafeScreen } from '@/components/SafeScreen';
+import { NativeNodeImageConfigScreen } from '@/components/settings/NativeNodeImageConfigScreen';
 import { useAuth } from '@/store/AuthProvider';
 import {
   NODEIMAGE_HOME_URL,
@@ -189,6 +190,13 @@ function extractApiKeyFromUnknown(value: unknown): string | null {
 }
 
 export default function NodeImageConfigScreen() {
+  if (Platform.OS === 'ios') {
+    return <NativeNodeImageConfigScreen />;
+  }
+  return <LegacyNodeImageConfigScreen />;
+}
+
+function LegacyNodeImageConfigScreen() {
   const { colors } = useAppTheme();
   const { hasWebSession, webSession } = useAuth();
   const { apiKey, isConfigured, setApiKey, clearApiKey } = useNodeImageConfig();

@@ -6,6 +6,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +15,7 @@ import {
 } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
+import { NativeStorageScreen } from '@/components/settings/NativeStorageScreen';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
@@ -37,6 +39,13 @@ const COLOR_OTHER = '#FF9F0A';
 const COLOR_QUERY = '#30D158';
 
 export default function StorageScreen() {
+  if (Platform.OS === 'ios') {
+    return <NativeStorageScreen />;
+  }
+  return <LegacyStorageScreen />;
+}
+
+function LegacyStorageScreen() {
   const { colors, typography, resetTheme } = useAppTheme();
   const { resetAppAuth } = useAuth();
   const { clearHistory } = useBrowsingHistoryActions();

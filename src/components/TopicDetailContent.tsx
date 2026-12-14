@@ -659,11 +659,22 @@ export function TopicDetailContent({
 
   const {
     topicMenu,
+    topicAuthorName,
+    isSelfTopicAuthor,
     handleOpenEditReply,
     handleOpenEditTopic,
     handleSubmitEdit,
     handleTopicMore,
+    handleShareTopic,
+    handleCopyTopicLink,
+    handleOpenTopicInBrowser,
+    handleHideCurrentTopic,
+    handleReportTopicWithReason,
+    handleBlockTopicAuthor,
     handleReplyMore,
+    handleCopyReplyContent,
+    handleReportReplyWithReason,
+    handleBlockReplyAuthor,
     handleToggleFavorite,
     handleThankTopic,
     handleThankReply,
@@ -843,9 +854,13 @@ export function TopicDetailContent({
               onReplyToUser={handleReplyToUser}
               onThankReply={handleThankReply}
               canEdit={isSelfReply(item.reply) && !topic?.isLocked}
+              isSelf={isSelfReply(item.reply)}
               onEditReply={handleOpenEditReply}
               onPressMember={handleOpenMember}
               onMore={handleReplyMore}
+              onCopyReply={handleCopyReplyContent}
+              onReportReply={handleReportReplyWithReason}
+              onBlockAuthor={handleBlockReplyAuthor}
               onLongPress={handleReplyMore}
             />
           )}
@@ -982,7 +997,17 @@ export function TopicDetailContent({
         isTogglingFavorite={toggleFavoriteMutation.isPending}
         isTopicThanked={isTopicThanked}
         isThankingTopic={thankTopicMutation.isPending}
+        canEditTopic={Boolean(isSelfTopicAuthor && topic && !topic.isLocked)}
+        topicAuthorName={topicAuthorName}
+        isSelfTopicAuthor={isSelfTopicAuthor}
         onTopicMore={handleTopicMore}
+        onEditTopic={handleOpenEditTopic}
+        onShareTopic={handleShareTopic}
+        onCopyTopicLink={handleCopyTopicLink}
+        onOpenTopicInBrowser={handleOpenTopicInBrowser}
+        onHideTopic={handleHideCurrentTopic}
+        onReportTopic={handleReportTopicWithReason}
+        onBlockTopicAuthor={handleBlockTopicAuthor}
         onOpenComposer={handleOpenComposer}
         onToggleFavorite={() => void handleToggleFavorite()}
         onThankTopic={handleThankTopic}

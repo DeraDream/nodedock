@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Reply } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { ProBadge } from '@/components/ProBadge';
+import { ReplyMoreMenu } from '@/components/ReplyMoreMenu';
 import { RichContent } from '@/components/RichContent';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
@@ -32,8 +33,12 @@ interface ReplyItemProps {
   onThankReply?: (reply: Reply) => void;
   onEditReply?: (reply: Reply, floor: number) => void;
   canEdit?: boolean;
+  isSelf?: boolean;
   onPressMember?: (username: string) => void;
   onMore?: (reply: Reply) => void;
+  onCopyReply?: (reply: Reply) => void;
+  onReportReply?: (reply: Reply, reason: string) => void;
+  onBlockAuthor?: (reply: Reply) => void;
   onLongPress?: (reply: Reply) => void;
 }
 
@@ -77,8 +82,12 @@ function ReplyItemBody({
   onThankReply,
   onEditReply,
   canEdit = false,
+  isSelf = false,
   onPressMember,
   onMore,
+  onCopyReply,
+  onReportReply,
+  onBlockAuthor,
 }: ReplyItemProps) {
   const { colors, typography } = useAppTheme();
   const displayThanks = thanksCount ?? reply.thanks ?? 0;
@@ -353,17 +362,20 @@ function ReplyItemBody({
             ) : null}
 
             {onMore ? (
-              <Pressable
-                hitSlop={10}
-                accessibilityLabel="更多操作"
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onMore(reply);
-                }}
-                style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
-              >
-                <Ionicons name="ellipsis-horizontal" size={15} color={colors.iconInactive} />
-              </Pressable>
+              <ReplyMoreMenu
+                reply={reply}
+                floor={floor}
+                canEdit={canEdit}
+                isSelf={isSelf}
+                isThanked={isThanked}
+                onMore={onMore}
+                onReplyToUser={onReplyToUser}
+                onThankReply={onThankReply}
+                onCopyReply={onCopyReply}
+                onEditReply={onEditReply}
+                onReportReply={onReportReply}
+                onBlockAuthor={onBlockAuthor}
+              />
             ) : null}
           </View>
 
@@ -657,17 +669,20 @@ function ReplyItemBody({
             {onMore ? (
               <>
                 <View style={styles.spacer} />
-                <Pressable
-                  hitSlop={10}
-                  accessibilityLabel="更多操作"
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    onMore(reply);
-                  }}
-                  style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
-                >
-                  <Ionicons name="ellipsis-horizontal" size={15} color={colors.iconInactive} />
-                </Pressable>
+                <ReplyMoreMenu
+                  reply={reply}
+                  floor={floor}
+                  canEdit={canEdit}
+                  isSelf={isSelf}
+                  isThanked={isThanked}
+                  onMore={onMore}
+                  onReplyToUser={onReplyToUser}
+                  onThankReply={onThankReply}
+                  onCopyReply={onCopyReply}
+                  onEditReply={onEditReply}
+                  onReportReply={onReportReply}
+                  onBlockAuthor={onBlockAuthor}
+                />
               </>
             ) : null}
           </View>

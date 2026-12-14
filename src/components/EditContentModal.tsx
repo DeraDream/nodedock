@@ -1,5 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
+import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -187,13 +189,28 @@ export function EditContentModal({
           { backgroundColor: colors.card, paddingBottom: keyboardHeight },
         ]}
       >
-        {/* Header */}
+        {/* Native-styled iOS 26 Modal Sheet Grabber + Capsule Toolbar Header */}
+        {Platform.OS === 'ios' ? (
+          <View style={styles.grabberWrap}>
+            <View
+              style={[
+                styles.grabberPill,
+                {
+                  backgroundColor: colors.isDark
+                    ? 'rgba(255, 255, 255, 0.24)'
+                    : 'rgba(60, 60, 67, 0.24)',
+                },
+              ]}
+            />
+          </View>
+        ) : null}
+
         <View
           style={[
             styles.header,
             {
               borderBottomColor: colors.divider,
-              paddingTop: Platform.OS === 'android' ? Math.max(insets.top, 12) : 14,
+              paddingTop: Platform.OS === 'android' ? Math.max(insets.top, 12) : 6,
             },
           ]}
         >
@@ -203,9 +220,26 @@ export function EditContentModal({
             onPress={requestClose}
             accessibilityRole="button"
             accessibilityLabel="取消编辑"
-            style={({ pressed }) => [styles.sideBtn, pressed && { opacity: 0.6 }]}
+            style={({ pressed }) => [pressed && { opacity: 0.65 }]}
           >
-            <Text style={[typography.body, { color: colors.textSecondary }]}>取消</Text>
+            {Platform.OS === 'ios' && isLiquidGlassAvailable() ? (
+              <GlassView
+                glassEffectStyle="regular"
+                isInteractive
+                colorScheme={colors.isDark ? 'dark' : 'light'}
+                style={styles.iosCircleToolbarBtn}
+              >
+                <SymbolView name="xmark" size={15} tintColor={colors.textPrimary} />
+              </GlassView>
+            ) : Platform.OS === 'ios' ? (
+              <View style={[styles.iosCircleToolbarBtn, { backgroundColor: colors.surface2 }]}>
+                <SymbolView name="xmark" size={15} tintColor={colors.textSecondary} />
+              </View>
+            ) : (
+              <View style={styles.sideBtn}>
+                <Text style={[typography.body, { color: colors.textSecondary }]}>取消</Text>
+              </View>
+            )}
           </Pressable>
 
           <Text style={[typography.navTitle, { color: colors.textPrimary }]}>{headerTitle}</Text>
@@ -236,6 +270,26 @@ export function EditContentModal({
           >
             {submitting ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : Platform.OS === 'ios' ? (
+              <View style={styles.iosSaveInner}>
+                <SymbolView
+                  name="checkmark"
+                  size={13}
+                  weight="bold"
+                  tintColor={canSave ? '#FFFFFF' : colors.textTertiary}
+                />
+                <Text
+                  style={[
+                    typography.button,
+                    {
+                      fontSize: 14,
+                      color: canSave ? '#FFFFFF' : colors.textTertiary,
+                    },
+                  ]}
+                >
+                  保存
+                </Text>
+              </View>
             ) : (
               <Text
                 style={[
@@ -374,13 +428,36 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  grabberWrap: {
+    alignItems: 'center',
+    paddingTop: 7,
+    paddingBottom: 2,
+  },
+  grabberPill: {
+    width: 36,
+    height: 5,
+    borderRadius: 2.5,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingBottom: 12,
+    paddingBottom: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  iosCircleToolbarBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  iosSaveInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   sideBtn: {
     minWidth: 52,
@@ -388,8 +465,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   savePill: {
-    minWidth: 58,
-    height: 32,
+    minWidth: 64,
+    height: 34,
     paddingHorizontal: 14,
     borderRadius: radius.pill,
     alignItems: 'center',

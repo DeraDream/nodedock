@@ -1,8 +1,10 @@
 import * as Haptics from 'expo-haptics';
 import { Stack } from 'expo-router';
 import React from 'react';
+import { Platform } from 'react-native';
 
 import type { AppColors } from '@/theme/tokens';
+import { REPORT_REASONS } from '@/utils/moderationActions';
 
 export interface TopicToolbarsProps {
   colors: AppColors;
@@ -13,7 +15,17 @@ export interface TopicToolbarsProps {
   isTogglingFavorite: boolean;
   isTopicThanked: boolean;
   isThankingTopic: boolean;
+  canEditTopic?: boolean;
+  topicAuthorName?: string;
+  isSelfTopicAuthor?: boolean;
   onTopicMore: () => void;
+  onEditTopic?: () => void;
+  onShareTopic?: () => void;
+  onCopyTopicLink?: () => void;
+  onOpenTopicInBrowser?: () => void;
+  onHideTopic?: () => void;
+  onReportTopic?: (reason: string) => void;
+  onBlockTopicAuthor?: () => void;
   onOpenComposer: () => void;
   onToggleFavorite: () => void;
   onThankTopic: () => void;
@@ -28,25 +40,80 @@ export function TopicToolbars({
   isTogglingFavorite,
   isTopicThanked,
   isThankingTopic,
+  canEditTopic = false,
+  topicAuthorName,
+  isSelfTopicAuthor = false,
   onTopicMore,
+  onEditTopic,
+  onShareTopic,
+  onCopyTopicLink,
+  onOpenTopicInBrowser,
+  onHideTopic,
+  onReportTopic,
+  onBlockTopicAuthor,
   onOpenComposer,
   onToggleFavorite,
   onThankTopic,
 }: TopicToolbarsProps) {
+  const useNativeIosMenu =
+    Platform.OS === 'ios' &&
+    Boolean(onShareTopic && onCopyTopicLink && onOpenTopicInBrowser && onHideTopic && onReportTopic);
+
   return (
     <>
       {!isTopicModerated ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button
-            icon="ellipsis.circle"
-            accessibilityLabel="更多操作"
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onTopicMore();
-            }}
-          >
-            更多
-          </Stack.Toolbar.Button>
+          {useNativeIosMenu ? (
+            <Stack.Toolbar.Menu icon="ellipsis.circle" accessibilityLabel="更多操作">
+              {canEditTopic && onEditTopic ? (
+                <Stack.Toolbar.MenuAction icon="pencil" onPress={onEditTopic}>
+                  编辑此主题
+                </Stack.Toolbar.MenuAction>
+              ) : null}
+              <Stack.Toolbar.MenuAction icon="square.and.arrow.up" onPress={onShareTopic}>
+                分享
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon="link" onPress={onCopyTopicLink}>
+                复制链接
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon="safari" onPress={onOpenTopicInBrowser}>
+                在浏览器中打开
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon="eye.slash" onPress={onHideTopic}>
+                隐藏此主题
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.Menu icon="exclamationmark.bubble" title="举报此主题">
+                {REPORT_REASONS.map((reason) => (
+                  <Stack.Toolbar.MenuAction
+                    key={reason}
+                    onPress={() => onReportTopic?.(reason)}
+                  >
+                    {reason}
+                  </Stack.Toolbar.MenuAction>
+                ))}
+              </Stack.Toolbar.Menu>
+              {topicAuthorName && !isSelfTopicAuthor && onBlockTopicAuthor ? (
+                <Stack.Toolbar.MenuAction
+                  icon="hand.raised"
+                  destructive
+                  onPress={onBlockTopicAuthor}
+                >
+                  {`屏蔽作者 @${topicAuthorName}`}
+                </Stack.Toolbar.MenuAction>
+              ) : null}
+            </Stack.Toolbar.Menu>
+          ) : (
+            <Stack.Toolbar.Button
+              icon="ellipsis.circle"
+              accessibilityLabel="更多操作"
+              onPress={() => {
+                void Haptics.selectionAsync();
+                onTopicMore();
+              }}
+            >
+              更多
+            </Stack.Toolbar.Button>
+          )}
         </Stack.Toolbar>
       ) : null}
       {!isTopicModerated && isDuo && !composerOpen ? (
