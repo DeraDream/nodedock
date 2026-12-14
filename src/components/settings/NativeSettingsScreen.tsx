@@ -40,7 +40,6 @@ import {
   SettingsIcon,
   SettingsIconTitle,
   SettingsLinkRow,
-  SettingsValueRow,
 } from '@/components/settings/SettingsRows';
 import { getCurrentUpdateLabel } from '@/services/appUpdates';
 import { useAutoCheckinPreference } from '@/services/autoCheckin';
@@ -76,7 +75,6 @@ import {
   type PrivacyLockGracePeriod,
 } from '@/utils/cookieBridge';
 import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
-import { openExternalUrl } from '@/utils/externalLink';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -108,10 +106,6 @@ const CONTENT_IMAGE_MODE_OPTIONS: { key: ContentImageMode; label: string }[] = [
   { key: 'full', label: '等比铺满' },
   { key: 'none', label: '无图省流' },
 ];
-
-const UPSTREAM_REPO_URL = 'https://github.com/lusfern/v2pal';
-const ZHDSMY_GITHUB_URL = 'https://github.com/zhdsmy';
-const ALTGALLERY_URL = 'https://dododook.github.io/AltGallery/';
 
 const LINK_MODE_OPTIONS: { key: ExternalLinkMode; label: string }[] = [
   { key: 'in_app', label: '内置浏览器' },
@@ -802,31 +796,17 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               }}
             />
             <SettingsLinkRow
-              title="开源鸣谢"
-              subtitle="上游开源基础项目（MIT 协议）"
-              systemName="heart.text.square.fill"
-              color="pink"
-              value="lusfern/v2pal"
-              external
-              onPress={() => void openExternalUrl(UPSTREAM_REPO_URL)}
+              title="反馈与支持"
+              systemName="bubble.left.and.exclamationmark.bubble.right.fill"
+              color="blue"
+              onPress={() => router.push('/feedback')}
             />
             <SettingsLinkRow
-              title="特别鸣谢"
-              subtitle="NodeSeek 社区生态与设计参考"
-              systemName="sparkles"
-              color="orange"
-              value="zhdsmy"
-              external
-              onPress={() => void openExternalUrl(ZHDSMY_GITHUB_URL)}
-            />
-            <SettingsLinkRow
-              title="项目鸣谢"
-              subtitle="精选开源项目画廊"
-              systemName="square.grid.2x2.fill"
-              color="purple"
-              value="AltGallery"
-              external
-              onPress={() => void openExternalUrl(ALTGALLERY_URL)}
+              title="关于与鸣谢"
+              systemName="info.circle.fill"
+              color="teal"
+              value={`v${appVersion}${currentUpdateLabel ? ` (${currentUpdateLabel})` : ''}`}
+              onPress={() => router.push('/about')}
             />
             <SettingsLinkRow
               title="举报不良内容"
@@ -835,12 +815,6 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               value={SUPPORT_EMAIL}
               external
               onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`)}
-            />
-            <SettingsLinkRow
-              title="反馈与支持"
-              systemName="bubble.left.and.exclamationmark.bubble.right.fill"
-              color="blue"
-              onPress={() => router.push('/feedback')}
             />
             <SettingsLinkRow
               title="隐私政策"
@@ -853,12 +827,6 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               systemName="doc.text.fill"
               color="gray"
               onPress={() => router.push({ pathname: '/legal', params: { tab: 'terms' } })}
-            />
-            <SettingsValueRow
-              title="当前版本"
-              systemName="info.circle.fill"
-              color="teal"
-              value={`v${appVersion}${currentUpdateLabel ? ` (${currentUpdateLabel})` : ''}`}
             />
           </Section>
 
