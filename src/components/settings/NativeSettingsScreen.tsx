@@ -111,6 +111,7 @@ const CONTENT_IMAGE_MODE_OPTIONS: { key: ContentImageMode; label: string }[] = [
 
 const UPSTREAM_REPO_URL = 'https://github.com/lusfern/v2pal';
 const ZHDSMY_GITHUB_URL = 'https://github.com/zhdsmy';
+const ALTGALLERY_URL = 'https://dododook.github.io/AltGallery/';
 
 const LINK_MODE_OPTIONS: { key: ExternalLinkMode; label: string }[] = [
   { key: 'in_app', label: '内置浏览器' },
@@ -817,6 +818,15 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               value="zhdsmy"
               external
               onPress={() => void openExternalUrl(ZHDSMY_GITHUB_URL)}
+            />
+            <SettingsLinkRow
+              title="项目鸣谢"
+              subtitle="精选开源项目画廊"
+              systemName="square.grid.2x2.fill"
+              color="purple"
+              value="AltGallery"
+              external
+              onPress={() => void openExternalUrl(ALTGALLERY_URL)}
             />
             <SettingsLinkRow
               title="举报不良内容"
