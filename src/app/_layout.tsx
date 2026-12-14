@@ -139,6 +139,15 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen
+          name="agreement"
+          options={{
+            title: '欢迎使用 NodeDock',
+            headerShown: false,
+            presentation: 'modal',
+            gestureEnabled: false,
+          }}
+        />
+        <Stack.Screen
           name="web-signin"
           options={{
             title: '登录 NodeSeek',

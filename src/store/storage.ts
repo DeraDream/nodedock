@@ -37,7 +37,7 @@ export const STORAGE_KEYS = {
   IMAGE_SERVICE: 'ns2_image_service',
   NODEIMAGE_API_KEY: 'ns2_nodeimage_api_key',
   MODERATION: 'ns2_moderation_v1',
-  EULA_ACCEPTED: 'ns2_eula_accepted_v1',
+  EULA_ACCEPTED: 'ns2_eula_accepted_v2',
   FIRST_LAUNCH_AT: 'ns2_first_launch_at',
   STORE_REVIEW_PROMPTED: 'ns2_store_review_prompted_v1',
 } as const;
