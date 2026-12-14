@@ -807,7 +807,6 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               title="举报不良内容"
               systemName="envelope.fill"
               color="red"
-              value={SUPPORT_EMAIL}
               external
               onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`)}
             />

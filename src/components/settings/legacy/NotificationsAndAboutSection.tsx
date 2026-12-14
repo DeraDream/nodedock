@@ -263,7 +263,7 @@ export function NotificationsAndAboutSection({
           <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
             举报不良内容
           </Text>
-          <Text style={[typography.metadata, { color: colors.textSecondary }]}>{SUPPORT_EMAIL}</Text>
+          <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
         </Pressable>
 
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
