@@ -170,7 +170,7 @@ private enum V2PalNodeTopicsFetcher {
         guard let r = Range(match.range(at: 1), in: xml) else { continue }
         let block = String(xml[r])
         let link = extractTag("link", in: block)
-        guard let idRegex = try? NSRegularExpression(pattern: "post[-/](\\d+)", options: [.caseInsensitive]),
+        guard let idRegex = try? NSRegularExpression(pattern: "post[-/](\\\\d+)", options: [.caseInsensitive]),
               let idMatch = idRegex.firstMatch(in: link, options: [], range: NSRange(link.startIndex..<link.endIndex, in: link)),
               let idRange = Range(idMatch.range(at: 1), in: link),
               let id = Int(link[idRange]) else {
@@ -476,7 +476,7 @@ private enum V2PalHotTopicsFetcher {
         guard let r = Range(match.range(at: 1), in: xml) else { continue }
         let block = String(xml[r])
         let link = extractTag("link", in: block)
-        guard let idRegex = try? NSRegularExpression(pattern: "post[-/](\\d+)", options: [.caseInsensitive]),
+        guard let idRegex = try? NSRegularExpression(pattern: "post[-/](\\\\d+)", options: [.caseInsensitive]),
               let idMatch = idRegex.firstMatch(in: link, options: [], range: NSRange(link.startIndex..<link.endIndex, in: link)),
               let idRange = Range(idMatch.range(at: 1), in: link),
               let id = Int(link[idRange]) else {

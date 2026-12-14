@@ -9,12 +9,14 @@ if [[ -z "${DEVICE_ID:-}" ]]; then
 fi
 CONFIGURATION="${CONFIGURATION:-Release}"
 DERIVED_DATA="${DERIVED_DATA:-ios/.build/DerivedData}"
-BUNDLE_ID="${BUNDLE_ID:-com.dododook.nodedock}"
+# Local USB builds default to com.dododook.ns2 on Personal Team 2SYQB4HWA2
+# because com.dododook.nodedock is claimed on App Store Team QTS8ZG6XT5.
+BUNDLE_ID="${BUNDLE_ID:-com.dododook.ns2}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-echo "Building NodeDock ($CONFIGURATION) for device $DEVICE_ID..."
+echo "Building NodeDock ($CONFIGURATION, $BUNDLE_ID) for device $DEVICE_ID..."
 xcodebuild build \
   -workspace ios/NodeDock.xcworkspace \
   -scheme NodeDock \
@@ -22,6 +24,11 @@ xcodebuild build \
   -destination "platform=iOS,id=$DEVICE_ID" \
   -derivedDataPath "$DERIVED_DATA" \
   -allowProvisioningUpdates \
+  CODE_SIGN_STYLE=Automatic \
+  DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-2SYQB4HWA2}" \
+  "CODE_SIGN_IDENTITY=Apple Development" \
+  PROVISIONING_PROFILE_SPECIFIER="" \
+  PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
   COMPILER_INDEX_STORE_ENABLE=NO \
   ONLY_ACTIVE_ARCH=YES
 
