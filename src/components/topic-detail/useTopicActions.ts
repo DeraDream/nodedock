@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useCallback } from 'react';
-import { Alert, Keyboard } from 'react-native';
+import { Alert, Keyboard, Platform, Share } from 'react-native';
 
 import {
   NodeSeekApiError,
@@ -14,6 +14,7 @@ import {
   type WebSession,
 } from '@/api';
 import type { EditContentModalTarget } from '@/components/EditContentModal';
+import { useTopicMenu } from '@/hooks/useTopicMenu';
 import type { AppColors } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
 import {
@@ -106,6 +107,8 @@ export function useTopicActions({
   thankTopicMutation,
   thankReplyMutation,
 }: UseTopicActionsParams) {
+  const { showTopicMenu, topicMenu } = useTopicMenu();
+
   const handleOpenEditReply = useCallback(
     (reply: Reply, floor: number) => {
       if (!hasWebSession) {
@@ -194,6 +197,7 @@ export function useTopicActions({
   };
 
   const handleTopicMore = () => {
+    const topicUrl = `https://www.nodeseek.com/post-${topicId}-1`;
     const authorName = topic?.member?.username;
     const isSelfAuthor = Boolean(
       topic?.isMe ||
@@ -217,9 +221,39 @@ export function useTopicActions({
 
     options.push(
       {
+        label: '分享',
+        onPress: () => {
+          const title = topic?.title?.trim();
+          void Share.share(
+            Platform.OS === 'ios'
+              ? {
+                  message: title || topicUrl,
+                  url: topicUrl,
+                }
+              : {
+                  title: title || undefined,
+                  message: title ? `${title}\n${topicUrl}` : topicUrl,
+                },
+          ).catch(() => {
+            // User dismissed or system share sheet failed
+          });
+        },
+      },
+      {
+        label: '复制链接',
+        onPress: () => {
+          void Clipboard.setStringAsync(topicUrl).then(() =>
+            toastSuccess('已复制链接', {
+              iosIcon: 'doc.on.doc.fill',
+              iosIconColor: colors.brand,
+            }),
+          );
+        },
+      },
+      {
         label: '在浏览器中打开',
         onPress: () => {
-          void openExternalUrl(`https://www.nodeseek.com/post-${topicId}-1`);
+          void openExternalUrl(topicUrl);
         },
       },
       {
@@ -233,7 +267,7 @@ export function useTopicActions({
               targetId: `#${topicId}`,
               targetTitle: topic?.title,
               authorUsername: authorName,
-              targetUrl: `https://www.nodeseek.com/post-${topicId}-1`,
+              targetUrl: topicUrl,
               reason,
             });
           });
@@ -280,7 +314,10 @@ export function useTopicActions({
       } as (typeof options)[number]);
     }
 
-    showActionMenu(topic?.title ? `主题 #${topicId}` : '更多操作', undefined, options);
+    showTopicMenu({
+      title: topic?.title ? `主题 #${topicId}` : '更多操作',
+      options,
+    });
   };
 
   const handleReplyMore = (reply: Reply) => {
@@ -482,6 +519,7 @@ export function useTopicActions({
   };
 
   return {
+    topicMenu,
     handleOpenEditReply,
     handleOpenEditTopic,
     handleSubmitEdit,

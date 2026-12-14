@@ -43,6 +43,7 @@ interface AuthContextValue {
   webSession: WebSession | null;
   accountKey: string;
   hasWebSession: boolean;
+  webSessionExpired: boolean;
   authMode: AuthMode;
   isAuthenticated: boolean;
   isHydrated: boolean;
@@ -58,6 +59,7 @@ const AuthContext = createContext<AuthContextValue>({
   webSession: null,
   accountKey: 'guest',
   hasWebSession: false,
+  webSessionExpired: false,
   authMode: 'guest',
   isAuthenticated: false,
   isHydrated: false,
@@ -76,6 +78,7 @@ const SESSION_PERSIST_DEBOUNCE_MS = 500;
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [webSession, setWebSession] = useState<WebSession | null>(null);
+  const [webSessionExpired, setWebSessionExpired] = useState(false);
   const webSessionRef = useRef<WebSession | null>(null);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loggingOutRef = useRef<Promise<void> | null>(null);
@@ -132,6 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ]);
         webSessionRef.current = null;
         setWebSession(null);
+        setWebSessionExpired(false);
         configureApiClient({ webSession: null });
         queryClient.clear();
         loggingOutRef.current = null;
@@ -147,6 +151,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     configureApiClient({
       onRateLimit: (info) => setRateLimit(info),
+      onWebSessionExpired: () => {
+        setWebSessionExpired(true);
+      },
+      onWebSessionActive: () => {
+        setWebSessionExpired(false);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.checkinStatus() });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
+      },
       onAccountObserved: (observed) => {
         if (observed.coin !== undefined || observed.rank !== undefined) {
           queryClient.setQueryData<BalanceInfo | null>(queryKeys.balance(), (prev) => {
@@ -255,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       configureApiClient({ webSession: nextSession });
       webSessionRef.current = nextSession;
       setWebSession(nextSession);
+      setWebSessionExpired(false);
 
       let member: Member;
       try {
@@ -308,6 +321,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         webSessionRef.current = null;
         setWebSession(null);
+        setWebSessionExpired(false);
         setHostState(DEFAULT_API_HOST);
         setRateLimit(null);
         queryClient.clear();
@@ -339,6 +353,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       webSession,
       accountKey,
       hasWebSession: hasWeb,
+      webSessionExpired: hasWeb && webSessionExpired,
       authMode,
       isAuthenticated: hasWeb,
       isHydrated,
@@ -353,6 +368,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       webSession,
       accountKey,
       hasWeb,
+      webSessionExpired,
       authMode,
       isHydrated,
       host,

@@ -161,8 +161,16 @@ export interface FeedTabConfig {
   nodeName?: string;
 }
 
+export const LATEST_FEED_TAB: FeedTabConfig = {
+  key: 'latest',
+  label: '新回复',
+  type: 'latest',
+};
+
+export const DEFAULT_HOME_TAB_KEY = 'latest';
+
 export const HOME_FEED_TABS: FeedTabConfig[] = [
-  { key: 'latest', label: '新回复', type: 'latest' },
+  LATEST_FEED_TAB,
   { key: 'hot', label: '新帖子', type: 'hot' },
   { key: 'node:daily', label: '日常', type: 'node', nodeName: 'daily' },
   { key: 'node:tech', label: '技术', type: 'node', nodeName: 'tech' },

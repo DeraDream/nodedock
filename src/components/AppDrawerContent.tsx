@@ -40,7 +40,8 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
     accentColor,
     setAccentColor,
   } = useAppTheme();
-  const { isAuthenticated, hasWebSession, webSession, accountKey, logout } = useAuth();
+  const { isAuthenticated, hasWebSession, webSessionExpired, webSession, accountKey, logout } =
+    useAuth();
   const { data: member } = useCurrentMember();
   const { data: myBalance } = useMyBalance();
 
@@ -129,14 +130,20 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
     if (isCheckinBusy) return;
     void Haptics.selectionAsync();
 
-    if (!hasWebSession) {
-      Alert.alert('需要登录', '每日签到需要先登录 NodeSeek 账号，是否前往完成登录？', [
-        { text: '取消', style: 'cancel' },
-        {
-          text: '前往登录',
-          onPress: () => closeAndRun(() => router.push('/web-signin')),
-        },
-      ]);
+    if (!hasWebSession || webSessionExpired) {
+      Alert.alert(
+        webSessionExpired ? '网页登录已过期' : '需要登录',
+        webSessionExpired
+          ? '当前 NodeSeek 登录会话已失效，是否前往重新登录以继续签到？'
+          : '每日签到需要先登录 NodeSeek 账号，是否前往完成登录？',
+        [
+          { text: '取消', style: 'cancel' },
+          {
+            text: webSessionExpired ? '重新登录' : '前往登录',
+            onPress: () => closeAndRun(() => router.push('/web-signin')),
+          },
+        ],
+      );
       return;
     }
 
@@ -201,6 +208,7 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
         <DrawerAccountHeader
           colors={colors}
           isAuthenticated={isAuthenticated}
+          webSessionExpired={webSessionExpired}
           displayUsername={displayUsername}
           displayAvatar={displayAvatar}
           displayUid={displayUid}

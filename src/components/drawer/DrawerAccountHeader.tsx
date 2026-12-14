@@ -11,6 +11,7 @@ import { styles } from './styles';
 export interface DrawerAccountHeaderProps {
   colors: AppColors;
   isAuthenticated: boolean;
+  webSessionExpired?: boolean;
   displayUsername: string;
   displayAvatar?: string;
   displayUid?: number;
@@ -29,6 +30,7 @@ export interface DrawerAccountHeaderProps {
 export function DrawerAccountHeader({
   colors,
   isAuthenticated,
+  webSessionExpired = false,
   displayUsername,
   displayAvatar,
   displayUid,
@@ -246,6 +248,35 @@ export function DrawerAccountHeader({
           </Text>
         </Pressable>
       )}
+
+      {isAuthenticated && webSessionExpired ? (
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            onGuestSignin();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="网页登录已过期，点击重新登录"
+          style={({ pressed }) => [
+            styles.reloginBanner,
+            {
+              backgroundColor: `${colors.alert}14`,
+              borderColor: `${colors.alert}3D`,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <Ionicons name="alert-circle-outline" size={16} color={colors.alert} />
+          <Text
+            style={[styles.reloginBannerText, { color: colors.textPrimary }]}
+            numberOfLines={1}
+            allowFontScaling={false}
+          >
+            登录态已过期 · 点击重新登录
+          </Text>
+          <Ionicons name="chevron-forward" size={14} color={colors.alert} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

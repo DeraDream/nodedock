@@ -60,7 +60,7 @@ export function ProfileHeaderCard({
 
       <View style={styles.profileInfo}>
         <View style={styles.topRow}>
-          <View style={styles.nameBalanceRow}>
+          <View style={styles.nameRow}>
             <Text
               style={[typography.largeTitle, { color: colors.textPrimary, flexShrink: 1 }]}
               numberOfLines={1}
@@ -69,7 +69,6 @@ export function ProfileHeaderCard({
               {member?.username ?? username ?? (isLoadingMember ? '加载中...' : 'NodeSeek 用户')}
             </Text>
             {member?.isPro ? <ProBadge /> : null}
-            {isSelf && myBalance ? <BalanceBadge balance={myBalance} /> : null}
           </View>
 
           {!isOwnProfile && targetUsername ? (
@@ -181,6 +180,11 @@ export function ProfileHeaderCard({
             </Text>
           ) : null}
         </View>
+        {isSelf && myBalance ? (
+          <View style={styles.balanceRow}>
+            <BalanceBadge balance={myBalance} />
+          </View>
+        ) : null}
       </View>
     </View>
   );

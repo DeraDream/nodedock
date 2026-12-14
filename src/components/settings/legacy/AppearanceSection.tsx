@@ -40,6 +40,8 @@ export interface AppearanceSectionProps {
   setAccentColor: (value: AccentColorValue) => void;
   externalLinkMode: ExternalLinkMode;
   setExternalLinkMode: (mode: ExternalLinkMode) => void;
+  showHotTopics: boolean;
+  setShowHotTopics: (enabled: boolean) => void;
   currentAppIconSource: ImageProps['source'];
 }
 
@@ -58,6 +60,8 @@ export function AppearanceSection({
   setAccentColor,
   externalLinkMode,
   setExternalLinkMode,
+  showHotTopics,
+  setShowHotTopics,
   currentAppIconSource,
 }: AppearanceSectionProps) {
   const [hexInput, setHexInput] = useState(colors.brand);
@@ -252,6 +256,47 @@ export function AppearanceSection({
                 onPress={() => {
                   void Haptics.selectionAsync();
                   setViewMode(opt.key);
+                }}
+                style={[
+                  styles.optionPill,
+                  {
+                    backgroundColor: active ? colors.brand : colors.surface2,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.nodePill,
+                    styles.optionText,
+                    { color: active ? '#FFFFFF' : colors.textPrimary },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <Text style={[typography.metadata, { color: colors.textSecondary }]}>今日热议</Text>
+        <View style={styles.optionRow}>
+          {(
+            [
+              { key: true, label: '显示' },
+              { key: false, label: '隐藏' },
+            ] as { key: boolean; label: string }[]
+          ).map((opt) => {
+            const active = showHotTopics === opt.key;
+            return (
+              <Pressable
+                key={opt.label}
+                accessibilityRole="button"
+                accessibilityLabel={`今日热议，${opt.label}`}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setShowHotTopics(opt.key);
                 }}
                 style={[
                   styles.optionPill,

@@ -53,10 +53,13 @@ export function LegacySettingsScreen() {
     setAccentColor,
     externalLinkMode,
     setExternalLinkMode,
+    showHotTopics,
+    setShowHotTopics,
   } = useAppTheme();
   const {
     isAuthenticated,
     hasWebSession,
+    webSessionExpired,
     authMode,
     logout,
   } = useAuth();
@@ -242,6 +245,46 @@ export function LegacySettingsScreen() {
                   </Text>
                 </View>
               </View>
+              {webSessionExpired ? (
+                <Pressable
+                  onPress={handleOpenSignin}
+                  accessibilityRole="button"
+                  accessibilityLabel="网页登录态已过期，点击重新登录"
+                  style={({ pressed }) => [
+                    styles.webPromptBanner,
+                    {
+                      backgroundColor: `${colors.alert}12`,
+                      borderColor: `${colors.alert}38`,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <View style={[styles.webPromptIcon, { backgroundColor: `${colors.alert}1F` }]}>
+                    <Ionicons name="alert-circle-outline" size={16} color={colors.alert} />
+                  </View>
+                  <View style={styles.webPromptText}>
+                    <Text
+                      style={[styles.webPromptTitle, { color: colors.textPrimary }]}
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                    >
+                      网页登录态已过期
+                    </Text>
+                    <Text
+                      style={[styles.webPromptSubtitle, { color: colors.textSecondary }]}
+                      numberOfLines={1}
+                      allowFontScaling={false}
+                    >
+                      签到、发帖、回复等操作需要重新登录会话
+                    </Text>
+                  </View>
+                  <View style={[styles.webPromptCta, { backgroundColor: colors.alert }]}>
+                    <Text style={styles.webPromptCtaText} allowFontScaling={false}>
+                      重新登录
+                    </Text>
+                  </View>
+                </Pressable>
+              ) : null}
             </View>
           ) : (
             <View style={styles.loginForm}>
@@ -276,6 +319,8 @@ export function LegacySettingsScreen() {
           setAccentColor={setAccentColor}
           externalLinkMode={externalLinkMode}
           setExternalLinkMode={setExternalLinkMode}
+          showHotTopics={showHotTopics}
+          setShowHotTopics={setShowHotTopics}
           currentAppIconSource={currentAppIcon.source}
         />
 

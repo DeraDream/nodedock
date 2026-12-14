@@ -333,6 +333,13 @@ export default function NodeImageConfigScreen() {
   return (
     <SafeScreen>
       <Stack.Screen options={{ title: 'NodeImage 图床' }} />
+      {Platform.OS === 'ios' ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon="xmark" onPress={() => router.back()}>
+            关闭
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}

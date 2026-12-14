@@ -44,6 +44,8 @@ interface AppThemeContextValue {
   setReplyQuoteMode: (enabled: boolean) => void;
   externalLinkMode: ExternalLinkMode;
   setExternalLinkMode: (mode: ExternalLinkMode) => void;
+  showHotTopics: boolean;
+  setShowHotTopics: (enabled: boolean) => void;
   isThemeReady: boolean;
   resetTheme: () => void;
 }
@@ -66,6 +68,8 @@ const AppThemeContext = createContext<AppThemeContextValue>({
   setReplyQuoteMode: () => {},
   externalLinkMode: 'in_app',
   setExternalLinkMode: () => {},
+  showHotTopics: true,
+  setShowHotTopics: () => {},
   isThemeReady: false,
   resetTheme: () => {},
 });
@@ -79,6 +83,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const [fontSizeMode, setFontSizeModeState] = useState<FontSizeMode>('standard');
   const [accentColor, setAccentColorState] = useState<AccentColorValue>('default');
   const [externalLinkMode, setExternalLinkModeState] = useState<ExternalLinkMode>('in_app');
+  const [showHotTopics, setShowHotTopicsState] = useState(true);
   const [isThemeReady, setIsThemeReady] = useState(false);
 
   useEffect(() => {
@@ -92,6 +97,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
         savedFontSize,
         savedAccent,
         savedExternalLink,
+        savedShowHotTopics,
       ] = await Promise.all([
         getScopedPrefItem(STORAGE_KEYS.THEME_MODE, accountKey),
         getScopedPrefItem(STORAGE_KEYS.VIEW_MODE, accountKey),
@@ -99,6 +105,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
         getScopedPrefItem(STORAGE_KEYS.FONT_SIZE, accountKey),
         getScopedPrefItem(STORAGE_KEYS.ACCENT_COLOR, accountKey),
         getScopedPrefItem(STORAGE_KEYS.EXTERNAL_LINK_MODE, accountKey),
+        getScopedPrefItem(STORAGE_KEYS.SHOW_HOT_TOPICS, accountKey),
       ]);
       if (!active) return;
 
@@ -138,6 +145,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
         savedExternalLink === 'external' ? 'external' : 'in_app';
       setExternalLinkModeState(resolvedLinkMode);
       setRuntimeExternalLinkMode(resolvedLinkMode);
+      setShowHotTopicsState(savedShowHotTopics !== '0');
       setIsThemeReady(true);
     })();
     return () => {
@@ -211,6 +219,14 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     [accountKey],
   );
 
+  const setShowHotTopics = useCallback(
+    (enabled: boolean) => {
+      setShowHotTopicsState(enabled);
+      void setScopedPrefItem(STORAGE_KEYS.SHOW_HOT_TOPICS, accountKey, enabled ? '1' : '0');
+    },
+    [accountKey],
+  );
+
   const resetTheme = useCallback(() => {
     setThemeModeState('system');
     setViewModeState('card');
@@ -219,6 +235,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     setAccentColorState('default');
     setExternalLinkModeState('in_app');
     setRuntimeExternalLinkMode('in_app');
+    setShowHotTopicsState(true);
   }, []);
 
   const resolvedDark = themeMode === 'dark' || (themeMode === 'system' && systemScheme === 'dark');
@@ -257,6 +274,8 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       setReplyQuoteMode,
       externalLinkMode,
       setExternalLinkMode,
+      showHotTopics,
+      setShowHotTopics,
       isThemeReady,
       resetTheme,
     };
@@ -277,6 +296,8 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     setReplyQuoteMode,
     externalLinkMode,
     setExternalLinkMode,
+    showHotTopics,
+    setShowHotTopics,
     isThemeReady,
     resetTheme,
   ]);

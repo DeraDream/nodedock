@@ -81,6 +81,140 @@ export function TopicComposerBar({
   onToggleFavorite,
   onThankTopic,
 }: TopicComposerBarProps) {
+  const hasReplyPayload = Boolean(replyText.trim());
+  const toolNeutralBg = colors.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)';
+
+  const expandedComposerContent = (
+    <>
+      <TextInput
+        ref={inputRef}
+        autoFocus
+        value={replyText}
+        onChangeText={onChangeReplyText}
+        onFocus={onFocusInput}
+        onSelectionChange={(e) => {
+          replySelectionRef.current = e.nativeEvent.selection;
+        }}
+        placeholder="添加回复..."
+        placeholderTextColor={colors.textTertiary}
+        multiline
+        style={[styles.composerCardInput, { color: colors.textPrimary }]}
+      />
+      <View style={styles.composerToolbar}>
+        <View style={styles.composerToolbarLeft}>
+          <Pressable
+            hitSlop={6}
+            onPress={() => {
+              onCloseComposer();
+              Keyboard.dismiss();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="关闭回复框"
+            style={({ pressed }) => [
+              styles.composerToolBtn,
+              {
+                backgroundColor: toolNeutralBg,
+                opacity: pressed ? 0.65 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="close" size={18} color={colors.textSecondary} />
+          </Pressable>
+
+          {ENABLE_IMAGE_UPLOAD ? (
+            <Pressable
+              hitSlop={6}
+              disabled={isUploadingImage}
+              onPress={onPickAndUploadImage}
+              accessibilityRole="button"
+              accessibilityLabel="上传图片"
+              style={({ pressed }) => [
+                styles.composerToolBtn,
+                {
+                  backgroundColor: `${colors.brand}16`,
+                  opacity: isUploadingImage ? 0.6 : pressed ? 0.7 : 1,
+                },
+              ]}
+            >
+              {isUploadingImage ? (
+                <ActivityIndicator size="small" color={colors.brand} />
+              ) : (
+                <Ionicons name="image-outline" size={18} color={colors.brand} />
+              )}
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            hitSlop={6}
+            onPress={onToggleStickerPanel}
+            accessibilityRole="button"
+            accessibilityLabel={stickerPanelOpen ? '切换键盘' : '插入表情'}
+            style={({ pressed }) => [
+              styles.composerToolBtn,
+              {
+                backgroundColor: stickerPanelOpen ? colors.brand : `${colors.brand}16`,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Ionicons
+              name={stickerPanelOpen ? 'keypad-outline' : 'happy-outline'}
+              size={18}
+              color={stickerPanelOpen ? '#FFFFFF' : colors.brand}
+            />
+          </Pressable>
+
+          <Pressable
+            hitSlop={6}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onOpenEncodeModal();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Base64 编码插入"
+            style={({ pressed }) => [
+              styles.composerToolBtn,
+              {
+                backgroundColor: `${colors.brand}16`,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="lock-closed-outline" size={18} color={colors.brand} />
+          </Pressable>
+        </View>
+
+        <Pressable
+          onPress={onSubmitReply}
+          disabled={!hasReplyPayload || isSubmittingReply}
+          accessibilityRole="button"
+          accessibilityLabel="发送回复"
+          style={({ pressed }) => [
+            styles.composerSendBtn,
+            {
+              backgroundColor:
+                hasReplyPayload && !isSubmittingReply
+                  ? pressed
+                    ? colors.brandPressed
+                    : colors.brand
+                  : toolNeutralBg,
+            },
+          ]}
+        >
+          {isSubmittingReply ? (
+            <ActivityIndicator size="small" color={colors.brand} />
+          ) : (
+            <Ionicons
+              name="arrow-up"
+              size={18}
+              color={hasReplyPayload ? '#FFFFFF' : colors.textTertiary}
+            />
+          )}
+        </Pressable>
+      </View>
+    </>
+  );
+
   if (useLiquidGlass) {
     return (
       <Animated.View
@@ -89,140 +223,14 @@ export function TopicComposerBar({
       >
         {composerOpen ? (
           <>
-            <GlassContainer spacing={8} style={styles.glassComposerRow}>
-              <GlassView
-                glassEffectStyle="regular"
-                isInteractive
-                colorScheme={glassColorScheme}
-                style={styles.glassCircleBtn}
-              >
-                <Pressable
-                  hitSlop={8}
-                  onPress={() => {
-                    onCloseComposer();
-                    Keyboard.dismiss();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="关闭回复框"
-                  style={styles.glassCirclePress}
-                >
-                  <Ionicons name="close" size={20} color={colors.textSecondary} />
-                </Pressable>
-              </GlassView>
-
-              <GlassView
-                glassEffectStyle="regular"
-                isInteractive
-                colorScheme={glassColorScheme}
-                style={styles.glassInputPill}
-              >
-                <TextInput
-                  ref={inputRef}
-                  autoFocus
-                  value={replyText}
-                  onChangeText={onChangeReplyText}
-                  onFocus={onFocusInput}
-                  onSelectionChange={(e) => {
-                    replySelectionRef.current = e.nativeEvent.selection;
-                  }}
-                  placeholder="添加回复..."
-                  placeholderTextColor={colors.textTertiary}
-                  multiline
-                  style={[styles.glassComposerInput, { color: colors.textPrimary }]}
-                />
-              </GlassView>
-
-              <GlassView
-                glassEffectStyle="regular"
-                isInteractive
-                colorScheme={glassColorScheme}
-                style={styles.glassComposerToolsPill}
-              >
-                {ENABLE_IMAGE_UPLOAD ? (
-                  <Pressable
-                    hitSlop={4}
-                    disabled={isUploadingImage}
-                    onPress={onPickAndUploadImage}
-                    accessibilityRole="button"
-                    accessibilityLabel="上传图片"
-                    style={({ pressed }) => [
-                      styles.glassComposerToolItem,
-                      { opacity: isUploadingImage ? 0.55 : pressed ? 0.65 : 1 },
-                    ]}
-                  >
-                    {isUploadingImage ? (
-                      <ActivityIndicator size="small" color={colors.brand} />
-                    ) : (
-                      <Ionicons name="image-outline" size={19} color={colors.brand} />
-                    )}
-                  </Pressable>
-                ) : null}
-
-                <Pressable
-                  hitSlop={4}
-                  onPress={onToggleStickerPanel}
-                  accessibilityRole="button"
-                  accessibilityLabel={stickerPanelOpen ? '切换键盘' : '插入表情'}
-                  style={({ pressed }) => [
-                    styles.glassComposerToolItem,
-                    stickerPanelOpen && { backgroundColor: `${colors.brand}22` },
-                    { opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Ionicons
-                    name={stickerPanelOpen ? 'keypad-outline' : 'happy-outline'}
-                    size={19}
-                    color={colors.brand}
-                  />
-                </Pressable>
-
-                <Pressable
-                  hitSlop={4}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    onOpenEncodeModal();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Base64 编码插入"
-                  style={({ pressed }) => [
-                    styles.glassComposerToolItem,
-                    { opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Ionicons name="lock-closed-outline" size={18} color={colors.brand} />
-                </Pressable>
-              </GlassView>
-
-              {replyText.trim() && !isSubmittingReply ? (
-                <Pressable
-                  onPress={onSubmitReply}
-                  accessibilityRole="button"
-                  accessibilityLabel="发送回复"
-                  style={({ pressed }) => [
-                    styles.glassSendActiveBtn,
-                    {
-                      backgroundColor: pressed ? colors.brandPressed : colors.brand,
-                    },
-                  ]}
-                >
-                  <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
-                </Pressable>
-              ) : (
-                <GlassView
-                  glassEffectStyle="regular"
-                  colorScheme={glassColorScheme}
-                  style={styles.glassCircleBtn}
-                >
-                  <View style={styles.glassCirclePress}>
-                    {isSubmittingReply ? (
-                      <ActivityIndicator size="small" color={colors.brand} />
-                    ) : (
-                      <Ionicons name="arrow-up" size={20} color={colors.textTertiary} />
-                    )}
-                  </View>
-                </GlassView>
-              )}
-            </GlassContainer>
+            <GlassView
+              glassEffectStyle="regular"
+              isInteractive
+              colorScheme={glassColorScheme}
+              style={styles.glassComposerCard}
+            >
+              {expandedComposerContent}
+            </GlassView>
             {stickerPanelOpen ? (
               <NodeSeekStickerPanel
                 onSelectSticker={onSelectSticker}
@@ -319,125 +327,8 @@ export function TopicComposerBar({
     >
       {composerOpen ? (
         <>
-          <View style={styles.composerRow}>
-            <Pressable
-              hitSlop={8}
-              onPress={() => {
-                onCloseComposer();
-                Keyboard.dismiss();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="关闭回复框"
-              style={styles.bottomActionBtn}
-            >
-              <Ionicons name="close-circle-outline" size={22} color={colors.iconInactive} />
-            </Pressable>
-            <TextInput
-              ref={inputRef}
-              autoFocus
-              value={replyText}
-              onChangeText={onChangeReplyText}
-              onFocus={onFocusInput}
-              onSelectionChange={(e) => {
-                replySelectionRef.current = e.nativeEvent.selection;
-              }}
-              placeholder="添加回复..."
-              placeholderTextColor={colors.textTertiary}
-              multiline
-              style={[
-                styles.composerInput,
-                {
-                  backgroundColor: colors.surface2,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-            {ENABLE_IMAGE_UPLOAD ? (
-              <Pressable
-                hitSlop={6}
-                disabled={isUploadingImage}
-                onPress={onPickAndUploadImage}
-                accessibilityRole="button"
-                accessibilityLabel="上传图片"
-                style={({ pressed }) => [
-                  styles.bottomActionBtn,
-                  {
-                    backgroundColor: `${colors.brand}16`,
-                    opacity: isUploadingImage ? 0.6 : pressed ? 0.7 : 1,
-                  },
-                ]}
-              >
-                {isUploadingImage ? (
-                  <ActivityIndicator size="small" color={colors.brand} />
-                ) : (
-                  <Ionicons name="image-outline" size={18} color={colors.brand} />
-                )}
-              </Pressable>
-            ) : null}
-            <Pressable
-              hitSlop={6}
-              onPress={onToggleStickerPanel}
-              accessibilityRole="button"
-              accessibilityLabel={stickerPanelOpen ? '切换键盘' : '插入表情'}
-              style={({ pressed }) => [
-                styles.bottomActionBtn,
-                {
-                  backgroundColor: stickerPanelOpen ? colors.brand : `${colors.brand}16`,
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Ionicons
-                name={stickerPanelOpen ? 'keypad-outline' : 'happy-outline'}
-                size={18}
-                color={stickerPanelOpen ? '#FFFFFF' : colors.brand}
-              />
-            </Pressable>
-            <Pressable
-              hitSlop={6}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                onOpenEncodeModal();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Base64 编码插入"
-              style={({ pressed }) => [
-                styles.bottomActionBtn,
-                {
-                  backgroundColor: `${colors.brand}16`,
-                  opacity: pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Ionicons name="lock-closed-outline" size={18} color={colors.brand} />
-            </Pressable>
-            <Pressable
-              onPress={onSubmitReply}
-              disabled={!replyText.trim() || isSubmittingReply}
-              accessibilityRole="button"
-              accessibilityLabel="发送回复"
-              style={({ pressed }) => [
-                styles.sendBtn,
-                {
-                  backgroundColor:
-                    !replyText.trim() || isSubmittingReply
-                      ? colors.surface2
-                      : pressed
-                        ? colors.brandPressed
-                        : colors.brand,
-                },
-              ]}
-            >
-              {isSubmittingReply ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Ionicons
-                  name="arrow-up"
-                  size={18}
-                  color={replyText.trim() ? '#FFFFFF' : colors.textTertiary}
-                />
-              )}
-            </Pressable>
+          <View style={[styles.solidComposerCard, { backgroundColor: colors.surface2 }]}>
+            {expandedComposerContent}
           </View>
           {stickerPanelOpen ? (
             <NodeSeekStickerPanel

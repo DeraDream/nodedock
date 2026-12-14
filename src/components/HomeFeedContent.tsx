@@ -60,13 +60,13 @@ export function HomeFeedContent({
   onSelectTopic,
 }: HomeFeedContentProps) {
   const isSplitPrimary = mode === 'split-primary';
-  const { colors, typography, viewMode } = useAppTheme();
+  const { colors, typography, viewMode, showHotTopics } = useAppTheme();
   const { isDuo } = useDuo();
   const insets = useSafeAreaInsets();
   const verticalBarEdge = useVerticalBarEdgeIOS();
   const usesDuoRail = !isSplitPrimary && isDuo && verticalBarEdge !== null;
   const { isAuthenticated } = useAuth();
-  const { tabs, isLoaded } = useHomeTabs();
+  const { tabs, defaultTabKey, isLoaded } = useHomeTabs();
   const { data: member } = useCurrentMember();
   const memberAvatar = member?.avatar;
   const navigation = useNavigation();
@@ -182,10 +182,12 @@ export function HomeFeedContent({
     () => (
       <View style={{ backgroundColor: colors.card }}>
         <CollapsibleHomeTopBar>{homeHeaderRow}</CollapsibleHomeTopBar>
-        <HotTopicsHeader onSelectTopic={isSplitPrimary ? onSelectTopic : undefined} />
+        {showHotTopics ? (
+          <HotTopicsHeader onSelectTopic={isSplitPrimary ? onSelectTopic : undefined} />
+        ) : null}
       </View>
     ),
-    [colors.card, homeHeaderRow, isSplitPrimary, onSelectTopic],
+    [colors.card, homeHeaderRow, isSplitPrimary, onSelectTopic, showHotTopics],
   );
 
   const renderTabBar = useCallback(
@@ -245,6 +247,7 @@ export function HomeFeedContent({
   ) : (
     <Tabs.Container
       key={tabsSignature}
+      initialTabName={defaultTabKey}
       lazy
       windowConfig={HOME_TAB_WINDOW_CONFIG}
       renderHeader={renderHeader}

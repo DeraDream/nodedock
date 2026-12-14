@@ -14,6 +14,8 @@ import { feedOptions, replyOptions, topicOptions } from '@/api/readingQueries';
 import type {
   EditReplyParams,
   EditTopicParams,
+  Member,
+  NodeSummary,
   NotificationItem,
   NotificationTabCategory,
   NotificationUnreadCounts,
@@ -21,6 +23,8 @@ import type {
   Reply,
   PrivateMessage,
   PrivateMessageThread,
+  TopicDetail,
+  TopicSummary,
 } from '@/api/types';
 import type {
   CreateTopicParams,
@@ -418,10 +422,54 @@ export function useEditTopic(topicId: number) {
 
 export function useCreateTopic() {
   const queryClient = useQueryClient();
+  const { isAuthenticated, accountKey, webSession } = useAuth();
 
   return useMutation({
     mutationFn: (params: CreateTopicParams) => topics.create(params),
-    onSuccess: (_data, variables) => {
+    onSuccess: (result, variables) => {
+      const topicId = result.topicId;
+      if (topicId && topicId > 0) {
+        const cachedMe = queryClient.getQueryData<Member>(queryKeys.me());
+        const cachedNodes = queryClient.getQueryData<NodeSummary[]>(queryKeys.allNodes());
+        const matchedNode = cachedNodes?.find((n) => n.name === variables.nodeName);
+        const nowSec = Math.floor(Date.now() / 1000);
+
+        const seededTopic: TopicDetail = {
+          id: topicId,
+          title: variables.title.trim(),
+          content: variables.content.trim(),
+          rawMarkdown: variables.content,
+          url: `https://www.nodeseek.com/post-${topicId}-1`,
+          replies: 0,
+          created: nowSec,
+          isMe: true,
+          member: {
+            id: webSession?.uid ?? cachedMe?.id,
+            username: cachedMe?.username || webSession?.username || '我',
+            avatar: webSession?.avatar ?? cachedMe?.avatar,
+            isPro: cachedMe?.isPro,
+          },
+          node: {
+            name: variables.nodeName,
+            title: matchedNode?.title ?? variables.nodeName,
+            avatar: matchedNode?.avatar,
+          },
+        };
+
+        queryClient.setQueryData<TopicDetail>(queryKeys.topic(topicId), seededTopic);
+        queryClient.setQueryData<TopicSummary>(
+          queryKeys.topicPreview(topicId, accountKey),
+          seededTopic,
+        );
+        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(
+          queryKeys.topicReplies(topicId, isAuthenticated),
+          {
+            pages: [{ items: [], page: 1, hasMore: false, source: 'web' }],
+            pageParams: [1],
+          },
+        );
+      }
+
       void queryClient.invalidateQueries({ queryKey: queryKeys.feeds() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.node(variables.nodeName) });
     },

@@ -66,7 +66,9 @@ export function toastSuccess(title: string, options: ToastSuccessOptions = {}): 
   }
 }
 
-export function toastError(title: string, message?: string, duration = 4.2): void {
+export function toastError(title: string, message?: string, duration?: number): void {
+  const textLength = title.length + (message?.length ?? 0);
+  const resolvedDuration = duration ?? (textLength > 24 ? 5.2 : 4.2);
   if (
     showNativeOdysseusToast({
       title,
@@ -74,7 +76,7 @@ export function toastError(title: string, message?: string, duration = 4.2): voi
       preset: 'error',
       systemImage: 'exclamationmark.triangle.fill',
       haptic: 'error',
-      duration,
+      duration: resolvedDuration,
     })
   ) {
     return;
@@ -87,7 +89,7 @@ export function toastError(title: string, message?: string, duration = 4.2): voi
       preset: 'error',
       haptic: 'error',
       from: 'top',
-      duration,
+      duration: resolvedDuration,
     });
   } catch {
     // Ignore when native module is unavailable
@@ -97,9 +99,10 @@ export function toastError(title: string, message?: string, duration = 4.2): voi
 export function toastInfo(
   title: string,
   message?: string,
-  duration = 2.4,
+  duration?: number,
   iosIcon = 'info.circle.fill',
 ): void {
+  const resolvedDuration = duration ?? (message ? 3.5 : 2.4);
   if (
     showNativeOdysseusToast({
       title,
@@ -107,7 +110,7 @@ export function toastInfo(
       preset: 'info',
       systemImage: iosIcon,
       haptic: 'light',
-      duration,
+      duration: resolvedDuration,
     })
   ) {
     return;
@@ -120,7 +123,7 @@ export function toastInfo(
       preset: 'none',
       haptic: 'none',
       from: 'top',
-      duration,
+      duration: resolvedDuration,
     });
   } catch {
     // Ignore when native module is unavailable

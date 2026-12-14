@@ -1,8 +1,8 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
 import { PRIVACY_SECTIONS, TERMS_SECTIONS } from '@/constants/legalContent';
@@ -26,6 +26,13 @@ export default function LegalScreen() {
           title: activeTab === 'privacy' ? '隐私政策' : '用户协议与社区规范',
         }}
       />
+      {Platform.OS === 'ios' ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon="xmark" onPress={() => router.back()}>
+            关闭
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
 
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         <View style={[styles.segmentWrap, { backgroundColor: colors.surface2 }]}>

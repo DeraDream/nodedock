@@ -130,8 +130,10 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setAccentColor,
     externalLinkMode,
     setExternalLinkMode,
+    showHotTopics,
+    setShowHotTopics,
   } = useAppTheme();
-  const { isAuthenticated, authMode, logout } = useAuth();
+  const { isAuthenticated, webSessionExpired, authMode, logout } = useAuth();
   const { clearAllModeration, resetEula } = useModeration();
   const { data: member } = useCurrentMember();
   const {
@@ -348,6 +350,16 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 onPress={() => router.push('/web-signin')}
               />
             )}
+            {isAuthenticated && webSessionExpired ? (
+              <SettingsLinkRow
+                title="网页登录态已过期"
+                subtitle="点击重新登录以恢复签到、发帖与互动"
+                systemName="exclamationmark.triangle.fill"
+                color="orange"
+                value="重新登录"
+                onPress={() => router.push('/web-signin')}
+              />
+            ) : null}
           </Section>
 
           {/* MARK: 外观 */}
@@ -454,6 +466,16 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 </Text>
               ))}
             </Picker>
+
+            <Toggle
+              isOn={showHotTopics}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                setShowHotTopics(next);
+              }}
+            >
+              <SettingsIconTitle title="显示今日热议" systemName="flame.fill" color="orange" />
+            </Toggle>
 
             <Picker
               label={

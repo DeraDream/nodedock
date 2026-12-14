@@ -86,14 +86,18 @@ export interface ObservedNodeSeekAccount {
 
 interface ClientRuntimeConfig {
   webSession: WebSession | null;
+  webSessionExpired?: boolean;
   host: ApiHost;
   csrfToken: string | null;
   onRateLimit?: (info: RateLimitInfo) => void;
   onAccountObserved?: (account: ObservedNodeSeekAccount) => void;
+  onWebSessionExpired?: () => void;
+  onWebSessionActive?: () => void;
 }
 
 const runtimeConfig: ClientRuntimeConfig = {
   webSession: null,
+  webSessionExpired: false,
   host: DEFAULT_API_HOST,
   csrfToken: null,
 };
@@ -107,6 +111,9 @@ export function canPrefetchFeed(): boolean {
 
 export function configureApiClient(next: Partial<ClientRuntimeConfig>) {
   Object.assign(runtimeConfig, next);
+  if ('webSession' in next && next.webSessionExpired === undefined) {
+    runtimeConfig.webSessionExpired = false;
+  }
   if (next.webSession?.csrfToken) {
     runtimeConfig.csrfToken = next.webSession.csrfToken;
   } else if (next.webSession?.once) {
@@ -141,6 +148,14 @@ export function notifyAccountObserved(account: ObservedNodeSeekAccount) {
     setCsrfToken(account.csrfToken);
   }
   if (runtimeConfig.webSession && runtimeConfig.webSession.username) {
+    const expectedName = runtimeConfig.webSession.username.trim().toLowerCase();
+    const observedName = account.username?.trim().toLowerCase();
+    if (
+      (observedName && observedName === expectedName) ||
+      (account.uid > 0 && runtimeConfig.webSession.uid === account.uid)
+    ) {
+      notifyWebSessionActive();
+    }
     runtimeConfig.webSession = {
       ...runtimeConfig.webSession,
       uid: account.uid || runtimeConfig.webSession.uid,
@@ -160,6 +175,24 @@ export function getWebSession(): WebSession | null {
 
 export function hasWebSession(): boolean {
   return Boolean(runtimeConfig.webSession?.username);
+}
+
+export function isWebSessionExpired(): boolean {
+  return hasWebSession() && Boolean(runtimeConfig.webSessionExpired);
+}
+
+export function notifyWebSessionExpired(): void {
+  if (hasWebSession() && !runtimeConfig.webSessionExpired) {
+    runtimeConfig.webSessionExpired = true;
+    runtimeConfig.onWebSessionExpired?.();
+  }
+}
+
+export function notifyWebSessionActive(): void {
+  if (hasWebSession() && runtimeConfig.webSessionExpired) {
+    runtimeConfig.webSessionExpired = false;
+    runtimeConfig.onWebSessionActive?.();
+  }
 }
 
 export function getApiHost(): ApiHost {
@@ -551,9 +584,18 @@ export async function requestWebWithMeta(
 
   if (status < 200 || status >= 300) {
     if (status === 401) {
+      notifyWebSessionExpired();
       throw new NodeSeekApiError('登录已失效，请重新登录 NodeSeek', 401, 'UNAUTHORIZED');
     }
     throw new NodeSeekApiError(`请求失败 (${status})`, status, 'API_ERROR');
+  }
+
+  if (
+    hasWebSession() &&
+    !path.toLowerCase().includes('signin') &&
+    /\/signin\.html(?:[?#]|$)/i.test(finalUrl)
+  ) {
+    notifyWebSessionExpired();
   }
 
   return {
@@ -681,6 +723,7 @@ export async function requestNodeSeekJson<T>(
   }
 
   if (status === 401) {
+    notifyWebSessionExpired();
     throw new NodeSeekApiError('请先登录 NodeSeek', 401, 'UNAUTHORIZED');
   }
 

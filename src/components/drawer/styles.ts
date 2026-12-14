@@ -73,6 +73,7 @@ export const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   levelBadgeText: {
     fontSize: 11.5,
@@ -85,10 +86,26 @@ export const styles = StyleSheet.create({
     height: 22,
     paddingHorizontal: 8.5,
     borderRadius: radius.pill,
+    flexShrink: 0,
   },
   inlineCheckinText: {
     fontSize: 11.5,
     fontWeight: '700',
+  },
+  reloginBanner: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  reloginBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
   },
   bioText: {
     fontSize: 14.5,

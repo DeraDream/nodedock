@@ -25,14 +25,23 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
-import { HOME_FEED_TABS, useAllNodes, type FeedTabConfig, type NodeSummary } from '@/api';
+import {
+  DEFAULT_HOME_TAB_KEY,
+  HOME_FEED_TABS,
+  LATEST_FEED_TAB,
+  useAllNodes,
+  type FeedTabConfig,
+  type NodeSummary,
+} from '@/api';
 import { SafeScreen } from '@/components/SafeScreen';
 import { useDuo } from '@/hooks/useDuo';
-import { useHomeTabs } from '@/store/HomeTabsProvider';
+import { resolveDefaultTabKey, useHomeTabs } from '@/store/HomeTabsProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 
-const BUILTIN_TABS: FeedTabConfig[] = HOME_FEED_TABS.filter((t) => t.type !== 'node');
+const BUILTIN_TABS: FeedTabConfig[] = HOME_FEED_TABS.filter(
+  (t) => t.type !== 'node' && t.key !== LATEST_FEED_TAB.key,
+);
 const ROW_HEIGHT = 54;
 const SPRING_CONFIG = { damping: 24, stiffness: 280, mass: 0.8 };
 
@@ -47,6 +56,8 @@ function buildPositionsMap(list: FeedTabConfig[]): Record<string, number> {
 interface DraggableTabRowProps {
   tab: FeedTabConfig;
   totalCount: number;
+  isPinned: boolean;
+  isDefault: boolean;
   canRemove: boolean;
   positions: SharedValue<Record<string, number>>;
   activeKey: SharedValue<string | null>;
@@ -56,11 +67,14 @@ interface DraggableTabRowProps {
   onDragEnd: (finalPositions: Record<string, number>) => void;
   onSwapHaptic: () => void;
   onRemove: (key: string) => void;
+  onSetDefault: (key: string) => void;
 }
 
 function DraggableTabRow({
   tab,
   totalCount,
+  isPinned,
+  isDefault,
   canRemove,
   positions,
   activeKey,
@@ -70,12 +84,14 @@ function DraggableTabRow({
   onDragEnd,
   onSwapHaptic,
   onRemove,
+  onSetDefault,
 }: DraggableTabRowProps) {
   const { colors } = useAppTheme();
 
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(!isPinned && totalCount > 2)
         .minDistance(2)
         .onStart(() => {
           'worklet';
@@ -93,8 +109,8 @@ function DraggableTabRow({
           const startY = activeStartSlot.value * ROW_HEIGHT;
           const currentY = startY + event.translationY;
           const clampedSlot = Math.max(
-            0,
-            Math.min(totalCount - 1, Math.round(currentY / ROW_HEIGHT)),
+            1,
+            Math.min(Math.max(1, totalCount - 1), Math.round(currentY / ROW_HEIGHT)),
           );
           const oldSlot = positions.value[tab.key];
 
@@ -123,6 +139,7 @@ function DraggableTabRow({
           runOnJS(onDragEnd)(finalMap);
         }),
     [
+      isPinned,
       tab.key,
       totalCount,
       positions,
@@ -138,8 +155,12 @@ function DraggableTabRow({
   const animatedStyle = useAnimatedStyle(() => {
     const isActive = activeKey.value === tab.key;
     const slot = positions.value[tab.key] ?? 0;
+    const maxY = Math.max(ROW_HEIGHT, (totalCount - 1) * ROW_HEIGHT);
     const translateY = isActive
-      ? activeStartSlot.value * ROW_HEIGHT + activeTranslationY.value
+      ? Math.max(
+          ROW_HEIGHT,
+          Math.min(maxY, activeStartSlot.value * ROW_HEIGHT + activeTranslationY.value),
+        )
       : withSpring(slot * ROW_HEIGHT, SPRING_CONFIG);
 
     return {
@@ -161,36 +182,72 @@ function DraggableTabRow({
         animatedStyle,
       ]}
     >
+      {isPinned ? (
+        <View style={styles.removeBtn} accessibilityLabel="固定在首位">
+          <Ionicons name="pin" size={16} color={colors.textTertiary} />
+        </View>
+      ) : (
+        <Pressable
+          disabled={!canRemove}
+          onPress={() => onRemove(tab.key)}
+          hitSlop={6}
+          accessibilityLabel={`移除 ${tab.label}`}
+          style={({ pressed }) => [
+            styles.removeBtn,
+            { opacity: !canRemove ? 0.25 : pressed ? 0.6 : 1 },
+          ]}
+        >
+          <Ionicons name="remove-circle" size={22} color={colors.brand} />
+        </Pressable>
+      )}
+
       <Pressable
-        disabled={!canRemove}
-        onPress={() => onRemove(tab.key)}
-        hitSlop={6}
-        accessibilityLabel={`移除 ${tab.label}`}
-        style={({ pressed }) => [
-          styles.removeBtn,
-          { opacity: !canRemove ? 0.25 : pressed ? 0.6 : 1 },
-        ]}
+        onPress={() => {
+          if (!isDefault) {
+            onSetDefault(tab.key);
+          }
+        }}
+        accessibilityRole="radio"
+        accessibilityState={{ selected: isDefault }}
+        accessibilityLabel={
+          isDefault ? `${tab.label}，当前默认进入标签` : `将 ${tab.label} 设为默认进入标签`
+        }
+        style={({ pressed }) => [styles.rowContent, { opacity: pressed && !isDefault ? 0.6 : 1 }]}
       >
-        <Ionicons name="remove-circle" size={22} color={colors.brand} />
+        <View style={styles.tabMeta}>
+          <Text
+            style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}
+            numberOfLines={1}
+          >
+            {tab.label}
+          </Text>
+          <Text style={[typography.metadata, { color: colors.textTertiary }]} numberOfLines={1}>
+            {isPinned
+              ? '固定频道'
+              : tab.type === 'node'
+                ? `/categories/${tab.nodeName}`
+                : '系统频道'}
+          </Text>
+        </View>
+
+        {isDefault ? (
+          <View style={[styles.defaultBadge, { backgroundColor: `${colors.brand}1A` }]}>
+            <Text style={[styles.defaultBadgeText, { color: colors.brand }]}>默认</Text>
+          </View>
+        ) : null}
       </Pressable>
 
-      <View style={styles.tabMeta}>
-        <Text
-          style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}
-          numberOfLines={1}
-        >
-          {tab.label}
-        </Text>
-        <Text style={[typography.metadata, { color: colors.textTertiary }]} numberOfLines={1}>
-          {tab.type === 'node' ? `/categories/${tab.nodeName}` : '系统频道'}
-        </Text>
-      </View>
-
-      <GestureDetector gesture={panGesture}>
-        <View style={styles.dragHandle} accessibilityLabel={`拖动排序 ${tab.label}`}>
-          <Ionicons name="reorder-three-outline" size={24} color={colors.textTertiary} />
+      {isPinned ? (
+        <View style={styles.dragHandle} accessibilityLabel="固定顺序，不可拖动">
+          <Ionicons name="lock-closed-outline" size={18} color={colors.textTertiary} />
         </View>
-      </GestureDetector>
+      ) : (
+        <GestureDetector gesture={panGesture}>
+          <View style={styles.dragHandle} accessibilityLabel={`拖动排序 ${tab.label}`}>
+            <Ionicons name="reorder-three-outline" size={24} color={colors.textTertiary} />
+          </View>
+        </GestureDetector>
+      )}
     </Animated.View>
   );
 }
@@ -199,10 +256,13 @@ export default function EditTabsScreen() {
   const { colors } = useAppTheme();
   const { isDuo } = useDuo();
   const insets = useSafeAreaInsets();
-  const { tabs, saveTabs } = useHomeTabs();
+  const { tabs, defaultTabKey, saveTabs } = useHomeTabs();
   const { data: allNodes = [], isLoading: isLoadingNodes } = useAllNodes();
 
   const [draftTabs, setDraftTabs] = useState<FeedTabConfig[]>(tabs);
+  const [draftDefaultTabKey, setDraftDefaultTabKey] = useState<string>(() =>
+    resolveDefaultTabKey(tabs, defaultTabKey),
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
@@ -301,21 +361,33 @@ export default function EditTabsScreen() {
 
   const handleDragEnd = useCallback((finalPositions: Record<string, number>) => {
     setIsDragging(false);
-    setDraftTabs((prev) =>
-      [...prev].sort((a, b) => (finalPositions[a.key] ?? 0) - (finalPositions[b.key] ?? 0)),
-    );
+    setDraftTabs((prev) => {
+      const pinned = prev.find((t) => t.key === LATEST_FEED_TAB.key) ?? LATEST_FEED_TAB;
+      const others = prev
+        .filter((t) => t.key !== LATEST_FEED_TAB.key)
+        .sort((a, b) => (finalPositions[a.key] ?? 0) - (finalPositions[b.key] ?? 0));
+      return [pinned, ...others];
+    });
+  }, []);
+
+  const handleSetDefault = useCallback((key: string) => {
+    void Haptics.selectionAsync();
+    setDraftDefaultTabKey(key);
   }, []);
 
   const handleRemove = useCallback(
     (key: string) => {
+      if (key === LATEST_FEED_TAB.key) return;
       if (draftTabs.length <= 1) {
         Alert.alert('提示', '首页至少需要保留 1 个标签');
         return;
       }
       void Haptics.selectionAsync();
-      setDraftTabs((prev) => prev.filter((item) => item.key !== key));
+      const nextTabs = draftTabs.filter((item) => item.key !== key);
+      setDraftTabs(nextTabs);
+      setDraftDefaultTabKey((prevDefault) => resolveDefaultTabKey(nextTabs, prevDefault));
     },
-    [draftTabs.length],
+    [draftTabs],
   );
 
   const handleAdd = (tab: FeedTabConfig) => {
@@ -325,13 +397,23 @@ export default function EditTabsScreen() {
   };
 
   const handleReset = () => {
-    void Haptics.selectionAsync();
-    setDraftTabs(HOME_FEED_TABS);
+    Alert.alert('恢复默认标签', '确定要将首页标签和默认进入标签恢复为默认配置吗？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '恢复默认',
+        style: 'destructive',
+        onPress: () => {
+          void Haptics.selectionAsync();
+          setDraftTabs(HOME_FEED_TABS);
+          setDraftDefaultTabKey(DEFAULT_HOME_TAB_KEY);
+        },
+      },
+    ]);
   };
 
   const handleSave = async () => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    await saveTabs(draftTabs);
+    await saveTabs(draftTabs, draftDefaultTabKey);
     router.back();
   };
 
@@ -365,7 +447,7 @@ export default function EditTabsScreen() {
         {/* Current Tabs Section */}
         <View style={styles.sectionHeaderRow}>
           <Text style={[typography.sectionHeader, { color: colors.textSecondary }]}>
-            当前标签（{draftTabs.length}）· 拖动右侧排序
+            当前标签（{draftTabs.length}）· 点击设为默认
           </Text>
           <Pressable
             onPress={handleReset}
@@ -388,23 +470,33 @@ export default function EditTabsScreen() {
             },
           ]}
         >
-          {draftTabs.map((tab) => (
-            <DraggableTabRow
-              key={tab.key}
-              tab={tab}
-              totalCount={draftTabs.length}
-              canRemove={draftTabs.length > 1}
-              positions={positions}
-              activeKey={activeKey}
-              activeStartSlot={activeStartSlot}
-              activeTranslationY={activeTranslationY}
-              onDragStart={handleDragStart}
-              onDragEnd={handleDragEnd}
-              onSwapHaptic={handleSwapHaptic}
-              onRemove={handleRemove}
-            />
-          ))}
+          {draftTabs.map((tab) => {
+            const isPinned = tab.key === LATEST_FEED_TAB.key;
+            return (
+              <DraggableTabRow
+                key={tab.key}
+                tab={tab}
+                totalCount={draftTabs.length}
+                isPinned={isPinned}
+                isDefault={tab.key === draftDefaultTabKey}
+                canRemove={!isPinned && draftTabs.length > 1}
+                positions={positions}
+                activeKey={activeKey}
+                activeStartSlot={activeStartSlot}
+                activeTranslationY={activeTranslationY}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                onSwapHaptic={handleSwapHaptic}
+                onRemove={handleRemove}
+                onSetDefault={handleSetDefault}
+              />
+            );
+          })}
         </View>
+
+        <Text style={[typography.metadata, styles.defaultHint, { color: colors.textTertiary }]}>
+          「新回复」固定在首位；点击任意标签可设为进入 App 默认页，拖动右侧排序
+        </Text>
 
         {/* Add Tabs Section */}
         <View
@@ -554,9 +646,29 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 10,
   },
+  rowContent: {
+    flex: 1,
+    height: ROW_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   tabMeta: {
     flex: 1,
     gap: 1,
+  },
+  defaultBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  defaultBadgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  defaultHint: {
+    paddingHorizontal: 2,
   },
   removeBtn: {
     width: 30,

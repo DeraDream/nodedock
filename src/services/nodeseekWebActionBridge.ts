@@ -1,4 +1,4 @@
-import { NodeSeekApiError } from '@/api/client';
+import { notifyWebSessionExpired, NodeSeekApiError } from '@/api/client';
 import { DEFAULT_API_HOST, getNodeSeekCategory } from '@/api/config';
 import { syncWebViewCookies } from '@/utils/cookieBridge';
 
@@ -74,6 +74,7 @@ function throwForBridgeFailure(
   }
 
   if (reason === 'login_required' || result.statusCode === 401) {
+    notifyWebSessionExpired();
     throw new NodeSeekApiError(
       msg || '登录状态已失效，请重新登录 NodeSeek',
       401,
@@ -709,7 +710,14 @@ true;
     return { topicId: Number(rawId) };
   }
 
-  const urlStr = String(data.url ?? nested.url ?? '');
+  const urlStr = String(
+    data.url ??
+      data.redirect ??
+      data.path ??
+      nested.url ??
+      nested.redirect ??
+      (typeof data.data === 'string' ? data.data : ''),
+  );
   const urlMatch = urlStr.match(/post[-/](\d+)/i);
   if (urlMatch) {
     return { topicId: Number(urlMatch[1]) };

@@ -658,6 +658,7 @@ export function TopicDetailContent({
   };
 
   const {
+    topicMenu,
     handleOpenEditReply,
     handleOpenEditTopic,
     handleSubmitEdit,
@@ -818,7 +819,7 @@ export function TopicDetailContent({
           contentContainerStyle={[
             styles.listContent,
             useLiquidGlass && showInlineBottomBar
-              ? { paddingBottom: Math.max(insets.bottom, spacing.md) + 76 }
+              ? { paddingBottom: Math.max(insets.bottom, spacing.md) + (composerOpen ? 120 : 76) }
               : null,
           ]}
           refreshControl={refreshControl}
@@ -934,6 +935,7 @@ export function TopicDetailContent({
         onClose={() => setEditTarget(null)}
         onSubmit={(payload) => void handleSubmitEdit(payload)}
       />
+      {topicMenu}
     </>
   );
 
