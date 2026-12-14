@@ -1,20 +1,52 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
-import { AvatarImage } from '@/components/AvatarImage';
 import { router, Stack, useNavigation } from 'expo-router';
 import { useVerticalBarEdgeIOS } from 'expo-status-bar';
-import React, { useCallback, useMemo } from 'react';
+import { SymbolView } from 'expo-symbols';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { DefaultTabBar, Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
+import {
+  DefaultTabBar,
+  Tabs,
+  useHeaderScrollY,
+  type TabBarRenderProps,
+} from 'react-native-collapsible-tab';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCurrentMember, type TopicSummary } from '@/api';
+import { AvatarImage } from '@/components/AvatarImage';
 import { FeedTabPanel } from '@/components/FeedTabPanel';
 import { HotTopicsHeader } from '@/components/HotTopicsHeader';
 import { SafeScreen } from '@/components/SafeScreen';
+import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useDuo } from '@/hooks/useDuo';
 import { useAuth } from '@/store/AuthProvider';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { spacing } from '@/theme/tokens';
+import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
+
+const HOME_TAB_WINDOW_CONFIG = { ahead: 2, behind: 2 };
+const HOME_HEADER_HEIGHT = 44;
+
+function CollapsibleHomeTopBar({ children }: { children: React.ReactNode }) {
+  const headerScrollY = useHeaderScrollY();
+  const fadeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      headerScrollY.value,
+      [0, HOME_HEADER_HEIGHT * 0.85],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
+  return <Animated.View style={fadeStyle}>{children}</Animated.View>;
+}
 
 interface HomeFeedContentProps {
   mode?: 'screen' | 'split-primary';
@@ -28,16 +60,23 @@ export function HomeFeedContent({
   onSelectTopic,
 }: HomeFeedContentProps) {
   const isSplitPrimary = mode === 'split-primary';
-  const { colors, typography } = useAppTheme();
+  const { colors, typography, viewMode } = useAppTheme();
   const { isDuo } = useDuo();
+  const insets = useSafeAreaInsets();
   const verticalBarEdge = useVerticalBarEdgeIOS();
   const usesDuoRail = !isSplitPrimary && isDuo && verticalBarEdge !== null;
   const { isAuthenticated } = useAuth();
-  const { tabs } = useHomeTabs();
+  const { tabs, isLoaded } = useHomeTabs();
   const { data: member } = useCurrentMember();
+  const memberAvatar = member?.avatar;
   const navigation = useNavigation();
 
   const tabsSignature = useMemo(() => tabs.map((t) => t.key).join('|'), [tabs]);
+
+  useEffect(() => {
+    if (isSplitPrimary || !isLoaded) return;
+    scheduleTabBarScrollSync();
+  }, [isLoaded, isSplitPrimary]);
 
   const handleOpenDrawer = useCallback(() => {
     void Haptics.selectionAsync();
@@ -54,9 +93,99 @@ export function HomeFeedContent({
     router.push('/create-topic');
   }, []);
 
+  const useCenteredHeaderTitle = !isSplitPrimary && !usesDuoRail && Platform.OS === 'ios';
+
+  const homeHeaderRow = useMemo(
+    () => (
+      <View
+        style={[
+          styles.homeHeader,
+          {
+            backgroundColor: colors.card,
+          },
+        ]}
+      >
+        <Pressable
+          hitSlop={8}
+          onPress={handleOpenDrawer}
+          accessibilityRole="button"
+          accessibilityLabel={isAuthenticated ? '打开用户菜单' : '登录和用户菜单'}
+          style={({ pressed }) => [styles.headerActionButton, pressed && { opacity: 0.7 }]}
+        >
+          {isAuthenticated && memberAvatar ? (
+            <AvatarImage
+              uri={memberAvatar}
+              style={[
+                styles.avatarImage,
+                { backgroundColor: colors.surface2, borderColor: colors.divider },
+              ]}
+              iconSize={15}
+              transition={150}
+            />
+          ) : Platform.OS === 'ios' ? (
+            <SymbolView name="person.crop.circle" size={26} tintColor={colors.textPrimary} />
+          ) : (
+            <Ionicons name="person-circle-outline" size={28} color={colors.textPrimary} />
+          )}
+        </Pressable>
+        {useCenteredHeaderTitle ? (
+          <>
+            <Text
+              pointerEvents="none"
+              style={[
+                typography.navTitle,
+                styles.homeHeaderCenteredTitle,
+                { color: colors.textPrimary },
+              ]}
+            >
+              首页
+            </Text>
+            <View style={styles.homeHeaderSpacer} />
+          </>
+        ) : (
+          <Text style={[typography.navTitle, styles.duoHeaderTitle, { color: colors.textPrimary }]}>
+            首页
+          </Text>
+        )}
+        {isAuthenticated ? (
+          <Pressable
+            hitSlop={8}
+            onPress={handleCreateTopic}
+            accessibilityRole="button"
+            accessibilityLabel="发布新主题"
+            style={({ pressed }) => [styles.headerActionButton, pressed && { opacity: 0.7 }]}
+          >
+            {Platform.OS === 'ios' ? (
+              <SymbolView name="square.and.pencil" size={22} tintColor={colors.textPrimary} />
+            ) : (
+              <Ionicons name="create-outline" size={22} color={colors.textPrimary} />
+            )}
+          </Pressable>
+        ) : null}
+      </View>
+    ),
+    [
+      colors.card,
+      colors.divider,
+      colors.surface2,
+      colors.textPrimary,
+      handleCreateTopic,
+      handleOpenDrawer,
+      isAuthenticated,
+      memberAvatar,
+      typography.navTitle,
+      useCenteredHeaderTitle,
+    ],
+  );
+
   const renderHeader = useCallback(
-    () => <HotTopicsHeader onSelectTopic={isSplitPrimary ? onSelectTopic : undefined} />,
-    [isSplitPrimary, onSelectTopic],
+    () => (
+      <View style={{ backgroundColor: colors.card }}>
+        <CollapsibleHomeTopBar>{homeHeaderRow}</CollapsibleHomeTopBar>
+        <HotTopicsHeader onSelectTopic={isSplitPrimary ? onSelectTopic : undefined} />
+      </View>
+    ),
+    [colors.card, homeHeaderRow, isSplitPrimary, onSelectTopic],
   );
 
   const renderTabBar = useCallback(
@@ -103,16 +232,30 @@ export function HomeFeedContent({
     [colors.brand, colors.textSecondary, colors.card, colors.divider, handleOpenEditTabs],
   );
 
-  const feedBody = (
+  const feedBody = !isLoaded ? (
+    <View style={styles.loadingBody}>
+      {homeHeaderRow}
+      <View style={[styles.loadingBody, { backgroundColor: colors.canvas }]}>
+        <TopicListSkeleton
+          count={6}
+          style={viewMode === 'card' ? styles.loadingSkeletonCard : undefined}
+        />
+      </View>
+    </View>
+  ) : (
     <Tabs.Container
       key={tabsSignature}
       lazy
+      windowConfig={HOME_TAB_WINDOW_CONFIG}
       renderHeader={renderHeader}
       renderTabBar={renderTabBar}
       headerBackgroundColor={colors.card}
       headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
       onTabChange={() => {
         void Haptics.selectionAsync();
+        if (!isSplitPrimary) {
+          scheduleTabBarScrollSync();
+        }
       }}
     >
       {tabs.map((tab) => (
@@ -129,56 +272,7 @@ export function HomeFeedContent({
 
   if (isSplitPrimary) {
     return (
-      <View style={[styles.splitContainer, { backgroundColor: colors.canvas }]}>
-        <View
-          style={[
-            styles.splitHeader,
-            {
-              backgroundColor: colors.card,
-              borderBottomColor: colors.divider,
-            },
-          ]}
-        >
-          <View style={styles.splitHeaderRow}>
-            <Pressable
-              onPress={handleOpenDrawer}
-              accessibilityRole="button"
-              accessibilityLabel={isAuthenticated ? '打开用户菜单' : '登录和用户菜单'}
-              style={({ pressed }) => [styles.headerActionButton, pressed && { opacity: 0.7 }]}
-            >
-              {isAuthenticated && member?.avatar ? (
-                <AvatarImage
-                  uri={member.avatar}
-                  style={[
-                    styles.avatarImage,
-                    { backgroundColor: colors.surface2, borderColor: colors.divider },
-                  ]}
-                  iconSize={15}
-                  transition={150}
-                />
-              ) : (
-                <Ionicons name="person-circle-outline" size={26} color={colors.textPrimary} />
-              )}
-            </Pressable>
-            <Text
-              style={[typography.navTitle, styles.duoHeaderTitle, { color: colors.textPrimary }]}
-            >
-              首页
-            </Text>
-            {isAuthenticated ? (
-              <Pressable
-                onPress={handleCreateTopic}
-                accessibilityRole="button"
-                accessibilityLabel="发布新主题"
-                style={({ pressed }) => [styles.headerActionButton, pressed && { opacity: 0.7 }]}
-              >
-                <Ionicons name="create-outline" size={22} color={colors.textPrimary} />
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-        {feedBody}
-      </View>
+      <View style={[styles.splitContainer, { backgroundColor: colors.canvas }]}>{feedBody}</View>
     );
   }
 
@@ -187,127 +281,32 @@ export function HomeFeedContent({
       <Stack.Screen
         options={{
           title: '首页',
-          headerShown: true,
-          headerTitle: usesDuoRail ? '' : '首页',
-          headerTransparent: usesDuoRail ? true : undefined,
-          headerStyle: { backgroundColor: usesDuoRail ? 'transparent' : colors.card },
-          scrollEdgeEffects: { top: 'hidden' },
+          headerShown: false,
         }}
       />
-      {/* Duo 侧栏态保留透明原生 Header 承载按钮，用户入口与标题在内容区绘制。 */}
-      {!usesDuoRail && (
-        <Stack.Toolbar placement="left">
-          {(isAuthenticated && member?.avatar) || Platform.OS === 'android' ? (
-            <Stack.Toolbar.View hidesSharedBackground>
-              <Pressable
-                hitSlop={8}
-                onPress={handleOpenDrawer}
-                accessibilityRole="button"
-                accessibilityLabel={isAuthenticated ? '打开用户菜单' : '登录和用户菜单'}
-                style={({ pressed }) => [
-                  Platform.OS === 'android' ? styles.headerActionButton : styles.avatarButton,
-                  pressed && { opacity: 0.7 },
-                ]}
-              >
-                {isAuthenticated && member?.avatar ? (
-                  <AvatarImage
-                    uri={member.avatar}
-                    style={[
-                      styles.avatarImage,
-                      { backgroundColor: colors.surface2, borderColor: colors.divider },
-                    ]}
-                    iconSize={15}
-                    transition={150}
-                  />
-                ) : (
-                  <Ionicons name="person-circle-outline" size={28} color={colors.textPrimary} />
-                )}
-              </Pressable>
-            </Stack.Toolbar.View>
-          ) : (
-            <Stack.Toolbar.Button icon="person.crop.circle" onPress={handleOpenDrawer}>
-              用户
-            </Stack.Toolbar.Button>
-          )}
-        </Stack.Toolbar>
-      )}
-      {isAuthenticated ? (
-        <Stack.Toolbar placement="right">
-          {Platform.OS === 'android' ? (
-            <Stack.Toolbar.View>
-              <Pressable
-                onPress={handleCreateTopic}
-                accessibilityRole="button"
-                accessibilityLabel="发布新主题"
-                style={({ pressed }) => [styles.headerActionButton, pressed && { opacity: 0.7 }]}
-              >
-                <Ionicons name="create-outline" size={24} color={colors.textPrimary} />
-              </Pressable>
-            </Stack.Toolbar.View>
-          ) : (
-            <Stack.Toolbar.Button
-              icon="square.and.pencil"
-              onPress={handleCreateTopic}
-              accessibilityLabel="发布新主题"
-              tintColor={isDuo ? colors.textPrimary : undefined}
-            >
-              发帖
-            </Stack.Toolbar.Button>
-          )}
-        </Stack.Toolbar>
-      ) : null}
-      {usesDuoRail && (
-        <View style={[styles.duoHeader, { backgroundColor: colors.card }]}>
-          <Pressable
-            onPress={handleOpenDrawer}
-            accessibilityRole="button"
-            accessibilityLabel={isAuthenticated ? '打开用户菜单' : '登录和用户菜单'}
-            style={({ pressed }) => [styles.headerActionButton, pressed && { opacity: 0.7 }]}
-          >
-            {isAuthenticated && member?.avatar ? (
-              <AvatarImage
-                uri={member.avatar}
-                style={[
-                  styles.avatarImage,
-                  { backgroundColor: colors.surface2, borderColor: colors.divider },
-                ]}
-                iconSize={15}
-                transition={150}
-              />
-            ) : (
-              <Ionicons name="person-circle-outline" size={28} color={colors.textPrimary} />
-            )}
-          </Pressable>
-          <Text style={[typography.navTitle, styles.duoHeaderTitle, { color: colors.textPrimary }]}>
-            首页
-          </Text>
-        </View>
-      )}
+      <View style={{ height: insets.top, backgroundColor: colors.card }} />
       {feedBody}
     </SafeScreen>
   );
 }
 
 const styles = StyleSheet.create({
+  loadingBody: {
+    flex: 1,
+  },
+  loadingSkeletonCard: {
+    paddingTop: spacing.sm,
+  },
   splitContainer: {
     flex: 1,
   },
-  splitHeader: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  splitHeaderRow: {
+  homeHeader: {
+    height: HOME_HEADER_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 44,
-    paddingHorizontal: 8,
+    paddingLeft: 8,
+    paddingRight: 8,
     gap: 6,
-  },
-  duoHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 44,
-    paddingHorizontal: 8,
-    gap: 8,
   },
   headerActionButton: {
     width: 44,
@@ -318,12 +317,14 @@ const styles = StyleSheet.create({
   duoHeaderTitle: {
     flex: 1,
   },
-  avatarButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
+  homeHeaderCenteredTitle: {
+    position: 'absolute',
+    left: 56,
+    right: 56,
+    textAlign: 'center',
+  },
+  homeHeaderSpacer: {
+    flex: 1,
   },
   avatarImage: {
     width: 28,

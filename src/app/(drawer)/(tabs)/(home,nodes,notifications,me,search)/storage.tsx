@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,8 +14,9 @@ import {
 } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
-import { useBrowsingHistory } from '@/store/BrowsingHistoryProvider';
+import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
@@ -39,14 +39,13 @@ const COLOR_QUERY = '#30D158';
 export default function StorageScreen() {
   const { colors, typography, resetTheme } = useAppTheme();
   const { resetAppAuth } = useAuth();
-  const { clearHistory } = useBrowsingHistory();
+  const { clearHistory } = useBrowsingHistoryActions();
   const { resetTabs } = useHomeTabs();
   const queryClient = useQueryClient();
 
   const [breakdown, setBreakdown] = useState<StorageBreakdown>(() =>
     inspectAppStorage(queryClient),
   );
-  const [refreshing, setRefreshing] = useState(false);
   const [cleaning, setCleaning] = useState<CleaningTarget>(null);
   const [resettingApp, setResettingApp] = useState(false);
 
@@ -54,17 +53,15 @@ export default function StorageScreen() {
     setBreakdown(inspectAppStorage(queryClient));
   }, [queryClient]);
 
+  const { refreshControl } = usePullToRefresh({
+    onRefresh: reloadStats,
+  });
+
   useFocusEffect(
     useCallback(() => {
       reloadStats();
     }, [reloadStats]),
   );
-
-  const handleRefresh = () => {
-    setRefreshing(true);
-    reloadStats();
-    setTimeout(() => setRefreshing(false), 180);
-  };
 
   const segments = useMemo(() => {
     const total = breakdown.imageCacheBytes + breakdown.otherCacheBytes + breakdown.queryCacheBytes;
@@ -193,13 +190,7 @@ export default function StorageScreen() {
         style={[styles.container, { backgroundColor: colors.canvas }]}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor={colors.brand}
-          />
-        }
+        refreshControl={refreshControl}
       >
         {/* Overview Visualization Card */}
         <View

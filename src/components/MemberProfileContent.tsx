@@ -26,6 +26,8 @@ import {
 } from '@/components/member-profile/MemberTabsLists';
 import { ProfileHeaderCard } from '@/components/member-profile/ProfileHeaderCard';
 import { styles } from '@/components/member-profile/styles';
+import { useOpenTopic } from '@/hooks/useOpenTopic';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistory, type BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
 import { useModeration } from '@/store/ModerationProvider';
@@ -35,13 +37,14 @@ import {
   showActionMenu,
   showReportReasonSheet,
 } from '@/utils/moderationActions';
+import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 interface MemberProfileContentProps {
   username?: string;
   member?: Member;
   isLoadingMember: boolean;
-  onRefreshMember: () => void;
+  onRefreshMember: () => void | Promise<unknown>;
   isSelf?: boolean;
 }
 
@@ -254,6 +257,21 @@ export function MemberProfileContent({
     refetch: refetchFavNodes,
   } = useFavoriteNodes(isSelf);
 
+  const topicsPullRefresh = usePullToRefresh({
+    onRefresh: () => Promise.allSettled([onRefreshMember(), refetchTopics()]),
+  });
+  const repliesPullRefresh = usePullToRefresh({
+    onRefresh: () => Promise.allSettled([onRefreshMember(), refetchReplies()]),
+  });
+  const favTopicsPullRefresh = usePullToRefresh({
+    enabled: hasWebSession,
+    onRefresh: () => refetchFavTopics(),
+  });
+  const favNodesPullRefresh = usePullToRefresh({
+    enabled: hasWebSession,
+    onRefresh: () => refetchFavNodes(),
+  });
+
   const historyItems = useMemo<BrowsingHistoryItem[]>(() => {
     if (!isSelf) return [];
     return rawHistoryItems.filter(
@@ -261,9 +279,7 @@ export function MemberProfileContent({
     );
   }, [isSelf, rawHistoryItems, isTopicHidden, isUserBlocked]);
 
-  const handleOpenTopic = useCallback((topic: TopicSummary) => {
-    router.push({ pathname: '/topic/[id]', params: { id: String(topic.id) } });
-  }, []);
+  const handleOpenTopic = useOpenTopic();
 
   const handleOpenNode = useCallback((nodeName: string) => {
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
@@ -273,9 +289,10 @@ export function MemberProfileContent({
     router.push({ pathname: '/member/[username]', params: { username: memberUsername } });
   }, []);
 
-  const handleOpenReplyTopic = useCallback((item: MemberReplyItem) => {
-    router.push({ pathname: '/topic/[id]', params: { id: String(item.topicId) } });
-  }, []);
+  const handleOpenReplyTopic = useCallback(
+    (item: MemberReplyItem) => handleOpenTopic(item.topicId),
+    [handleOpenTopic],
+  );
 
   const handleHistoryLongPress = useCallback(
     (topic: TopicSummary) => {
@@ -387,6 +404,9 @@ export function MemberProfileContent({
       headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
       onTabChange={() => {
         void Haptics.selectionAsync();
+        if (isSelf) {
+          scheduleTabBarScrollSync();
+        }
       }}
     >
       <Tabs.Tab name="topics" label={topicsLabel}>
@@ -408,7 +428,7 @@ export function MemberProfileContent({
           isFetchingMoreTopics={isFetchingMoreTopics}
           hasMoreTopics={Boolean(hasMoreTopics)}
           topicsError={topicsError}
-          onRefreshMember={onRefreshMember}
+          refreshControl={topicsPullRefresh.refreshControl}
           onRefetchTopics={() => void refetchTopics()}
           onFetchMoreTopics={() => void fetchMoreTopics()}
           onUnblockUser={(name) => void unblockUser(name)}
@@ -434,7 +454,7 @@ export function MemberProfileContent({
           isFetchingMoreReplies={isFetchingMoreReplies}
           hasMoreReplies={Boolean(hasMoreReplies)}
           repliesError={repliesError}
-          onRefreshMember={onRefreshMember}
+          refreshControl={repliesPullRefresh.refreshControl}
           onRefetchReplies={() => void refetchReplies()}
           onFetchMoreReplies={() => void fetchMoreReplies()}
           onUnblockUser={(name) => void unblockUser(name)}
@@ -455,6 +475,7 @@ export function MemberProfileContent({
             isFetchingMoreFavTopics={isFetchingMoreFavTopics}
             hasMoreFavTopics={Boolean(hasMoreFavTopics)}
             favTopicsError={favTopicsError}
+            refreshControl={favTopicsPullRefresh.refreshControl}
             onRefetchFavTopics={() => void refetchFavTopics()}
             onFetchMoreFavTopics={() => void fetchMoreFavTopics()}
             onOpenTopic={handleOpenTopic}
@@ -473,6 +494,7 @@ export function MemberProfileContent({
             isLoadingFavNodes={isLoadingFavNodes}
             isRefetchingFavNodes={isRefetchingFavNodes}
             favNodesError={favNodesError}
+            refreshControl={favNodesPullRefresh.refreshControl}
             onRefetchFavNodes={() => void refetchFavNodes()}
             onOpenNode={handleOpenNode}
           />

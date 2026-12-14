@@ -1,15 +1,18 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import React, { useCallback, useMemo } from 'react';
-import { RefreshControl, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTopicsFeed, queryKeys, type TopicSummary } from '@/api';
+import { AdjacentFeedPrefetch } from '@/components/AdjacentFeedPrefetch';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { TopicCard } from '@/components/TopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
+import { useOpenTopic } from '@/hooks/useOpenTopic';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -46,10 +49,13 @@ export function FeedTabPanel({
     fetchNextPage,
   } = useTopicsFeed(feedKey);
 
-  const handleRefresh = useCallback(() => {
-    void refetch();
+  const ready = Boolean(data) && !error && !isRefetching && !isFetchingNextPage;
+
+  const handleRefresh = useCallback(async () => {
+    const tasks: Promise<unknown>[] = [refetch()];
 
     if (feedKey !== 'hot') {
+      const trendingKey = [...queryKeys.feeds(), 'trending'] as const;
       const hotKey = queryKeys.feed('hot', isAuthenticated);
       const hotState = queryClient.getQueryState(hotKey);
       const isFetching = hotState?.fetchStatus === 'fetching';
@@ -58,10 +64,17 @@ export function FeedTabPanel({
         Date.now() - hotState.dataUpdatedAt < HOT_PULL_REFRESH_COOLDOWN_MS;
 
       if (!isFetching && !isCoolingDown) {
-        void queryClient.refetchQueries({ queryKey: hotKey, type: 'active' });
+        tasks.push(queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' }));
+        tasks.push(queryClient.refetchQueries({ queryKey: hotKey, type: 'active' }));
       }
     }
+
+    await Promise.allSettled(tasks);
   }, [feedKey, isAuthenticated, queryClient, refetch]);
+
+  const { refreshControl } = usePullToRefresh({
+    onRefresh: handleRefresh,
+  });
 
   const topics = useMemo<TopicSummary[]>(() => {
     const all = data?.pages.flatMap((p) => p.items) ?? [];
@@ -75,13 +88,7 @@ export function FeedTabPanel({
     });
   }, [data, isTopicHidden, isUserBlocked]);
 
-  const handleOpenTopic = (topic: TopicSummary) => {
-    if (onSelectTopic) {
-      onSelectTopic(topic);
-      return;
-    }
-    router.push({ pathname: '/topic/[id]', params: { id: String(topic.id) } });
-  };
+  const handleOpenTopic = useOpenTopic(onSelectTopic);
 
   const handleOpenNode = (nodeName: string) => {
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
@@ -91,7 +98,7 @@ export function FeedTabPanel({
     router.push({ pathname: '/member/[username]', params: { username } });
   };
 
-  return (
+  const list = (
     <TabLegendList
       data={topics}
       extraData={selectedTopicId}
@@ -103,13 +110,7 @@ export function FeedTabPanel({
         viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
         { paddingBottom: insets.bottom + spacing.lg },
       ]}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefetching && !isFetchingNextPage}
-          onRefresh={handleRefresh}
-          tintColor={colors.brand}
-        />
-      }
+      refreshControl={refreshControl}
       renderItem={({ item }) => (
         <TopicCard
           topic={item}
@@ -120,11 +121,11 @@ export function FeedTabPanel({
         />
       )}
       onEndReached={() => {
-        if (hasNextPage && !isFetchingNextPage) {
-          void fetchNextPage();
+        if (hasNextPage && !isFetchingNextPage && !isRefetching && !error) {
+          void fetchNextPage({ cancelRefetch: false });
         }
       }}
-      onEndReachedThreshold={0.4}
+      onEndReachedThreshold={1.2}
       ListEmptyComponent={
         isLoading || isRefetching ? (
           <TopicListSkeleton count={6} />
@@ -143,11 +144,20 @@ export function FeedTabPanel({
       ListFooterComponent={
         <ListFooter
           isLoadingMore={isFetchingNextPage}
-          hasMore={Boolean(hasNextPage)}
+          hasMore={Boolean(hasNextPage) && !error}
           hasItems={topics.length > 0}
+          actionLabel={error ? '加载失败，点击刷新' : undefined}
+          onAction={error ? () => void refetch() : undefined}
         />
       }
     />
+  );
+
+  return (
+    <>
+      {list}
+      {ready && <AdjacentFeedPrefetch feedKey={feedKey} />}
+    </>
   );
 }
 

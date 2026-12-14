@@ -9,7 +9,6 @@ import {
   Keyboard,
   Platform,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -31,6 +30,9 @@ import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { SafeScreen } from '@/components/SafeScreen';
 import { TopicCard } from '@/components/TopicCard';
+import { TopicListSkeleton } from '@/components/TopicListSkeleton';
+import { useOpenTopic } from '@/hooks/useOpenTopic';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
@@ -168,17 +170,11 @@ export default function SearchScreen() {
     fetchNextPage: fetchMoreTopics,
   } = useSearchTopics(scope === 'nodes' ? '' : activeQuery, sortMode);
 
-  const {
-    data: allNodes = [],
-    isLoading: isLoadingNodes,
-    isRefetching: isRefetchingNodes,
-    refetch: refetchNodes,
-  } = useAllNodes();
+  const { data: allNodes = [], isLoading: isLoadingNodes, refetch: refetchNodes } = useAllNodes();
 
   const {
     data: hotTopicsData,
     isLoading: isLoadingHotTopics,
-    isRefetching: isRefetchingHotTopics,
     refetch: refetchHotTopics,
   } = useTopicsFeed('hot');
 
@@ -224,10 +220,14 @@ export default function SearchScreen() {
   );
   const hasMoreNodes = visibleNodes.length < matchedNodes.length;
 
-  const handleOpenTopic = useCallback((topic: TopicSummary) => {
-    void Haptics.selectionAsync();
-    router.push({ pathname: '/topic/[id]', params: { id: String(topic.id) } });
-  }, []);
+  const openTopic = useOpenTopic();
+  const handleOpenTopic = useCallback(
+    (topic: TopicSummary | number) => {
+      void Haptics.selectionAsync();
+      openTopic(topic);
+    },
+    [openTopic],
+  );
 
   const handleOpenNode = useCallback((nodeName: string) => {
     void Haptics.selectionAsync();
@@ -265,7 +265,19 @@ export default function SearchScreen() {
   );
 
   const bottomPadding = spacing.lg + keyboardHeight;
-  const isDiscoveryRefreshing = isRefetchingHotTopics || isRefetchingNodes;
+
+  const discoveryPullRefresh = usePullToRefresh({
+    onRefresh: () => Promise.allSettled([refetchHotTopics(), refetchNodes()]),
+  });
+  const nodesPullRefresh = usePullToRefresh({
+    onRefresh: () => {
+      setVisibleNodeCount(NODES_PAGE_SIZE);
+      return refetchNodes();
+    },
+  });
+  const topicsPullRefresh = usePullToRefresh({
+    onRefresh: () => refetchTopics(),
+  });
 
   return (
     <SafeScreen>
@@ -304,16 +316,7 @@ export default function SearchScreen() {
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={isDiscoveryRefreshing}
-              onRefresh={() => {
-                void refetchHotTopics();
-                void refetchNodes();
-              }}
-              tintColor={colors.brand}
-            />
-          }
+          refreshControl={discoveryPullRefresh.refreshControl}
         >
           {/* 1. 最近搜索（优先置顶，横向单行滚动，避免挤占下方空间） */}
           {history.length > 0 ? (
@@ -511,16 +514,7 @@ export default function SearchScreen() {
           ListHeaderComponent={
             <FilterPills options={SEARCH_SCOPES} selectedKey={scope} onSelect={handleSelectScope} />
           }
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefetchingNodes}
-              onRefresh={() => {
-                setVisibleNodeCount(NODES_PAGE_SIZE);
-                void refetchNodes();
-              }}
-              tintColor={colors.brand}
-            />
-          }
+          refreshControl={nodesPullRefresh.refreshControl}
           renderItem={({ item }) => (
             <NodeRow node={item} onPress={(node) => handleOpenNode(node.name)} />
           )}
@@ -573,13 +567,7 @@ export default function SearchScreen() {
               />
               {directTopicId > 0 ? (
                 <Pressable
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    router.push({
-                      pathname: '/topic/[id]',
-                      params: { id: String(directTopicId) },
-                    });
-                  }}
+                  onPress={() => handleOpenTopic(directTopicId)}
                   style={({ pressed }) => [
                     styles.memberShortcut,
                     {
@@ -600,13 +588,7 @@ export default function SearchScreen() {
               ) : null}
             </View>
           }
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefetchingTopics && !isFetchingMoreTopics}
-              onRefresh={() => void refetchTopics()}
-              tintColor={colors.brand}
-            />
-          }
+          refreshControl={topicsPullRefresh.refreshControl}
           renderItem={({ item }) => (
             <TopicCard
               topic={item}
@@ -616,14 +598,14 @@ export default function SearchScreen() {
             />
           )}
           onEndReached={() => {
-            if (hasMoreTopics && !isFetchingMoreTopics) {
-              void fetchMoreTopics();
+            if (hasMoreTopics && !isFetchingMoreTopics && !isRefetchingTopics && !topicsError) {
+              void fetchMoreTopics({ cancelRefetch: false });
             }
           }}
-          onEndReachedThreshold={0.4}
+          onEndReachedThreshold={0.8}
           ListEmptyComponent={
-            isLoadingTopics ? (
-              <EmptyState loading align="top" title={`正在搜索「${activeQuery}」...`} />
+            isLoadingTopics || isRefetchingTopics ? (
+              <TopicListSkeleton count={6} />
             ) : topicsError ? (
               <EmptyState
                 align="top"
@@ -645,8 +627,10 @@ export default function SearchScreen() {
           ListFooterComponent={
             <ListFooter
               isLoadingMore={isFetchingMoreTopics}
-              hasMore={Boolean(hasMoreTopics)}
+              hasMore={Boolean(hasMoreTopics) && !topicsError}
               hasItems={topics.length > 0}
+              actionLabel={topicsError ? '加载失败，点击重试' : undefined}
+              onAction={() => void refetchTopics()}
               endLabel="已加载全部搜索结果"
             />
           }

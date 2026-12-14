@@ -1,10 +1,10 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { ActivityIndicator, Platform, Pressable, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, Switch, Text, View } from 'react-native';
 
 import { typography, type AppColors } from '@/theme/tokens';
-import { openSupportForm } from '@/utils/moderationActions';
+import { openSupportForm, SUPPORT_EMAIL } from '@/utils/moderationActions';
 
 import { styles } from './styles';
 
@@ -23,6 +23,7 @@ export interface NotificationsAndAboutSectionProps {
   onCheckUpdate: () => void;
   isAuthenticated: boolean;
   onLogout: () => void;
+  onDeleteAccount: () => void;
 }
 
 export function NotificationsAndAboutSection({
@@ -40,6 +41,7 @@ export function NotificationsAndAboutSection({
   onCheckUpdate,
   isAuthenticated,
   onLogout,
+  onDeleteAccount,
 }: NotificationsAndAboutSectionProps) {
   return (
     <>
@@ -168,6 +170,22 @@ export function NotificationsAndAboutSection({
         <Pressable
           onPress={() => {
             void Haptics.selectionAsync();
+            void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`);
+          }}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="mail-outline" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+            举报不良内容
+          </Text>
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>{SUPPORT_EMAIL}</Text>
+        </Pressable>
+
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
             void openSupportForm();
           }}
           style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
@@ -216,8 +234,19 @@ export function NotificationsAndAboutSection({
       </View>
 
       <Text style={[typography.metadata, styles.disclaimerText, { color: colors.textTertiary }]}>
-        NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
+        联系 {SUPPORT_EMAIL}。开发者会在 24 小时内移除违规内容，并处理发布该内容的用户。NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
       </Text>
+
+      <Pressable
+        onPress={onDeleteAccount}
+        style={({ pressed }) => [
+          styles.bottomLogoutBtn,
+          { backgroundColor: colors.card, opacity: pressed ? 0.7 : 1 },
+        ]}
+      >
+        <Ionicons name="trash-outline" size={18} color={colors.alert} />
+        <Text style={[typography.button, { color: colors.alert }]}>删除账号</Text>
+      </Pressable>
 
       {isAuthenticated ? (
         <Pressable

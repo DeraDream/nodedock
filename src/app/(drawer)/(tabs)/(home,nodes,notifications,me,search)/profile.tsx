@@ -34,7 +34,7 @@ export default function MyProfileScreen() {
         username={member?.username}
         member={member}
         isLoadingMember={isLoading}
-        onRefreshMember={() => void refetch()}
+        onRefreshMember={() => refetch()}
         isSelf
       />
     </SafeScreen>

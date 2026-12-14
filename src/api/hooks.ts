@@ -10,6 +10,7 @@ import { auth, members, messages, nodes, notifications, search, topics } from '@
 import { QUERY_STALE_TIME } from '@/api/config';
 import type { BalanceInfo, DailyCheckinStatus } from '@/api/parsers';
 import { queryKeys } from '@/api/queryKeys';
+import { feedOptions, replyOptions, topicOptions } from '@/api/readingQueries';
 import type {
   EditReplyParams,
   EditTopicParams,
@@ -40,14 +41,10 @@ export function useCurrentMember() {
 }
 
 export function useTopicsFeed(feedKey: string) {
-  const { isAuthenticated, isHydrated } = useAuth();
+  const { isAuthenticated, isHydrated, accountKey } = useAuth();
   return useInfiniteQuery({
-    queryKey: queryKeys.feed(feedKey, isAuthenticated),
-    queryFn: ({ pageParam, signal }) => topics.feed(feedKey, pageParam, signal),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    ...feedOptions(feedKey, { isAuthenticated, accountKey }),
     enabled: isHydrated,
-    staleTime: QUERY_STALE_TIME.FEED,
   });
 }
 
@@ -95,24 +92,19 @@ export function useNodeTopics(nodeName: string) {
 }
 
 export function useTopicDetail(topicId: number) {
-  const { isHydrated } = useAuth();
+  const { isHydrated, isAuthenticated, accountKey } = useAuth();
+  const client = useQueryClient();
   return useQuery({
-    queryKey: queryKeys.topic(topicId),
-    queryFn: ({ signal }) => topics.get(topicId, signal),
+    ...topicOptions(client, topicId, { isAuthenticated, accountKey }),
     enabled: isHydrated && topicId > 0,
-    staleTime: QUERY_STALE_TIME.TOPIC_DETAIL,
   });
 }
 
 export function useTopicReplies(topicId: number) {
-  const { isAuthenticated, isHydrated } = useAuth();
+  const { isAuthenticated, isHydrated, accountKey } = useAuth();
   return useInfiniteQuery({
-    queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
-    queryFn: ({ pageParam, signal }) => topics.replies(topicId, pageParam, signal),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    ...replyOptions(topicId, { isAuthenticated, accountKey }),
     enabled: isHydrated && topicId > 0,
-    staleTime: QUERY_STALE_TIME.REPLIES,
   });
 }
 

@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import type { TopicDetail } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
@@ -21,7 +21,11 @@ export interface TopicHeaderProps {
   typography: AppTypography;
   isSelfTopic: boolean;
   hasBody: boolean;
+  isTopicPreview?: boolean;
+  isTopicPaused?: boolean;
+  useFrostedIosHeader?: boolean;
   replyDisplayMode: ReplyDisplayMode;
+  onTitleLayout?: (event: LayoutChangeEvent) => void;
   onOpenMember: (username?: string) => void;
   onOpenEditTopic: () => void;
   onSelectReplyMode: (nextMode: ReplyDisplayMode) => void;
@@ -33,18 +37,29 @@ export function TopicHeader({
   typography,
   isSelfTopic,
   hasBody,
+  isTopicPreview = false,
+  isTopicPaused = false,
+  useFrostedIosHeader = false,
   replyDisplayMode,
+  onTitleLayout,
   onOpenMember,
   onOpenEditTopic,
   onSelectReplyMode,
 }: TopicHeaderProps) {
   return (
-    <View
-      style={[
-        styles.topicHeader,
-        { backgroundColor: colors.card, borderBottomColor: colors.divider },
-      ]}
-    >
+    <View>
+      {useFrostedIosHeader ? (
+        <View
+          pointerEvents="none"
+          style={[styles.liquidHeaderTopCap, { backgroundColor: colors.card }]}
+        />
+      ) : null}
+      <View
+        style={[
+          styles.topicHeader,
+          { backgroundColor: colors.card, borderBottomColor: colors.divider },
+        ]}
+      >
       <View style={styles.authorRow}>
         <Pressable
           disabled={!topic.member?.username}
@@ -65,7 +80,8 @@ export function TopicHeader({
               {topic.member?.isPro ? <ProBadge /> : null}
             </View>
             <Text style={[typography.metadata, { color: colors.textSecondary }]}>
-              {formatRelativeTime(topic.created)} • {topic.replies} 条回复
+              {topic.created ? `${formatRelativeTime(topic.created)} • ` : ''}
+              {topic.replies} 条回复
               {topic.editedText ? ' • 已编辑' : ''}
             </Text>
           </View>
@@ -108,13 +124,26 @@ export function TopicHeader({
         ) : null}
       </View>
 
-      <Text style={[typography.largeTitle, styles.title, { color: colors.textPrimary }]} selectable>
+      <Text
+        onLayout={onTitleLayout}
+        style={[typography.largeTitle, styles.title, { color: colors.textPrimary }]}
+        selectable
+      >
         {topic.title}
       </Text>
 
       {hasBody ? (
         <RichContent content={topic.content} contentRendered={topic.contentRendered} />
       ) : null}
+
+      {isTopicPreview &&
+        (isTopicPaused ? (
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+            网络恢复后将加载完整主题
+          </Text>
+        ) : (
+          <ActivityIndicator color={colors.textSecondary} accessibilityLabel="正在加载主题" />
+        ))}
 
       {topic.supplements && topic.supplements.length > 0 ? (
         <View style={styles.supplementsWrap}>
@@ -125,10 +154,13 @@ export function TopicHeader({
                 styles.supplementBox,
                 {
                   backgroundColor: colors.surface2,
-                  borderLeftColor: colors.brand,
                 },
               ]}
             >
+              <View
+                pointerEvents="none"
+                style={[styles.supplementAccent, { backgroundColor: colors.brand }]}
+              />
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
                 附言 {idx + 1} • {formatRelativeTime(sup.created)}
               </Text>
@@ -149,6 +181,7 @@ export function TopicHeader({
           options={REPLY_MODE_OPTIONS}
           style={styles.replyModeNative}
         />
+      </View>
       </View>
     </View>
   );

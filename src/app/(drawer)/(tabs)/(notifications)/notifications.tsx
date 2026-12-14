@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useFocusEffect } from 'expo-router';
 import React, { useCallback, useMemo } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DefaultTabBar, Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,12 +19,16 @@ import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { NotificationRow } from '@/components/NotificationRow';
 import { SafeScreen } from '@/components/SafeScreen';
+import { useOpenTopic } from '@/hooks/useOpenTopic';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { syncAppBadgeCount } from '@/services/backgroundNotifications';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
+import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
+import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 /** NodeSeek 站内提醒只有「回复我的 / @我的 / 私信」三类 */
@@ -50,7 +54,6 @@ export default function NotificationsScreen() {
   const {
     data,
     isLoading,
-    isRefetching,
     isFetchingNextPage,
     hasNextPage,
     error,
@@ -170,13 +173,16 @@ export default function NotificationsScreen() {
     [colors.brand, markAllMutation],
   );
 
+  const openTopic = useOpenTopic();
+
   const handlePressItem = useCallback(
     (item: NotificationItem) => {
+      if (isDrawerGestureBlockingTap()) return;
       if (item.isUnread && item.tab !== 'message') {
         markOneMutation.mutate(item);
       }
       if (item.topicId) {
-        router.push({ pathname: '/topic/[id]', params: { id: String(item.topicId) } });
+        openTopic(item.topicId);
         return;
       }
       if (item.tab === 'message') {
@@ -196,15 +202,20 @@ export default function NotificationsScreen() {
         }
       }
     },
-    [markOneMutation],
+    [markOneMutation, openTopic],
   );
 
-  const handleRefresh = useCallback(() => {
-    void refetch();
+  const handleRefresh = useCallback(async () => {
+    const tasks: Promise<unknown>[] = [refetch()];
     if (hasWebSession) {
-      void refetchUnreadCounts();
+      tasks.push(refetchUnreadCounts());
     }
+    await Promise.allSettled(tasks);
   }, [hasWebSession, refetch, refetchUnreadCounts]);
+
+  const { refreshControl } = usePullToRefresh({
+    onRefresh: handleRefresh,
+  });
 
   const renderTabBar = useCallback(
     (props: TabBarRenderProps) => (
@@ -264,6 +275,7 @@ export default function NotificationsScreen() {
         headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
         onTabChange={() => {
           void Haptics.selectionAsync();
+          scheduleTabBarScrollSync();
         }}
       >
         {NOTIFICATION_TABS.map((tab) => {
@@ -285,13 +297,7 @@ export default function NotificationsScreen() {
                   viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
                   { paddingBottom: insets.bottom + spacing.lg },
                 ]}
-                refreshControl={
-                  <RefreshControl
-                    refreshing={isRefetching && !isFetchingNextPage}
-                    onRefresh={handleRefresh}
-                    tintColor={colors.brand}
-                  />
-                }
+                refreshControl={refreshControl}
                 ListHeaderComponent={
                   olderUnreadCount > 0 ? (
                     <View
@@ -350,7 +356,7 @@ export default function NotificationsScreen() {
                       title="加载提醒失败"
                       description={error instanceof Error ? error.message : '请稍后重试'}
                       actionLabel="重试"
-                      onAction={handleRefresh}
+                      onAction={() => void handleRefresh()}
                     />
                   ) : (
                     <EmptyState

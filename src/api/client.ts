@@ -98,6 +98,13 @@ const runtimeConfig: ClientRuntimeConfig = {
   csrfToken: null,
 };
 
+let prefetchBlockedUntil = 0;
+const PREFETCH_COOLDOWN_MS = 60_000;
+
+export function canPrefetchFeed(): boolean {
+  return Date.now() >= prefetchBlockedUntil;
+}
+
 export function configureApiClient(next: Partial<ClientRuntimeConfig>) {
   Object.assign(runtimeConfig, next);
   if (next.webSession?.csrfToken) {
@@ -529,10 +536,12 @@ export async function requestWebWithMeta(
   }
 
   if (status === 429) {
+    prefetchBlockedUntil = Date.now() + PREFETCH_COOLDOWN_MS;
     throw new NodeSeekApiError('请求过于频繁，请稍后再试', 429, 'RATE_LIMITED');
   }
 
   if (isCloudflareChallengeHtml(responseText, cfMitigated)) {
+    prefetchBlockedUntil = Date.now() + PREFETCH_COOLDOWN_MS;
     throw new NodeSeekApiError(
       '站点触发了安全验证，请打开网页登录/验证页面完成后重试',
       status || 403,

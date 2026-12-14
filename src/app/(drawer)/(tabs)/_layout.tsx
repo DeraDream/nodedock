@@ -15,6 +15,7 @@ import {
 } from '@/services/backgroundNotifications';
 import { useAuth } from '@/store/AuthProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { scheduleTabBarScrollSync, SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 
 const TOP_LEVEL_TAB_SEGMENTS = new Set(['index', 'nodes', 'notifications', 'me', 'search']);
 
@@ -64,6 +65,13 @@ export default function TabsLayout() {
     }
   }
 
+  const routeSignature = segments.join('/');
+  const isTabsActive = segments[1] === '(tabs)';
+  useEffect(() => {
+    if (!isTabsActive || isTabBarHidden) return;
+    scheduleTabBarScrollSync();
+  }, [isTabsActive, isTabBarHidden, routeSignature]);
+
   const inactiveColor = colors.isDark ? '#6E7176' : '#A6AAB2';
   const activeColor = colors.brand;
   const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
@@ -95,6 +103,7 @@ export default function TabsLayout() {
     >
       <NativeTabs
       hidden={isTabBarHidden}
+      minimizeBehavior={SUPPORTS_TAB_BAR_MINIMIZE ? 'onScrollDown' : undefined}
       labelVisibilityMode="labeled"
       tintColor={activeColor}
       backgroundColor={useLiquidGlass ? undefined : colors.tabBarBg}

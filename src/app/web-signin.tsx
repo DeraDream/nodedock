@@ -47,7 +47,12 @@ function isAllowedSigninUrl(rawUrl: string): boolean {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
-    return isNodeSeekHost(host) || isCloudflareHost(host);
+    if (!(isNodeSeekHost(host) || isCloudflareHost(host))) return false;
+    const path = parsed.pathname.toLowerCase();
+    if (path.includes('signup') || path.includes('sign-up') || path.includes('register')) {
+      return false;
+    }
+    return true;
   } catch (err) {
     // 非法 URL 字符串直接拒绝放行（安全：fail-closed）
     logger.debug('[web-signin] Rejected unparseable URL:', rawUrl, err);

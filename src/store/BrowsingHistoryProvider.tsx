@@ -17,11 +17,22 @@ interface BrowsingHistoryContextValue {
   clearHistory: () => Promise<void>;
 }
 
+type BrowsingHistoryActionsContextValue = Pick<
+  BrowsingHistoryContextValue,
+  'recordTopicView' | 'removeHistoryItem' | 'clearHistory'
+>;
+
 const MAX_HISTORY_ITEMS = 200;
 
 const BrowsingHistoryContext = createContext<BrowsingHistoryContextValue>({
   items: [],
   isLoaded: false,
+  recordTopicView: () => {},
+  removeHistoryItem: () => {},
+  clearHistory: async () => {},
+});
+
+const BrowsingHistoryActionsContext = createContext<BrowsingHistoryActionsContextValue>({
   recordTopicView: () => {},
   removeHistoryItem: () => {},
   clearHistory: async () => {},
@@ -196,6 +207,15 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
     await setScopedPrefItem(STORAGE_KEYS.BROWSING_HISTORY, accountKey, JSON.stringify([]));
   }, [accountKey]);
 
+  const actionsValue = useMemo<BrowsingHistoryActionsContextValue>(
+    () => ({
+      recordTopicView,
+      removeHistoryItem,
+      clearHistory,
+    }),
+    [recordTopicView, removeHistoryItem, clearHistory],
+  );
+
   const value = useMemo<BrowsingHistoryContextValue>(
     () => ({
       items,
@@ -208,10 +228,16 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
   );
 
   return (
-    <BrowsingHistoryContext.Provider value={value}>{children}</BrowsingHistoryContext.Provider>
+    <BrowsingHistoryActionsContext.Provider value={actionsValue}>
+      <BrowsingHistoryContext.Provider value={value}>{children}</BrowsingHistoryContext.Provider>
+    </BrowsingHistoryActionsContext.Provider>
   );
 }
 
 export function useBrowsingHistory() {
   return useContext(BrowsingHistoryContext);
+}
+
+export function useBrowsingHistoryActions() {
+  return useContext(BrowsingHistoryActionsContext);
 }

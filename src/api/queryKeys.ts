@@ -11,6 +11,8 @@ export const queryKeys = {
     [...queryKeys.nodes(), nodeName, 'topics', isAuthenticated ? 'authed' : 'anon'] as const,
   topics: () => [...queryKeys.all, 'topic'] as const,
   topic: (topicId: number) => [...queryKeys.topics(), topicId] as const,
+  topicPreview: (topicId: number, accountKey: string) =>
+    [...queryKeys.topics(), topicId, 'preview', accountKey] as const,
   topicActionState: (topicId: number) => [...queryKeys.topics(), topicId, 'actionState'] as const,
   topicReplies: (topicId: number, isAuthenticated: boolean) =>
     [...queryKeys.topics(), topicId, 'replies', isAuthenticated ? 'authed' : 'anon'] as const,

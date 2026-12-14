@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
+import { deletePrefItem, getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
 
 export interface BlockedUserRecord {
   username: string;
@@ -34,6 +34,7 @@ interface ModerationContextValue {
   unhideTopic: (topicId: number) => Promise<void>;
   hideReply: (replyId: number) => Promise<void>;
   acceptEula: () => Promise<void>;
+  resetEula: () => Promise<void>;
   clearAllModeration: () => Promise<void>;
 }
 
@@ -73,6 +74,7 @@ const ModerationContext = createContext<ModerationContextValue>({
   unhideTopic: async () => {},
   hideReply: async () => {},
   acceptEula: async () => {},
+  resetEula: async () => {},
   clearAllModeration: async () => {},
 });
 
@@ -282,6 +284,11 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
     await setPrefItem(STORAGE_KEYS.EULA_ACCEPTED, 'true');
   }, []);
 
+  const resetEula = useCallback(async () => {
+    setEulaAccepted(false);
+    await deletePrefItem(STORAGE_KEYS.EULA_ACCEPTED);
+  }, []);
+
   const clearAllModeration = useCallback(async () => {
     await persistState(EMPTY_STATE);
   }, [persistState]);
@@ -302,6 +309,7 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
       unhideTopic,
       hideReply,
       acceptEula,
+      resetEula,
       clearAllModeration,
     }),
     [
@@ -319,6 +327,7 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
       unhideTopic,
       hideReply,
       acceptEula,
+      resetEula,
       clearAllModeration,
     ],
   );

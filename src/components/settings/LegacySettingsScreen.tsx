@@ -33,6 +33,7 @@ import { useModeration } from '@/store/ModerationProvider';
 import { useNodeImageConfig } from '@/store/NodeImageProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/tokens';
+import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -67,7 +68,7 @@ export function LegacySettingsScreen() {
     hasBuiltInService: imageServiceHasBuiltIn,
   } = useImageService();
   const { isConfigured: nodeImageConfigured } = useNodeImageConfig();
-  const { blockedUsers, hiddenTopics } = useModeration();
+  const { blockedUsers, hiddenTopics, clearAllModeration, resetEula } = useModeration();
   const moderationCount = blockedUsers.length + hiddenTopics.length;
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
   const queryClient = useQueryClient();
@@ -84,6 +85,17 @@ export function LegacySettingsScreen() {
         },
       },
     ]);
+  };
+
+  const handleDeleteAccount = () => {
+    confirmDeleteAccount(async () => {
+      await eraseLocalAccount({
+        logout,
+        queryClient,
+        clearModeration: clearAllModeration,
+        resetEula,
+      });
+    });
   };
 
   const handleOpenSignin = () => {
@@ -298,6 +310,7 @@ export function LegacySettingsScreen() {
           onCheckUpdate={() => void handleCheckUpdate()}
           isAuthenticated={isAuthenticated}
           onLogout={handleLogout}
+          onDeleteAccount={handleDeleteAccount}
         />
       </ScrollView>
     </SafeScreen>

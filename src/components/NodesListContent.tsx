@@ -2,8 +2,8 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import { LegendList } from '@legendapp/list/react-native';
 import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAllNodes, type NodeSummary } from '@/api';
@@ -12,9 +12,11 @@ import { FilterPills, type FilterPillOption } from '@/components/FilterPills';
 import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { SafeScreen } from '@/components/SafeScreen';
+import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
+import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 
 type NodeSeekBoardGroupKey = 'all' | 'discuss' | 'tech' | 'market' | 'community';
 
@@ -53,7 +55,7 @@ export function NodesListContent({
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(NODES_PAGE_SIZE);
 
-  const { data: allNodes = [], isLoading, isRefetching, error, refetch } = useAllNodes();
+  const { data: allNodes = [], isLoading, error, refetch } = useAllNodes();
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
 
@@ -62,10 +64,16 @@ export function NodesListContent({
     setVisibleCount(NODES_PAGE_SIZE);
   }, []);
 
-  const handleSelectCategory = useCallback((key: string) => {
-    setCategory(key as NodeSeekBoardGroupKey);
-    setVisibleCount(NODES_PAGE_SIZE);
-  }, []);
+  const handleSelectCategory = useCallback(
+    (key: string) => {
+      setCategory(key as NodeSeekBoardGroupKey);
+      setVisibleCount(NODES_PAGE_SIZE);
+      if (!isSplitPrimary) {
+        scheduleTabBarScrollSync();
+      }
+    },
+    [isSplitPrimary],
+  );
 
   const displayedNodes = useMemo<NodeSummary[]>(() => {
     if (trimmedQuery.length > 0) {
@@ -91,16 +99,27 @@ export function NodesListContent({
   );
   const hasMoreNodes = visibleNodes.length < displayedNodes.length;
 
+  const hadVisibleNodesRef = useRef(visibleNodes.length > 0);
+  useEffect(() => {
+    const hasNodes = visibleNodes.length > 0;
+    if (!isSplitPrimary && hasNodes && !hadVisibleNodesRef.current) {
+      scheduleTabBarScrollSync();
+    }
+    hadVisibleNodesRef.current = hasNodes;
+  }, [isSplitPrimary, visibleNodes.length]);
+
   const handleLoadMore = useCallback(() => {
     if (hasMoreNodes) {
       setVisibleCount((prev) => prev + NODES_PAGE_SIZE);
     }
   }, [hasMoreNodes]);
 
-  const handleRefresh = useCallback(() => {
+  const handleRefresh = useCallback(async () => {
     setVisibleCount(NODES_PAGE_SIZE);
-    void refetch();
+    await refetch();
   }, [refetch]);
+
+  const { refreshControl } = usePullToRefresh({ onRefresh: handleRefresh });
 
   const handleOpenNode = useCallback(
     (node: NodeSummary) => {
@@ -178,13 +197,7 @@ export function NodesListContent({
             styles.listContent,
             { paddingBottom: insets.bottom + spacing.xl },
           ]}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefetching}
-              onRefresh={handleRefresh}
-              tintColor={colors.brand}
-            />
-          }
+          refreshControl={refreshControl}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.4}
           ListFooterComponent={

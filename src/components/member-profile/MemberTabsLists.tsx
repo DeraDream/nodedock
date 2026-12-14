@@ -1,8 +1,14 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import React from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, Text, View } from 'react-native';
+import React, { type ReactElement } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  Text,
+  View,
+  type RefreshControlProps,
+} from 'react-native';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 
 import type { MemberReplyItem, NodeSummary, TopicSummary } from '@/api';
@@ -10,6 +16,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { MemberReplyRow } from '@/components/MemberReplyRow';
 import { TopicCard } from '@/components/TopicCard';
+import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import type { BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
 import type { ViewMode } from '@/theme/ThemeProvider';
 import { spacing, typography, type AppColors } from '@/theme/tokens';
@@ -37,7 +44,7 @@ export interface MemberTopicsTabProps {
   isFetchingMoreTopics: boolean;
   hasMoreTopics: boolean;
   topicsError: unknown;
-  onRefreshMember: () => void;
+  refreshControl?: ReactElement<RefreshControlProps>;
   onRefetchTopics: () => void;
   onFetchMoreTopics: () => void;
   onUnblockUser: (username: string) => void;
@@ -63,7 +70,7 @@ export function MemberTopicsTab({
   isFetchingMoreTopics,
   hasMoreTopics,
   topicsError,
-  onRefreshMember,
+  refreshControl,
   onRefetchTopics,
   onFetchMoreTopics,
   onUnblockUser,
@@ -81,16 +88,7 @@ export function MemberTopicsTab({
         viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
         { paddingBottom: bottomInset + spacing.xl },
       ]}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefetchingTopics && !isFetchingMoreTopics}
-          onRefresh={() => {
-            onRefreshMember();
-            onRefetchTopics();
-          }}
-          tintColor={colors.brand}
-        />
-      }
+      refreshControl={refreshControl}
       renderItem={({ item }) => (
         <TopicCard
           topic={item}
@@ -117,8 +115,8 @@ export function MemberTopicsTab({
               toastSuccess(`已取消屏蔽 @${targetUsername}`);
             }}
           />
-        ) : isLoadingMember || isLoadingTopics ? (
-          <EmptyState loading title="正在加载主题..." />
+        ) : isLoadingMember || isLoadingTopics || isRefetchingTopics ? (
+          <TopicListSkeleton count={6} showPreview={false} />
         ) : topicsError ? (
           <EmptyState
             icon="cloud-offline-outline"
@@ -224,7 +222,7 @@ export interface MemberRepliesTabProps {
   isFetchingMoreReplies: boolean;
   hasMoreReplies: boolean;
   repliesError: unknown;
-  onRefreshMember: () => void;
+  refreshControl?: ReactElement<RefreshControlProps>;
   onRefetchReplies: () => void;
   onFetchMoreReplies: () => void;
   onUnblockUser: (username: string) => void;
@@ -243,11 +241,10 @@ export function MemberRepliesTab({
   targetUsername,
   isLoadingMember,
   isLoadingReplies,
-  isRefetchingReplies,
   isFetchingMoreReplies,
   hasMoreReplies,
   repliesError,
-  onRefreshMember,
+  refreshControl,
   onRefetchReplies,
   onFetchMoreReplies,
   onUnblockUser,
@@ -264,16 +261,7 @@ export function MemberRepliesTab({
         viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
         { paddingBottom: bottomInset + spacing.xl },
       ]}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefetchingReplies && !isFetchingMoreReplies}
-          onRefresh={() => {
-            onRefreshMember();
-            onRefetchReplies();
-          }}
-          tintColor={colors.brand}
-        />
-      }
+      refreshControl={refreshControl}
       renderItem={({ item }) => <MemberReplyRow item={item} onPress={onOpenReplyTopic} />}
       onEndReached={() => {
         if (hasMoreReplies && !isFetchingMoreReplies) {
@@ -346,6 +334,7 @@ export interface FavoriteTopicsTabProps {
   isFetchingMoreFavTopics: boolean;
   hasMoreFavTopics: boolean;
   favTopicsError: unknown;
+  refreshControl?: ReactElement<RefreshControlProps>;
   onRefetchFavTopics: () => void;
   onFetchMoreFavTopics: () => void;
   onOpenTopic: (topic: TopicSummary) => void;
@@ -363,6 +352,7 @@ export function FavoriteTopicsTab({
   isFetchingMoreFavTopics,
   hasMoreFavTopics,
   favTopicsError,
+  refreshControl,
   onRefetchFavTopics,
   onFetchMoreFavTopics,
   onOpenTopic,
@@ -379,17 +369,7 @@ export function FavoriteTopicsTab({
         viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
         { paddingBottom: bottomInset + spacing.xl },
       ]}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefetchingFavTopics && !isFetchingMoreFavTopics}
-          onRefresh={() => {
-            if (hasWebSession) {
-              onRefetchFavTopics();
-            }
-          }}
-          tintColor={colors.brand}
-        />
-      }
+      refreshControl={refreshControl}
       renderItem={({ item }) => (
         <TopicCard
           topic={item}
@@ -413,8 +393,8 @@ export function FavoriteTopicsTab({
             actionLabel="前往网页登录"
             onAction={() => router.push({ pathname: '/web-signin', params: { mode: 'web' } })}
           />
-        ) : isLoadingFavTopics ? (
-          <EmptyState loading title="正在加载收藏的主题..." />
+        ) : isLoadingFavTopics || isRefetchingFavTopics ? (
+          <TopicListSkeleton count={6} showPreview={false} />
         ) : favTopicsError ? (
           <EmptyState
             icon="cloud-offline-outline"
@@ -455,6 +435,7 @@ export interface FavoriteNodesTabProps {
   isLoadingFavNodes: boolean;
   isRefetchingFavNodes: boolean;
   favNodesError: unknown;
+  refreshControl?: ReactElement<RefreshControlProps>;
   onRefetchFavNodes: () => void;
   onOpenNode: (nodeName: string) => void;
 }
@@ -465,8 +446,8 @@ export function FavoriteNodesTab({
   hasWebSession,
   favNodes,
   isLoadingFavNodes,
-  isRefetchingFavNodes,
   favNodesError,
+  refreshControl,
   onRefetchFavNodes,
   onOpenNode,
 }: FavoriteNodesTabProps) {
@@ -481,17 +462,7 @@ export function FavoriteNodesTab({
         styles.favNodesContent,
         { paddingBottom: bottomInset + spacing.xl },
       ]}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefetchingFavNodes}
-          onRefresh={() => {
-            if (hasWebSession) {
-              onRefetchFavNodes();
-            }
-          }}
-          tintColor={colors.brand}
-        />
-      }
+      refreshControl={refreshControl}
       renderItem={({ item }: { item: NodeSummary }) => (
         <FavoriteNodeRow node={item} onPress={onOpenNode} />
       )}
@@ -606,7 +577,7 @@ export function BrowsingHistoryTab({
       )}
       ListEmptyComponent={
         !isHistoryLoaded ? (
-          <EmptyState loading title="正在加载浏览历史..." />
+          <TopicListSkeleton count={6} showPreview={false} />
         ) : (
           <EmptyState
             icon="time-outline"

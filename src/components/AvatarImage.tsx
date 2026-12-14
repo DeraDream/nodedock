@@ -65,6 +65,7 @@ export function AvatarImage({
   return (
     <Image
       source={source}
+      recyclingKey={uri}
       style={style}
       contentFit={contentFit}
       transition={transition}

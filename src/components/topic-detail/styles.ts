@@ -16,6 +16,13 @@ export const styles = StyleSheet.create({
   listContent: {
     paddingBottom: spacing.xl,
   },
+  liquidHeaderTopCap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: '100%',
+    height: 300,
+  },
   topicHeader: {
     padding: spacing.lg,
     gap: spacing.md,
@@ -66,10 +73,20 @@ export const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   supplementBox: {
-    padding: spacing.md,
+    position: 'relative',
+    overflow: 'hidden',
+    paddingVertical: spacing.md,
+    paddingRight: spacing.md,
+    paddingLeft: spacing.md + 3,
     borderRadius: radius.md,
-    borderLeftWidth: 3,
     gap: 4,
+  },
+  supplementAccent: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
   },
   repliesDivider: {
     flexDirection: 'row',

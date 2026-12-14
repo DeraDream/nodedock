@@ -8,6 +8,7 @@ import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-rean
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { isAbortError, NodeSeekApiError } from '@/api';
+import { AgreementGate } from '@/components/AgreementGate';
 import { Base64DecodeHost } from '@/components/Base64DecodeModal';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
 import { useDuo } from '@/hooks/useDuo';
@@ -34,16 +35,19 @@ SplashScreen.setOptions({
   duration: 220,
 });
 
-function RootNavigator() {
-  const { colors, isThemeReady } = useAppTheme();
-  const { isDuo } = useDuo();
-  const navigationBackgroundColor = isDuo ? colors.card : colors.canvas;
-
+function AppBackgroundEffects() {
   useNetworkRecovery();
   useAutoCheckin();
   useHotTopicsWidgetSync();
   useNodeTopicsWidgetSync();
   useNotificationResponseHandler();
+  return null;
+}
+
+function RootNavigator() {
+  const { colors, isThemeReady } = useAppTheme();
+  const { isDuo } = useDuo();
+  const navigationBackgroundColor = isDuo ? colors.card : colors.canvas;
 
   useEffect(() => {
     if (isThemeReady) {
@@ -134,6 +138,8 @@ function RootNavigator() {
       </Stack>
       <Base64DecodeHost />
       <NodeSeekWebActionHost />
+      <AgreementGate />
+      <AppBackgroundEffects />
     </ThemeProvider>
   );
 }

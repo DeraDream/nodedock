@@ -68,7 +68,8 @@ import {
   toggleNativePrivacyLock,
   type PrivacyLockGracePeriod,
 } from '@/utils/cookieBridge';
-import { openSupportForm } from '@/utils/moderationActions';
+import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
+import { openSupportForm, SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -131,6 +132,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setExternalLinkMode,
   } = useAppTheme();
   const { isAuthenticated, authMode, logout } = useAuth();
+  const { clearAllModeration, resetEula } = useModeration();
   const { data: member } = useCurrentMember();
   const {
     enabled: imageServiceEnabled,
@@ -653,8 +655,20 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
           {/* MARK: 关于 */}
           <Section
             title="关于"
-            footer={<Text>NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。</Text>}
+            footer={
+              <Text>
+                联系 {SUPPORT_EMAIL}。开发者会在 24 小时内移除违规内容，并处理发布该内容的用户。NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
+              </Text>
+            }
           >
+            <SettingsLinkRow
+              title="举报不良内容"
+              systemName="envelope.fill"
+              color="red"
+              value={SUPPORT_EMAIL}
+              external
+              onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`)}
+            />
             <SettingsLinkRow
               title="反馈与举报"
               systemName="bubble.left.and.exclamationmark.bubble.right.fill"
@@ -683,6 +697,26 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
           </Section>
 
           {/* MARK: 退出登录 */}
+          <Section>
+            <Button
+              role="destructive"
+              onPress={() =>
+                confirmDeleteAccount(async () => {
+                  await eraseLocalAccount({
+                    logout,
+                    queryClient,
+                    clearModeration: clearAllModeration,
+                    resetEula,
+                  });
+                })
+              }
+            >
+              <HStack spacing={12}>
+                <SettingsIcon systemName="trash.fill" color="red" />
+                <Text modifiers={[foregroundStyle('#FF3B30')]}>删除账号</Text>
+              </HStack>
+            </Button>
+          </Section>
           {isAuthenticated ? (
             <Section>
               <Button role="destructive" onPress={handleLogout}>

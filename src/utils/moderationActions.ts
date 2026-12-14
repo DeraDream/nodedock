@@ -4,6 +4,7 @@ import { ActionSheetIOS, Alert, Platform } from 'react-native';
 import { openExternalUrl } from '@/utils/externalLink';
 
 export const SUPPORT_FORM_URL = 'https://tally.so/r/NqWKLp';
+export const SUPPORT_EMAIL = 'yaog6700@gmail.com';
 
 export const REPORT_REASONS = [
   '垃圾广告或推广信息',
