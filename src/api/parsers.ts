@@ -812,7 +812,9 @@ export function parseNodeSeekPostListHtml(
         : fallbackNode;
 
     const isPinned =
-      /href=["']#pin["']|title=["']置顶["']|\bpined\b/i.test(block);
+      /(?:xlink:)?href=["']#pin(?:-[a-z]+)?["']|name=["']pin["']|title=["']置顶["']|\bpined\b|\bpinned\b/i.test(
+        block,
+      );
     const lockMatch = block.match(/href=["']#lock["'][\s\S]{0,120}?<\/svg>\s*(\d+)?/i);
     const isLocked = Boolean(lockMatch);
     const requiredReadingLevel = lockMatch?.[1] ? Number(lockMatch[1]) : undefined;
@@ -1081,6 +1083,7 @@ export function parseNodeSeekPostPageHtml(
         isLiked: Boolean(c.upvoted),
         isPoster: Boolean(c.poster?.isOp),
         isHot: Boolean(c.hot),
+        isPinned: Boolean(c.pined),
         signature: c.signature ? stripHtml(c.signature) : undefined,
         member: {
           id: uid,

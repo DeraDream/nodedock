@@ -1,7 +1,8 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
+import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { stripHtml, type TopicSummary } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
@@ -32,8 +33,9 @@ export function TopicCard({
   timestampLabel,
   selected = false,
 }: TopicCardProps) {
-  const { colors, viewMode, typography } = useAppTheme();
+  const { colors, accentColor, viewMode, typography } = useAppTheme();
   const isCard = viewMode === 'card';
+  const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
   const previewText = showPreview
     ? (topic.content || stripHtml(topic.contentRendered)).replace(/\s+/g, ' ').trim()
     : '';
@@ -113,6 +115,24 @@ export function TopicCard({
 
         <View style={styles.spacer} />
 
+        {topic.isLocked ? (
+          <View style={[styles.lockPill, { backgroundColor: `${colors.alert}16` }]}>
+            {Platform.OS === 'ios' ? (
+              <SymbolView name="lock.fill" size={10} tintColor={colors.alert} />
+            ) : (
+              <Ionicons name="lock-closed" size={10} color={colors.alert} />
+            )}
+            {topic.requiredReadingLevel ? (
+              <Text
+                style={[styles.lockLevelText, { color: colors.alert }]}
+                maxFontSizeMultiplier={1.2}
+              >
+                {`Lv.${topic.requiredReadingLevel}`}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+
         {topic.node ? (
           <Pressable
             hitSlop={8}
@@ -136,10 +156,36 @@ export function TopicCard({
         ) : null}
       </View>
 
-      {/* Title */}
-      <Text style={[typography.postTitle, { color: colors.textPrimary }]} numberOfLines={2}>
-        {topic.title}
-      </Text>
+      {/* Title with optional 45°-tilted Pinned Pushpin Badge */}
+      {topic.isPinned ? (
+        <View style={styles.pinnedTitleRow}>
+          <View
+            accessibilityLabel="置顶"
+            style={[styles.pinBadge, { backgroundColor: `${pinColor}1A` }]}
+          >
+            {Platform.OS === 'ios' ? (
+              <SymbolView
+                name="pin.fill"
+                size={11.5}
+                tintColor={pinColor}
+                style={styles.pinIcon}
+              />
+            ) : (
+              <Ionicons name="pin" size={12} color={pinColor} style={styles.pinIcon} />
+            )}
+          </View>
+          <Text
+            style={[typography.postTitle, styles.pinnedTitleText, { color: colors.textPrimary }]}
+            numberOfLines={2}
+          >
+            {topic.title}
+          </Text>
+        </View>
+      ) : (
+        <Text style={[typography.postTitle, { color: colors.textPrimary }]} numberOfLines={2}>
+          {topic.title}
+        </Text>
+      )}
 
       {/* Optional Body Preview */}
       {previewText.length > 0 ? (
@@ -225,6 +271,38 @@ const styles = StyleSheet.create({
   },
   spacer: {
     flex: 1,
+  },
+  pinnedTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  pinBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  pinIcon: {
+    transform: [{ rotate: '45deg' }],
+  },
+  pinnedTitleText: {
+    flex: 1,
+  },
+  lockPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: radius.soft,
+  },
+  lockLevelText: {
+    fontSize: 11,
+    fontWeight: '700',
+    lineHeight: 14,
   },
   nodePill: {
     paddingHorizontal: 8,

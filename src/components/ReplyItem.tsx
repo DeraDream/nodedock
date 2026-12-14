@@ -1,7 +1,8 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
+import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Reply } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
@@ -89,7 +90,8 @@ function ReplyItemBody({
   onReportReply,
   onBlockAuthor,
 }: ReplyItemProps) {
-  const { colors, typography } = useAppTheme();
+  const { colors, accentColor, typography } = useAppTheme();
+  const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
   const displayThanks = thanksCount ?? reply.thanks ?? 0;
   const quoteFontSize = Math.max(12, (typography.body.fontSize ?? 16) - 2);
   const quoteLineHeight = Math.round(quoteFontSize * 1.45);
@@ -249,6 +251,24 @@ function ReplyItemBody({
               <View style={[styles.threadOpBadge, { backgroundColor: `${colors.brand}1E` }]}>
                 <Text style={[styles.threadOpText, { color: colors.brand }]} maxFontSizeMultiplier={1.35}>
                   楼主
+                </Text>
+              </View>
+            ) : null}
+
+            {reply.isPinned ? (
+              <View style={[styles.pinReplyBadge, { backgroundColor: `${pinColor}1A` }]}>
+                {Platform.OS === 'ios' ? (
+                  <SymbolView
+                    name="pin.fill"
+                    size={9.5}
+                    tintColor={pinColor}
+                    style={styles.pinReplyIcon}
+                  />
+                ) : (
+                  <Ionicons name="pin" size={10} color={pinColor} style={styles.pinReplyIcon} />
+                )}
+                <Text style={[styles.pinReplyText, { color: pinColor }]} maxFontSizeMultiplier={1.3}>
+                  置顶
                 </Text>
               </View>
             ) : null}
@@ -475,6 +495,24 @@ function ReplyItemBody({
             <View style={[styles.opBadge, { backgroundColor: colors.brand }]}>
               <Text style={styles.opText} maxFontSizeMultiplier={1.35}>
                 OP
+              </Text>
+            </View>
+          ) : null}
+
+          {reply.isPinned ? (
+            <View style={[styles.pinReplyBadge, { backgroundColor: `${pinColor}1A` }]}>
+              {Platform.OS === 'ios' ? (
+                <SymbolView
+                  name="pin.fill"
+                  size={9.5}
+                  tintColor={pinColor}
+                  style={styles.pinReplyIcon}
+                />
+              ) : (
+                <Ionicons name="pin" size={10} color={pinColor} style={styles.pinReplyIcon} />
+              )}
+              <Text style={[styles.pinReplyText, { color: pinColor }]} maxFontSizeMultiplier={1.3}>
+                置顶
               </Text>
             </View>
           ) : null}
@@ -735,6 +773,21 @@ const styles = StyleSheet.create({
   opText: {
     color: '#FFFFFF',
     fontSize: 10,
+    fontWeight: '700',
+  },
+  pinReplyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+  },
+  pinReplyIcon: {
+    transform: [{ rotate: '45deg' }],
+  },
+  pinReplyText: {
+    fontSize: 10.5,
     fontWeight: '700',
   },
   dot: {

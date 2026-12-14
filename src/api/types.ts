@@ -130,6 +130,7 @@ export interface Reply {
   isLiked?: boolean;
   isPoster?: boolean;
   isHot?: boolean;
+  isPinned?: boolean;
   signature?: string;
   badges?: string[];
   member: {
