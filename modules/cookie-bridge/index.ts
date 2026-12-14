@@ -54,6 +54,7 @@ interface CookieBridgeNativeModule {
   setBlurInAppSwitcher?(enabled: boolean): Promise<NativePrivacyLockState>;
   showToast?(options: NativeOdysseusToastOptions): void;
   dismissToast?(): void;
+  requestStoreReview?(): Promise<boolean>;
 }
 
 const nativeModule =
@@ -223,4 +224,15 @@ export async function nativeUploadNodeImage(params: {
     params.apiKey,
     params.endpoint,
   );
+}
+
+export async function requestNativeStoreReview(): Promise<boolean> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.requestStoreReview !== 'function') {
+    return false;
+  }
+  try {
+    return await nativeModule.requestStoreReview();
+  } catch {
+    return false;
+  }
 }

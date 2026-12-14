@@ -2,6 +2,7 @@ import ExpoModulesCore
 import Foundation
 import ImageIO
 import LocalAuthentication
+import StoreKit
 import SwiftUI
 import UIKit
 import WebKit
@@ -94,6 +95,27 @@ public class CookieBridgeModule: Module {
           await Self.deleteWebCookie(cookie, from: store)
         }
 
+        promise.resolve(true)
+      }
+    }
+
+    AsyncFunction("requestStoreReview") { (promise: Promise) in
+      Task { @MainActor in
+        let activeScene = UIApplication.shared.connectedScenes
+          .compactMap { $0 as? UIWindowScene }
+          .first { $0.activationState == .foregroundActive }
+          ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+
+        guard let scene = activeScene else {
+          promise.resolve(false)
+          return
+        }
+
+        if #available(iOS 18.0, *) {
+          AppStore.requestReview(in: scene)
+        } else {
+          SKStoreReviewController.requestReview(in: scene)
+        }
         promise.resolve(true)
       }
     }

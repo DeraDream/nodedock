@@ -16,6 +16,7 @@ import { useDuo } from '@/hooks/useDuo';
 import { useNetworkRecovery } from '@/hooks/useNetworkRecovery';
 import { useAutoCheckin } from '@/services/autoCheckin';
 import { useNotificationResponseHandler } from '@/services/backgroundNotifications';
+import { useOneTimeStoreReviewPrompt } from '@/services/storeReview';
 import { AuthProvider } from '@/store/AuthProvider';
 import { BrowsingHistoryProvider } from '@/store/BrowsingHistoryProvider';
 import { HomeTabsProvider } from '@/store/HomeTabsProvider';
@@ -42,6 +43,7 @@ function AppBackgroundEffects() {
   useHotTopicsWidgetSync();
   useNodeTopicsWidgetSync();
   useNotificationResponseHandler();
+  useOneTimeStoreReviewPrompt();
   return null;
 }
 
