@@ -271,12 +271,12 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
   const [knownSizes, setKnownSizes] = useState<Record<string, ImageSize>>({});
 
   const handleMeasureImage = useCallback((uri: string, size: ImageSize) => {
-    const prev = imageSizeCache.get(uri);
-    if (prev && prev.width === size.width && prev.height === size.height) {
-      return;
-    }
     imageSizeCache.set(uri, size);
-    setKnownSizes((curr) => ({ ...curr, [uri]: size }));
+    setKnownSizes((curr) => {
+      const prev = curr[uri];
+      if (prev?.width === size.width && prev.height === size.height) return curr;
+      return { ...curr, [uri]: size };
+    });
   }, []);
 
   const markdown = useMemo(

@@ -28,6 +28,9 @@ import {
 } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
 import { EmptyState } from '@/components/EmptyState';
+import { LinkInsertModal } from '@/components/LinkInsertModal';
+import { MarkdownToolbar } from '@/components/MarkdownToolbar';
+import type { MarkdownFormatAction } from '@/components/MarkdownToolbar.types';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { SafeScreen } from '@/components/SafeScreen';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
@@ -36,8 +39,19 @@ import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
-import { promptEulaConsent } from '@/utils/moderationActions';
 import { logger } from '@/utils/logger';
+import {
+  applyInlineWrap,
+  applySmartNewline,
+  insertAtSelection,
+  insertCodeBlock,
+  insertLink,
+  toggleHeading,
+  toggleLinePrefix,
+  toggleOrderedList,
+  type EditorMutation,
+} from '@/utils/markdownEditorActions';
+import { promptEulaConsent } from '@/utils/moderationActions';
 import {
   insertNodeSeekStickerToken,
   type NodeSeekStickerItem,
@@ -68,9 +82,12 @@ export default function CreateTopicScreen() {
   const [syntax, setSyntax] = useState<'default' | 'markdown'>('markdown');
   const [nodePickerVisible, setNodePickerVisible] = useState(false);
   const [encodeModalOpen, setEncodeModalOpen] = useState(false);
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkInitialLabel, setLinkInitialLabel] = useState('');
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
   const [nodeSearch, setNodeSearch] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [historyFlags, setHistoryFlags] = useState({ canUndo: false, canRedo: false });
 
   const { data: allNodes = [] } = useAllNodes();
   const createTopicMutation = useCreateTopic();
@@ -79,14 +96,169 @@ export default function CreateTopicScreen() {
   const submittingRef = useRef(false);
   const bodyInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const bodySelectionRef = useRef<TextSelectionRange | null>(null);
+  const contentRef = useRef('');
+  const historyStackRef = useRef<string[]>(['']);
+  const historyIndexRef = useRef(0);
 
-  const handleSelectSticker = useCallback((item: NodeSeekStickerItem) => {
-    setContent((prev) => {
-      const next = insertNodeSeekStickerToken(prev, item.token, bodySelectionRef.current);
-      bodySelectionRef.current = { start: next.caretOffset, end: next.caretOffset };
-      return next.text;
+  const pushHistorySnapshot = useCallback((nextText: string) => {
+    const stack = historyStackRef.current;
+    const idx = historyIndexRef.current;
+    if (stack[idx] === nextText) return;
+    const truncated = stack.slice(0, idx + 1);
+    truncated.push(nextText);
+    if (truncated.length > 60) {
+      truncated.shift();
+    }
+    historyStackRef.current = truncated;
+    historyIndexRef.current = truncated.length - 1;
+    setHistoryFlags({
+      canUndo: historyIndexRef.current > 0,
+      canRedo: false,
     });
   }, []);
+
+  const applyBodySelection = useCallback((start: number, end: number) => {
+    bodySelectionRef.current = { start, end };
+    requestAnimationFrame(() => {
+      const input = bodyInputRef.current as
+        | (React.ComponentRef<typeof TextInput> & {
+            setSelection?: (s: number, e: number) => void;
+          })
+        | null;
+      if (typeof input?.setSelection === 'function') {
+        input.setSelection(start, end);
+      } else {
+        input?.setNativeProps?.({ selection: { start, end } });
+      }
+    });
+  }, []);
+
+  const commitBodyMutation = useCallback(
+    (mutation: EditorMutation, focusEditor = true) => {
+      contentRef.current = mutation.text;
+      setContent(mutation.text);
+      pushHistorySnapshot(mutation.text);
+      if (focusEditor) {
+        bodyInputRef.current?.focus();
+      }
+      applyBodySelection(mutation.selection.start, mutation.selection.end);
+    },
+    [applyBodySelection, pushHistorySnapshot],
+  );
+
+  const handleChangeBodyText = useCallback(
+    (nextText: string) => {
+      if (syntax === 'markdown') {
+        const smart = applySmartNewline(contentRef.current, nextText);
+        if (smart) {
+          commitBodyMutation(smart, false);
+          return;
+        }
+      }
+      contentRef.current = nextText;
+      setContent(nextText);
+      pushHistorySnapshot(nextText);
+    },
+    [commitBodyMutation, pushHistorySnapshot, syntax],
+  );
+
+  const handleUndo = useCallback(() => {
+    const idx = historyIndexRef.current;
+    if (idx <= 0) return;
+    const nextIdx = idx - 1;
+    const nextText = historyStackRef.current[nextIdx] ?? '';
+    historyIndexRef.current = nextIdx;
+    contentRef.current = nextText;
+    setContent(nextText);
+    setHistoryFlags({
+      canUndo: nextIdx > 0,
+      canRedo: nextIdx < historyStackRef.current.length - 1,
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    const idx = historyIndexRef.current;
+    const stack = historyStackRef.current;
+    if (idx >= stack.length - 1) return;
+    const nextIdx = idx + 1;
+    const nextText = stack[nextIdx] ?? '';
+    historyIndexRef.current = nextIdx;
+    contentRef.current = nextText;
+    setContent(nextText);
+    setHistoryFlags({
+      canUndo: nextIdx > 0,
+      canRedo: nextIdx < stack.length - 1,
+    });
+  }, []);
+
+  const handleMarkdownAction = useCallback(
+    (action: MarkdownFormatAction) => {
+      const current = contentRef.current;
+      const sel = bodySelectionRef.current;
+
+      if (action === 'link') {
+        const selectedLabel =
+          sel && sel.end > sel.start ? current.slice(sel.start, sel.end).trim() : '';
+        setLinkInitialLabel(selectedLabel);
+        setLinkModalOpen(true);
+        return;
+      }
+
+      let mutation: EditorMutation;
+      switch (action) {
+        case 'heading-1':
+          mutation = toggleHeading(current, sel, 1);
+          break;
+        case 'heading-2':
+          mutation = toggleHeading(current, sel, 2);
+          break;
+        case 'heading-3':
+          mutation = toggleHeading(current, sel, 3);
+          break;
+        case 'bold':
+          mutation = applyInlineWrap(current, sel, '**', '**', '粗体文字');
+          break;
+        case 'italic':
+          mutation = applyInlineWrap(current, sel, '*', '*', '斜体文字');
+          break;
+        case 'strikethrough':
+          mutation = applyInlineWrap(current, sel, '~~', '~~', '删除线文字');
+          break;
+        case 'code':
+          mutation = applyInlineWrap(current, sel, '`', '`', 'code');
+          break;
+        case 'codeblock':
+          mutation = insertCodeBlock(current, sel);
+          break;
+        case 'quote':
+          mutation = toggleLinePrefix(current, sel, '> ');
+          break;
+        case 'unordered-list':
+          mutation = toggleLinePrefix(current, sel, '- ');
+          break;
+        case 'ordered-list':
+          mutation = toggleOrderedList(current, sel);
+          break;
+      }
+      commitBodyMutation(mutation);
+    },
+    [commitBodyMutation],
+  );
+
+  const handleSelectSticker = useCallback(
+    (item: NodeSeekStickerItem) => {
+      const next = insertNodeSeekStickerToken(
+        contentRef.current,
+        item.token,
+        bodySelectionRef.current,
+      );
+      contentRef.current = next.text;
+      setContent(next.text);
+      pushHistorySnapshot(next.text);
+      bodySelectionRef.current = { start: next.caretOffset, end: next.caretOffset };
+    },
+    [pushHistorySnapshot],
+  );
 
   const handleToggleStickerPanel = useCallback(() => {
     void Haptics.selectionAsync();
@@ -105,12 +277,20 @@ export default function CreateTopicScreen() {
     }
   }, [hasWebSession]);
 
-  const handleImageUploaded = useCallback((imageUrl: string) => {
-    setContent((prev) => {
-      if (!prev) return imageUrl;
-      return prev.endsWith('\n') ? `${prev}${imageUrl}` : `${prev}\n${imageUrl}`;
-    });
-  }, []);
+  const handleImageUploaded = useCallback(
+    (imageUrl: string) => {
+      const current = contentRef.current;
+      const nextText = !current
+        ? imageUrl
+        : current.endsWith('\n')
+          ? `${current}${imageUrl}`
+          : `${current}\n${imageUrl}`;
+      contentRef.current = nextText;
+      setContent(nextText);
+      pushHistorySnapshot(nextText);
+    },
+    [pushHistorySnapshot],
+  );
 
   const { isUploading: isUploadingImage, pickAndUpload: pickAndUploadImage } = useNodeImageUpload({
     onUploaded: handleImageUploaded,
@@ -285,7 +465,12 @@ export default function CreateTopicScreen() {
           style={styles.flex}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, spacing.xl) + spacing.lg },
+            {
+              paddingBottom:
+                Math.max(insets.bottom, spacing.xl) +
+                spacing.lg +
+                (Platform.OS === 'ios' && syntax === 'markdown' ? 56 : 0),
+            },
           ]}
           keyboardShouldPersistTaps="handled"
         >
@@ -491,7 +676,7 @@ export default function CreateTopicScreen() {
             <TextInput
               ref={bodyInputRef}
               value={content}
-              onChangeText={setContent}
+              onChangeText={handleChangeBodyText}
               onFocus={() => setStickerPanelOpen(false)}
               onSelectionChange={(e) => {
                 bodySelectionRef.current = e.nativeEvent.selection;
@@ -550,17 +735,55 @@ export default function CreateTopicScreen() {
             onClose={() => setStickerPanelOpen(false)}
             bottomInset={Math.max(insets.bottom, 8)}
           />
+        ) : Platform.OS !== 'ios' && syntax === 'markdown' ? (
+          <MarkdownToolbar
+            onAction={handleMarkdownAction}
+            onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUploadImage() : undefined}
+            isUploadingImage={isUploadingImage}
+            showUploadImage={ENABLE_IMAGE_UPLOAD}
+            onToggleStickerPanel={handleToggleStickerPanel}
+            stickerPanelOpen={stickerPanelOpen}
+            onOpenBase64={() => setEncodeModalOpen(true)}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            canUndo={historyFlags.canUndo}
+            canRedo={historyFlags.canRedo}
+            onDismissKeyboard={() => Keyboard.dismiss()}
+          />
         ) : null}
         <Base64EncodeModal
           visible={encodeModalOpen}
           onClose={() => setEncodeModalOpen(false)}
           onConfirm={(encoded) => {
-            setContent((prev) =>
-              prev && !/\s$/.test(prev) ? `${prev} ${encoded}` : `${prev}${encoded}`,
-            );
+            commitBodyMutation(insertAtSelection(contentRef.current, bodySelectionRef.current, encoded));
+          }}
+        />
+        <LinkInsertModal
+          visible={linkModalOpen}
+          initialLabel={linkInitialLabel}
+          onClose={() => setLinkModalOpen(false)}
+          onConfirm={(label, url) => {
+            commitBodyMutation(insertLink(contentRef.current, bodySelectionRef.current, label, url));
           }}
         />
       </KeyboardAvoidingView>
+
+      {Platform.OS === 'ios' && syntax === 'markdown' && !stickerPanelOpen ? (
+        <MarkdownToolbar
+          onAction={handleMarkdownAction}
+          onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUploadImage() : undefined}
+          isUploadingImage={isUploadingImage}
+          showUploadImage={ENABLE_IMAGE_UPLOAD}
+          onToggleStickerPanel={handleToggleStickerPanel}
+          stickerPanelOpen={stickerPanelOpen}
+          onOpenBase64={() => setEncodeModalOpen(true)}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          canUndo={historyFlags.canUndo}
+          canRedo={historyFlags.canRedo}
+          onDismissKeyboard={() => Keyboard.dismiss()}
+        />
+      ) : null}
 
       {/* Full Node Picker Modal */}
       <Modal

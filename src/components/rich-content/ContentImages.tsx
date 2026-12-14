@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image, type ImageLoadEventData } from 'expo-image';
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import {
   isSmallEmojiSize,
@@ -39,7 +39,7 @@ export function BlockImage({
   onMeasure,
   onPress,
 }: BlockImageProps) {
-  const { colors, typography } = useAppTheme();
+  const { colors, typography, contentImageMode } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
   const [overrideUri, setOverrideUri] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
@@ -55,7 +55,7 @@ export function BlockImage({
 
   const handleLoad = (event: ImageLoadEventData) => {
     const { width, height } = event.source;
-    if (width > 0 && height > 0) {
+    if (width > 0 && height > 0 && (cachedSize?.width !== width || cachedSize.height !== height)) {
       onMeasure(uri, { width, height });
     }
   };
@@ -110,8 +110,38 @@ export function BlockImage({
     );
   }
 
-  let frameWidth: number | '100%' = isSticker ? STICKER_DEFAULT_SIZE : '100%';
-  let frameHeight = isSticker ? STICKER_DEFAULT_SIZE : 160;
+  if (!isSticker && contentImageMode === 'none') {
+    return (
+      <Pressable
+        onPress={() => {
+          void Haptics.selectionAsync();
+          onPress(uri);
+        }}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={alt || '点击查看图片'}
+        style={({ pressed }) => [
+          styles.imageFallback,
+          {
+            backgroundColor: colors.surface2,
+            borderColor: colors.divider,
+            opacity: pressed ? 0.7 : 1,
+          },
+        ]}
+      >
+        <Ionicons name="image-outline" size={16} color={colors.brand} />
+        <Text
+          style={[typography.metadata, styles.imageFallbackText, { color: colors.link }]}
+          numberOfLines={1}
+        >
+          {alt ? `查看图片：${alt}` : '点击查看图片'}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  let frameSize: ViewStyle = isSticker
+    ? { width: STICKER_DEFAULT_SIZE, height: STICKER_DEFAULT_SIZE }
+    : { width: '100%', height: 160 };
   let innerWidth: number | '100%' = '100%';
   let innerHeight: number | '100%' = '100%';
   let isSmall = isSticker;
@@ -122,22 +152,21 @@ export function BlockImage({
       const scale = Math.min(1, STICKER_MAX_SIZE / Math.max(width, height, 1));
       const scaledW = Math.max(24, Math.round(width * scale));
       const scaledH = Math.max(24, Math.round(height * scale));
-      frameWidth = scaledW;
-      frameHeight = scaledH;
+      frameSize = { width: scaledW, height: scaledH };
       innerWidth = scaledW;
       innerHeight = scaledH;
       isSmall = true;
     } else {
       isSmall = isSmallEmojiSize(cachedSize);
       if (isSmall) {
-        frameWidth = Math.max(16, width);
-        frameHeight = Math.max(16, height);
+        frameSize = { width: Math.max(16, width), height: Math.max(16, height) };
+      } else if (contentImageMode === 'full') {
+        frameSize = { width: '100%', aspectRatio: width / height };
       } else {
         const scale = Math.min(1, maxWidth / width, MAX_IMAGE_HEIGHT / height);
         const scaledW = Math.max(16, Math.round(width * scale));
         const scaledH = Math.max(16, Math.round(height * scale));
-        frameWidth = '100%';
-        frameHeight = scaledH;
+        frameSize = { width: '100%', height: scaledH };
         innerWidth = scaledW;
         innerHeight = scaledH;
       }
@@ -150,13 +179,7 @@ export function BlockImage({
 
   if (isSticker) {
     return (
-      <View
-        style={[
-          styles.blockImageWrap,
-          styles.smallImageWrap,
-          { width: frameWidth, height: frameHeight },
-        ]}
-      >
+      <View style={[styles.blockImageWrap, styles.smallImageWrap, frameSize]}>
         <Image
           source={source}
           style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
@@ -185,11 +208,8 @@ export function BlockImage({
               backgroundColor: colors.surface2,
               borderColor: colors.divider,
             },
-        {
-          width: frameWidth,
-          height: frameHeight,
-          opacity: pressed ? 0.9 : 1,
-        },
+        frameSize,
+        { opacity: pressed ? 0.9 : 1 },
       ]}
     >
       <Image

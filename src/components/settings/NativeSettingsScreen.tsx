@@ -1,6 +1,7 @@
 import {
   Button,
   ColorPicker,
+  DatePicker,
   Form,
   HStack,
   Host,
@@ -14,6 +15,7 @@ import {
   VStack,
 } from '@expo/ui/swift-ui';
 import {
+  datePickerStyle,
   font,
   foregroundStyle,
   labelsHidden,
@@ -32,6 +34,7 @@ import { Alert, Linking, StyleSheet } from 'react-native';
 import { ENABLE_IMAGE_UPLOAD, useCurrentMember } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { getCurrentAppIconAsset } from '@/components/app-icon-picker';
+import { minutesToTodayDate } from '@/components/QuietHoursTimePicker';
 import { SafeScreen } from '@/components/SafeScreen';
 import {
   SettingsIcon,
@@ -46,13 +49,17 @@ import {
   enableBackgroundNotifications,
   getBackgroundNotificationsEnabled,
   sendTestLocalNotification,
+  setQuietHoursSettings,
+  useQuietHoursSettings,
 } from '@/services/backgroundNotifications';
+import { formatQuietRange } from '@/services/quietHours';
 import { useAuth } from '@/store/AuthProvider';
 import { useImageService } from '@/store/ImageServiceProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useNodeImageConfig } from '@/store/NodeImageProvider';
 import {
   useAppTheme,
+  type ContentImageMode,
   type ExternalLinkMode,
   type FontSizeMode,
   type ReplyDisplayMode,
@@ -69,6 +76,7 @@ import {
   type PrivacyLockGracePeriod,
 } from '@/utils/cookieBridge';
 import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
+import { openExternalUrl } from '@/utils/externalLink';
 import { openSupportForm, SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -94,6 +102,14 @@ const REPLY_MODE_OPTIONS: { key: ReplyDisplayMode; label: string }[] = [
   { key: 'quote', label: '引用' },
   { key: 'thread', label: '树状' },
 ];
+
+const CONTENT_IMAGE_MODE_OPTIONS: { key: ContentImageMode; label: string }[] = [
+  { key: 'compact', label: '限高缩略' },
+  { key: 'full', label: '等比铺满' },
+  { key: 'none', label: '无图省流' },
+];
+
+const UPSTREAM_REPO_URL = 'https://github.com/lusfern/v2pal';
 
 const LINK_MODE_OPTIONS: { key: ExternalLinkMode; label: string }[] = [
   { key: 'in_app', label: '内置浏览器' },
@@ -132,6 +148,8 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setExternalLinkMode,
     showHotTopics,
     setShowHotTopics,
+    contentImageMode,
+    setContentImageMode,
   } = useAppTheme();
   const { isAuthenticated, webSessionExpired, authMode, logout } = useAuth();
   const { clearAllModeration, resetEula } = useModeration();
@@ -146,8 +164,10 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
   const { blockedUsers, hiddenTopics } = useModeration();
   const moderationCount = blockedUsers.length + hiddenTopics.length;
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const appStoreId = (Constants.expoConfig?.extra as { appStoreId?: string } | undefined)?.appStoreId;
   const currentUpdateLabel = getCurrentUpdateLabel();
   const queryClient = useQueryClient();
+  const { settings: quietHours } = useQuietHoursSettings();
 
   const {
     enabled: autoCheckinEnabled,
@@ -478,6 +498,22 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
             </Toggle>
 
             <Picker
+              label={<SettingsIconTitle title="正文图片" systemName="photo.fill" color="mint" />}
+              selection={contentImageMode}
+              onSelectionChange={(next: string) => {
+                selectionHaptic();
+                setContentImageMode(next as ContentImageMode);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {CONTENT_IMAGE_MODE_OPTIONS.map((opt) => (
+                <Text key={opt.key} modifiers={[tag(opt.key)]}>
+                  {opt.label}
+                </Text>
+              ))}
+            </Picker>
+
+            <Picker
               label={
                 <SettingsIconTitle
                   title="回复样式"
@@ -644,7 +680,13 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
           {/* MARK: 通知 */}
           <Section
             title="通知"
-            footer={<Text>由系统在后台定时检查新消息并推送本地通知，同步桌面角标，账号凭证仅保存在本机。</Text>}
+            footer={
+              <Text>
+                {bgNotifyEnabled && quietHours.enabled && quietHours.startMinutes !== quietHours.endMinutes
+                  ? `免打扰时段（${formatQuietRange(quietHours.startMinutes, quietHours.endMinutes)}）内所有通知静音不弹窗，仍保留桌面未读角标。`
+                  : '由系统在后台定时检查新消息并推送本地通知，同步桌面角标，账号凭证仅保存在本机。'}
+              </Text>
+            }
           >
             <Toggle
               isOn={bgNotifyEnabled}
@@ -652,6 +694,67 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
             >
               <SettingsIconTitle title="后台消息通知" systemName="bell.badge.fill" color="red" />
             </Toggle>
+            {bgNotifyEnabled ? (
+              <Toggle
+                isOn={quietHours.enabled}
+                onIsOnChange={(next) => {
+                  selectionHaptic();
+                  void setQuietHoursSettings({ enabled: next });
+                }}
+              >
+                <SettingsIconTitle
+                  title="免打扰时段"
+                  subtitle={
+                    quietHours.enabled
+                      ? formatQuietRange(quietHours.startMinutes, quietHours.endMinutes)
+                      : '指定时段内静音不弹窗'
+                  }
+                  systemName="moon.fill"
+                  color="indigo"
+                />
+              </Toggle>
+            ) : null}
+            {bgNotifyEnabled && quietHours.enabled ? (
+              <>
+                <HStack spacing={8}>
+                  <SettingsIconTitle title="开始时间" systemName="clock.fill" color="blue" />
+                  <Spacer />
+                  <DatePicker
+                    displayedComponents={['hourAndMinute']}
+                    selection={minutesToTodayDate(quietHours.startMinutes)}
+                    onDateChange={(date) => {
+                      const next = date.getHours() * 60 + date.getMinutes();
+                      if (next !== quietHours.startMinutes) {
+                        selectionHaptic();
+                        void setQuietHoursSettings({ startMinutes: next });
+                      }
+                    }}
+                    modifiers={[datePickerStyle('compact'), labelsHidden()]}
+                  />
+                </HStack>
+                <HStack spacing={8}>
+                  <SettingsIconTitle
+                    title="结束时间"
+                    subtitle={quietHours.startMinutes > quietHours.endMinutes ? '次日' : undefined}
+                    systemName="sunrise.fill"
+                    color="orange"
+                  />
+                  <Spacer />
+                  <DatePicker
+                    displayedComponents={['hourAndMinute']}
+                    selection={minutesToTodayDate(quietHours.endMinutes)}
+                    onDateChange={(date) => {
+                      const next = date.getHours() * 60 + date.getMinutes();
+                      if (next !== quietHours.endMinutes) {
+                        selectionHaptic();
+                        void setQuietHoursSettings({ endMinutes: next });
+                      }
+                    }}
+                    modifiers={[datePickerStyle('compact'), labelsHidden()]}
+                  />
+                </HStack>
+              </>
+            ) : null}
             {__DEV__ && bgNotifyEnabled ? (
               <SettingsLinkRow
                 title="发送示例通知"
@@ -679,10 +782,32 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
             title="关于"
             footer={
               <Text>
-                联系 {SUPPORT_EMAIL}。开发者会在 24 小时内移除违规内容，并处理发布该内容的用户。NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
+                联系 {SUPPORT_EMAIL}。开发者会在 24 小时内移除违规内容，并处理发布该内容的用户。NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系；基于开源项目 lusfern/v2pal (MIT) 构建与致谢。
               </Text>
             }
           >
+            <SettingsLinkRow
+              title="给 NodeDock 评分"
+              systemName="star.fill"
+              color="yellow"
+              value="App Store"
+              external
+              onPress={() => {
+                const reviewUrl = appStoreId
+                  ? `https://apps.apple.com/app/id${appStoreId}?action=write-review`
+                  : 'itms-apps://itunes.apple.com/WebObjects/MZStore.woa/wa/search?term=NodeDock';
+                void Linking.openURL(reviewUrl).catch(() => toastError('无法打开 App Store'));
+              }}
+            />
+            <SettingsLinkRow
+              title="开源鸣谢"
+              subtitle="上游开源基础项目（MIT 协议）"
+              systemName="heart.text.square.fill"
+              color="pink"
+              value="lusfern/v2pal"
+              external
+              onPress={() => void openExternalUrl(UPSTREAM_REPO_URL)}
+            />
             <SettingsLinkRow
               title="举报不良内容"
               systemName="envelope.fill"

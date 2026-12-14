@@ -1,12 +1,20 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
+import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { ActivityIndicator, Linking, Platform, Pressable, Switch, Text, View } from 'react-native';
 
+import { QuietHoursTimePicker } from '@/components/QuietHoursTimePicker';
+import { setQuietHoursSettings, useQuietHoursSettings } from '@/services/backgroundNotifications';
+import { formatQuietRange } from '@/services/quietHours';
 import { typography, type AppColors } from '@/theme/tokens';
+import { openExternalUrl } from '@/utils/externalLink';
 import { openSupportForm, SUPPORT_EMAIL } from '@/utils/moderationActions';
+import { toastError } from '@/utils/toast';
 
 import { styles } from './styles';
+
+const UPSTREAM_REPO_URL = 'https://github.com/lusfern/v2pal';
 
 export interface NotificationsAndAboutSectionProps {
   colors: AppColors;
@@ -43,6 +51,9 @@ export function NotificationsAndAboutSection({
   onLogout,
   onDeleteAccount,
 }: NotificationsAndAboutSectionProps) {
+  const { settings: quietHours } = useQuietHoursSettings();
+  const appStoreId = (Constants.expoConfig?.extra as { appStoreId?: string } | undefined)?.appStoreId;
+
   return (
     <>
       {Platform.OS !== 'web' ? (
@@ -74,6 +85,43 @@ export function NotificationsAndAboutSection({
             <Text style={[typography.metadata, { color: colors.textTertiary }]}>
               由系统在后台定时检查新消息并弹出本地通知，同步更新桌面角标，账号凭证仅保存在本机。
             </Text>
+            {bgNotifyEnabled ? (
+              <>
+                <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+                <View style={styles.actionRow}>
+                  <Ionicons name="moon-outline" size={18} color={colors.textSecondary} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[typography.body, { color: colors.textPrimary }]}>
+                      免打扰时段
+                    </Text>
+                    <Text style={[typography.metadata, { color: colors.textTertiary }]}>
+                      {!quietHours.enabled
+                        ? '开启后在指定时段内静音不弹窗'
+                        : quietHours.startMinutes === quietHours.endMinutes
+                          ? '开始与结束时间相同，暂不生效'
+                          : `${formatQuietRange(quietHours.startMinutes, quietHours.endMinutes)} 所有通知静音（仍保留角标）`}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={quietHours.enabled}
+                    onValueChange={(enabled) => {
+                      void Haptics.selectionAsync();
+                      void setQuietHoursSettings({ enabled });
+                    }}
+                    trackColor={{ false: colors.surface2, true: colors.brand }}
+                    ios_backgroundColor={colors.surface2}
+                  />
+                </View>
+                {quietHours.enabled ? (
+                  <QuietHoursTimePicker
+                    startMinutes={quietHours.startMinutes}
+                    endMinutes={quietHours.endMinutes}
+                    onChangeStart={(startMinutes) => void setQuietHoursSettings({ startMinutes })}
+                    onChangeEnd={(endMinutes) => void setQuietHoursSettings({ endMinutes })}
+                  />
+                ) : null}
+              </>
+            ) : null}
             {__DEV__ && bgNotifyEnabled ? (
               <>
                 <View style={[styles.divider, { backgroundColor: colors.divider }]} />
@@ -167,6 +215,44 @@ export function NotificationsAndAboutSection({
 
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
+        {Platform.OS === 'ios' ? (
+          <>
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                const reviewUrl = appStoreId
+                  ? `https://apps.apple.com/app/id${appStoreId}?action=write-review`
+                  : 'itms-apps://itunes.apple.com/WebObjects/MZStore.woa/wa/search?term=NodeDock';
+                void Linking.openURL(reviewUrl).catch(() => toastError('无法打开 App Store'));
+              }}
+              style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Ionicons name="star-outline" size={18} color={colors.textSecondary} />
+              <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+                给 NodeDock 评分
+              </Text>
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>App Store</Text>
+              <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
+            </Pressable>
+            <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+          </>
+        ) : null}
+
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            void openExternalUrl(UPSTREAM_REPO_URL);
+          }}
+          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Ionicons name="logo-github" size={18} color={colors.textSecondary} />
+          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>开源鸣谢</Text>
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>lusfern/v2pal</Text>
+          <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
+        </Pressable>
+
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
         <Pressable
           onPress={() => {
             void Haptics.selectionAsync();
@@ -234,7 +320,7 @@ export function NotificationsAndAboutSection({
       </View>
 
       <Text style={[typography.metadata, styles.disclaimerText, { color: colors.textTertiary }]}>
-        联系 {SUPPORT_EMAIL}。开发者会在 24 小时内移除违规内容，并处理发布该内容的用户。NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系。
+        联系 {SUPPORT_EMAIL}。开发者会在 24 小时内移除违规内容，并处理发布该内容的用户。NodeDock 是独立的非官方第三方 NodeSeek 社区客户端，与 NodeSeek 官方无隶属关系；基于开源项目 lusfern/v2pal (MIT) 构建与致谢。
       </Text>
 
       <Pressable

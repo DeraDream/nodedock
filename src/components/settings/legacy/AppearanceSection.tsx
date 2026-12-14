@@ -8,6 +8,7 @@ import { Alert, Platform, Pressable, Text, TextInput, View } from 'react-native'
 
 import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
 import type {
+  ContentImageMode,
   ExternalLinkMode,
   FontSizeMode,
   ReplyDisplayMode,
@@ -42,6 +43,8 @@ export interface AppearanceSectionProps {
   setExternalLinkMode: (mode: ExternalLinkMode) => void;
   showHotTopics: boolean;
   setShowHotTopics: (enabled: boolean) => void;
+  contentImageMode: ContentImageMode;
+  setContentImageMode: (mode: ContentImageMode) => void;
   currentAppIconSource: ImageProps['source'];
 }
 
@@ -62,6 +65,8 @@ export function AppearanceSection({
   setExternalLinkMode,
   showHotTopics,
   setShowHotTopics,
+  contentImageMode,
+  setContentImageMode,
   currentAppIconSource,
 }: AppearanceSectionProps) {
   const [hexInput, setHexInput] = useState(colors.brand);
@@ -297,6 +302,48 @@ export function AppearanceSection({
                 onPress={() => {
                   void Haptics.selectionAsync();
                   setShowHotTopics(opt.key);
+                }}
+                style={[
+                  styles.optionPill,
+                  {
+                    backgroundColor: active ? colors.brand : colors.surface2,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.nodePill,
+                    styles.optionText,
+                    { color: active ? '#FFFFFF' : colors.textPrimary },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+        <Text style={[typography.metadata, { color: colors.textSecondary }]}>正文图片</Text>
+        <View style={styles.optionRow}>
+          {(
+            [
+              { key: 'compact', label: '限高缩略' },
+              { key: 'full', label: '等比铺满' },
+              { key: 'none', label: '无图省流' },
+            ] as { key: ContentImageMode; label: string }[]
+          ).map((opt) => {
+            const active = contentImageMode === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                accessibilityRole="button"
+                accessibilityLabel={`正文图片，${opt.label}`}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setContentImageMode(opt.key);
                 }}
                 style={[
                   styles.optionPill,

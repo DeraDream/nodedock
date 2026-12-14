@@ -55,6 +55,8 @@ export function LegacySettingsScreen() {
     setExternalLinkMode,
     showHotTopics,
     setShowHotTopics,
+    contentImageMode,
+    setContentImageMode,
   } = useAppTheme();
   const {
     isAuthenticated,
@@ -321,6 +323,8 @@ export function LegacySettingsScreen() {
           setExternalLinkMode={setExternalLinkMode}
           showHotTopics={showHotTopics}
           setShowHotTopics={setShowHotTopics}
+          contentImageMode={contentImageMode}
+          setContentImageMode={setContentImageMode}
           currentAppIconSource={currentAppIcon.source}
         />
 

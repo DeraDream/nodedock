@@ -24,6 +24,7 @@ import { setRuntimeExternalLinkMode, type ExternalLinkMode } from '@/utils/exter
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ViewMode = 'card' | 'classic';
 export type ReplyDisplayMode = 'flat' | 'quote' | 'thread';
+export type ContentImageMode = 'compact' | 'full' | 'none';
 export type { AccentColorKey, AccentColorValue, ExternalLinkMode, FontSizeMode };
 
 interface AppThemeContextValue {
@@ -46,6 +47,8 @@ interface AppThemeContextValue {
   setExternalLinkMode: (mode: ExternalLinkMode) => void;
   showHotTopics: boolean;
   setShowHotTopics: (enabled: boolean) => void;
+  contentImageMode: ContentImageMode;
+  setContentImageMode: (mode: ContentImageMode) => void;
   isThemeReady: boolean;
   resetTheme: () => void;
 }
@@ -70,6 +73,8 @@ const AppThemeContext = createContext<AppThemeContextValue>({
   setExternalLinkMode: () => {},
   showHotTopics: true,
   setShowHotTopics: () => {},
+  contentImageMode: 'compact',
+  setContentImageMode: () => {},
   isThemeReady: false,
   resetTheme: () => {},
 });
@@ -84,6 +89,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const [accentColor, setAccentColorState] = useState<AccentColorValue>('default');
   const [externalLinkMode, setExternalLinkModeState] = useState<ExternalLinkMode>('in_app');
   const [showHotTopics, setShowHotTopicsState] = useState(true);
+  const [contentImageMode, setContentImageModeState] = useState<ContentImageMode>('compact');
   const [isThemeReady, setIsThemeReady] = useState(false);
 
   useEffect(() => {
@@ -98,6 +104,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
         savedAccent,
         savedExternalLink,
         savedShowHotTopics,
+        savedContentImageMode,
       ] = await Promise.all([
         getScopedPrefItem(STORAGE_KEYS.THEME_MODE, accountKey),
         getScopedPrefItem(STORAGE_KEYS.VIEW_MODE, accountKey),
@@ -106,6 +113,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
         getScopedPrefItem(STORAGE_KEYS.ACCENT_COLOR, accountKey),
         getScopedPrefItem(STORAGE_KEYS.EXTERNAL_LINK_MODE, accountKey),
         getScopedPrefItem(STORAGE_KEYS.SHOW_HOT_TOPICS, accountKey),
+        getScopedPrefItem(STORAGE_KEYS.CONTENT_IMAGE_MODE, accountKey),
       ]);
       if (!active) return;
 
@@ -146,6 +154,11 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       setExternalLinkModeState(resolvedLinkMode);
       setRuntimeExternalLinkMode(resolvedLinkMode);
       setShowHotTopicsState(savedShowHotTopics !== '0');
+      setContentImageModeState(
+        savedContentImageMode === 'full' || savedContentImageMode === 'none'
+          ? savedContentImageMode
+          : 'compact',
+      );
       setIsThemeReady(true);
     })();
     return () => {
@@ -227,6 +240,14 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     [accountKey],
   );
 
+  const setContentImageMode = useCallback(
+    (mode: ContentImageMode) => {
+      setContentImageModeState(mode);
+      void setScopedPrefItem(STORAGE_KEYS.CONTENT_IMAGE_MODE, accountKey, mode);
+    },
+    [accountKey],
+  );
+
   const resetTheme = useCallback(() => {
     setThemeModeState('system');
     setViewModeState('card');
@@ -236,6 +257,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     setExternalLinkModeState('in_app');
     setRuntimeExternalLinkMode('in_app');
     setShowHotTopicsState(true);
+    setContentImageModeState('compact');
   }, []);
 
   const resolvedDark = themeMode === 'dark' || (themeMode === 'system' && systemScheme === 'dark');
@@ -276,6 +298,8 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       setExternalLinkMode,
       showHotTopics,
       setShowHotTopics,
+      contentImageMode,
+      setContentImageMode,
       isThemeReady,
       resetTheme,
     };
@@ -298,6 +322,8 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     setExternalLinkMode,
     showHotTopics,
     setShowHotTopics,
+    contentImageMode,
+    setContentImageMode,
     isThemeReady,
     resetTheme,
   ]);

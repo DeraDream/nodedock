@@ -3,10 +3,19 @@ import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { router } from 'expo-router';
 import * as TaskManager from 'expo-task-manager';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { configureApiClient, web, type WebSession } from '@/api';
+import {
+  DEFAULT_QUIET_END_MINUTES,
+  DEFAULT_QUIET_HOURS_SETTINGS,
+  DEFAULT_QUIET_START_MINUTES,
+  isInQuietHours,
+  normalizeMinutesOfDay,
+  parseQuietMinutes,
+  type QuietHoursSettings,
+} from '@/services/quietHours';
 import {
   deletePrefItem,
   getPrefItem,
@@ -58,6 +67,99 @@ export async function getBackgroundNotificationsEnabled(): Promise<boolean> {
   return saved === '1';
 }
 
+type QuietHoursListener = (settings: QuietHoursSettings) => void;
+const quietHoursListeners = new Set<QuietHoursListener>();
+let cachedQuietHours: QuietHoursSettings | null = null;
+
+function notifyQuietHoursListeners(settings: QuietHoursSettings): void {
+  cachedQuietHours = settings;
+  for (const listener of quietHoursListeners) {
+    listener(settings);
+  }
+}
+
+export async function getQuietHoursSettings(): Promise<QuietHoursSettings> {
+  const [quietRaw, startRaw, endRaw] = await Promise.all([
+    getPrefItem(STORAGE_KEYS.NOTIFY_QUIET_HOURS_ENABLED),
+    getPrefItem(STORAGE_KEYS.NOTIFY_QUIET_HOURS_START_MINUTES),
+    getPrefItem(STORAGE_KEYS.NOTIFY_QUIET_HOURS_END_MINUTES),
+  ]);
+
+  const settings: QuietHoursSettings = {
+    enabled:
+      quietRaw === null ? DEFAULT_QUIET_HOURS_SETTINGS.enabled : quietRaw === '1',
+    startMinutes: parseQuietMinutes(startRaw, DEFAULT_QUIET_START_MINUTES),
+    endMinutes: parseQuietMinutes(endRaw, DEFAULT_QUIET_END_MINUTES),
+  };
+
+  cachedQuietHours = settings;
+  return settings;
+}
+
+export async function setQuietHoursSettings(
+  partial: Partial<QuietHoursSettings>,
+): Promise<QuietHoursSettings> {
+  const prev = cachedQuietHours ?? (await getQuietHoursSettings());
+  const next: QuietHoursSettings = {
+    enabled: partial.enabled ?? prev.enabled,
+    startMinutes:
+      partial.startMinutes !== undefined
+        ? normalizeMinutesOfDay(partial.startMinutes, prev.startMinutes)
+        : prev.startMinutes,
+    endMinutes:
+      partial.endMinutes !== undefined
+        ? normalizeMinutesOfDay(partial.endMinutes, prev.endMinutes)
+        : prev.endMinutes,
+  };
+
+  notifyQuietHoursListeners(next);
+
+  await Promise.all([
+    setPrefItem(STORAGE_KEYS.NOTIFY_QUIET_HOURS_ENABLED, next.enabled ? '1' : '0'),
+    setPrefItem(STORAGE_KEYS.NOTIFY_QUIET_HOURS_START_MINUTES, String(next.startMinutes)),
+    setPrefItem(STORAGE_KEYS.NOTIFY_QUIET_HOURS_END_MINUTES, String(next.endMinutes)),
+  ]);
+
+  return next;
+}
+
+export function useQuietHoursSettings(): {
+  settings: QuietHoursSettings;
+  isLoaded: boolean;
+} {
+  const [settings, setSettings] = useState<QuietHoursSettings>(
+    () => cachedQuietHours ?? DEFAULT_QUIET_HOURS_SETTINGS,
+  );
+  const [isLoaded, setIsLoaded] = useState<boolean>(() => cachedQuietHours !== null);
+
+  useEffect(() => {
+    let active = true;
+    const listener: QuietHoursListener = (next) => {
+      setSettings(next);
+      setIsLoaded(true);
+    };
+    quietHoursListeners.add(listener);
+
+    void getQuietHoursSettings().then((loaded) => {
+      if (!active) return;
+      setSettings(loaded);
+      setIsLoaded(true);
+    });
+
+    return () => {
+      active = false;
+      quietHoursListeners.delete(listener);
+    };
+  }, []);
+
+  return { settings, isLoaded };
+}
+
+async function isCurrentlyInQuietHours(now = new Date()): Promise<boolean> {
+  const settings = await getQuietHoursSettings();
+  return isInQuietHours(now, settings);
+}
+
 async function hydrateCredentialsForBackground(): Promise<WebSession | null> {
   const savedWebJson = await getSecureItem(STORAGE_KEYS.WEB_SESSION);
 
@@ -102,6 +204,10 @@ export async function checkAndNotifyNewMessages(): Promise<boolean> {
   const balance = await web.members.balance();
   const unread = balance?.unreadNotifications ?? 0;
   await syncAppBadgeCount(unread);
+
+  if (await isCurrentlyInQuietHours()) {
+    return false;
+  }
 
   const prevRaw = await getPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT);
   const prevUnread = prevRaw ? Number(prevRaw) : 0;
@@ -233,15 +339,24 @@ export async function sendTestLocalNotification(): Promise<void> {
  * 监听系统通知点击事件，跳转到对应主题或消息页
  */
 export function useNotificationResponseHandler(): void {
+  const handledIdsRef = useRef(new Set<string>());
+
   useEffect(() => {
     if (Platform.OS === 'web') return;
 
     const handleResponse = (response: Notifications.NotificationResponse | null) => {
-      const data = response?.notification.request.content.data as { route?: string } | undefined;
+      if (!response) return;
+      const identifier = response.notification.request.identifier;
+      if (identifier) {
+        if (handledIdsRef.current.has(identifier)) return;
+        handledIdsRef.current.add(identifier);
+      }
+
+      const data = response.notification.request.content.data as { route?: string } | undefined;
       const route = data?.route;
       if (typeof route === 'string' && route.startsWith('/')) {
-        if (route === '/notifications') {
-          router.navigate('/notifications');
+        if (route === '/notifications' || route === '/') {
+          router.navigate(route);
         } else {
           router.push(route as `/topic/${string}`);
         }
@@ -249,6 +364,13 @@ export function useNotificationResponseHandler(): void {
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
+
+    const lastResponse = Notifications.getLastNotificationResponse();
+    if (lastResponse) {
+      handleResponse(lastResponse);
+      Notifications.clearLastNotificationResponse();
+    }
+
     return () => {
       subscription.remove();
     };
