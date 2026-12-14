@@ -214,16 +214,17 @@ export function NativeStorageScreen() {
             </RNHostView>
 
             <Button
+              role="destructive"
               onPress={handleClearAll}
               modifiers={[disabled(!canClearAll)]}
             >
               <HStack spacing={12}>
-                <SettingsIcon systemName="sparkles" color="blue" />
+                <SettingsIcon systemName="trash.fill" color={canClearAll ? 'red' : 'gray'} />
                 <Text
                   modifiers={[
                     foregroundStyle(
                       canClearAll
-                        ? colors.brand
+                        ? '#FF3B30'
                         : { type: 'hierarchical', style: 'tertiary' },
                     ),
                     font({ weight: 'semibold' }),
