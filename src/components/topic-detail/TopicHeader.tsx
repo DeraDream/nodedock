@@ -133,7 +133,11 @@ export function TopicHeader({
       </Text>
 
       {hasBody ? (
-        <RichContent content={topic.content} contentRendered={topic.contentRendered} />
+        <RichContent
+          content={topic.content}
+          contentRendered={topic.contentRendered}
+          topicId={topic.id}
+        />
       ) : null}
 
       {isTopicPreview &&

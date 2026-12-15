@@ -5,6 +5,8 @@ export interface RichContentProps {
   contentRendered?: string | null;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
+  /** 所在主题 ID：投票卡片退回网页时用来打开原帖 */
+  topicId?: number;
 }
 
 export interface ImageSize {

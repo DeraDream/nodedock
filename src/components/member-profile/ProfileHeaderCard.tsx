@@ -7,6 +7,8 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import type { BalanceInfo, Member } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { BalanceBadge } from '@/components/BalanceBadge';
+import { LevelProgressBar } from '@/components/LevelProgressBar';
+import { AccountShortcuts } from '@/components/member-profile/AccountShortcuts';
 import { ProBadge } from '@/components/ProBadge';
 import { typography, type AppColors } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
@@ -185,6 +187,8 @@ export function ProfileHeaderCard({
             <BalanceBadge balance={myBalance} />
           </View>
         ) : null}
+        {isSelf && myBalance ? <LevelProgressBar balance={myBalance} /> : null}
+        {isSelf ? <AccountShortcuts colors={colors} /> : null}
       </View>
     </View>
   );

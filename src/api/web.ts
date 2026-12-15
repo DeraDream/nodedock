@@ -285,7 +285,7 @@ async function fetchParsedPostPage(
   return promise;
 }
 
-async function ensureCsrfToken(refererPath = '/'): Promise<string | undefined> {
+export async function ensureCsrfToken(refererPath = '/'): Promise<string | undefined> {
   const existing = getCsrfToken();
   if (existing) return existing;
   try {

@@ -15,6 +15,7 @@ import { openBase64Decode } from '@/components/Base64DecodeModal';
 import { BlockImage } from '@/components/rich-content/ContentImages';
 import { ImageGalleryModal } from '@/components/rich-content/ImageGalleryModal';
 import { openRichContentLink } from '@/components/rich-content/linkHandler';
+import { VoteCard } from '@/components/rich-content/VoteCard';
 import { extractMarkdownImageUris, prepareMarkdownSource } from '@/components/rich-content/parser';
 import {
   buildStickerInlineLines,
@@ -34,6 +35,7 @@ import {
   isNodeSeekStickerUrl,
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
+import { extractVoteIds, stripVoteMarkers } from '@/utils/voteMarker';
 
 export type { RichContentProps };
 
@@ -107,6 +109,29 @@ function StickerInlineContent({
 }
 
 export function RichContent(props: RichContentProps) {
+  const voteIds = useMemo(
+    () => extractVoteIds(props.content, props.contentRendered),
+    [props.content, props.contentRendered],
+  );
+  if (voteIds.length === 0) {
+    return <RichContentBody {...props} />;
+  }
+  // 投票标记从正文里去掉，改为在正文后面单独显示投票卡片
+  return (
+    <View style={styles.container}>
+      <RichContentBody
+        {...props}
+        content={stripVoteMarkers(props.content)}
+        contentRendered={stripVoteMarkers(props.contentRendered)}
+      />
+      {voteIds.map((id) => (
+        <VoteCard key={id} voteId={id} topicId={props.topicId} />
+      ))}
+    </View>
+  );
+}
+
+function RichContentBody(props: RichContentProps) {
   const { content, contentRendered, style } = props;
   const stickerLines = useMemo(
     () => buildStickerInlineLines(content, contentRendered),

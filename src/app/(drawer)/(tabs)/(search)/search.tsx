@@ -26,6 +26,7 @@ import {
 } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
 import { FilterPills, type FilterPillOption } from '@/components/FilterPills';
+import { MemberSearchResults } from '@/components/search/MemberSearchResults';
 import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { SafeScreen } from '@/components/SafeScreen';
@@ -40,12 +41,13 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { formatCount } from '@/utils/format';
 
-type SearchScope = 'sumup' | 'created' | 'nodes';
+type SearchScope = 'sumup' | 'created' | 'nodes' | 'users';
 
 const SEARCH_SCOPES: FilterPillOption[] = [
   { key: 'sumup', label: '相关主题' },
   { key: 'created', label: '最新主题' },
   { key: 'nodes', label: '节点' },
+  { key: 'users', label: '用户' },
 ];
 
 const MAX_HISTORY = 12;
@@ -185,7 +187,7 @@ export default function SearchScreen() {
     error: topicsError,
     refetch: refetchTopics,
     fetchNextPage: fetchMoreTopics,
-  } = useSearchTopics(scope === 'nodes' ? '' : activeQuery, sortMode);
+  } = useSearchTopics(scope === 'nodes' || scope === 'users' ? '' : activeQuery, sortMode);
 
   const { data: allNodes = [], isLoading: isLoadingNodes, refetch: refetchNodes } = useAllNodes();
 
@@ -303,7 +305,7 @@ export default function SearchScreen() {
       <Stack.Screen options={{ title: '搜索' }} />
       <Stack.SearchBar
         ref={searchBarRef}
-        placeholder="搜索主题、帖子 ID 或节点"
+        placeholder="搜索主题、帖子 ID、节点或用户"
         cancelButtonText="取消"
         autoCapitalize="none"
         obscureBackground={false}
@@ -520,6 +522,14 @@ export default function SearchScreen() {
             ) : null}
           </View>
         </ScrollView>
+      ) : scope === 'users' ? (
+        <MemberSearchResults
+          query={activeQuery}
+          bottomPadding={bottomPadding}
+          header={
+            <FilterPills options={SEARCH_SCOPES} selectedKey={scope} onSelect={handleSelectScope} />
+          }
+        />
       ) : scope === 'nodes' ? (
         <LegendList
           data={visibleNodes}

@@ -316,7 +316,7 @@ function nativeXhrRequest<T extends string | Blob>(options: {
   url: string;
   method: 'GET' | 'POST' | 'DELETE';
   headers: Record<string, string>;
-  body?: string;
+  body?: string | FormData;
   responseType: 'text' | 'blob';
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -651,6 +651,82 @@ export interface NodeSeekJsonOptions {
   csrfTokenOverride?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** 额外请求头（会覆盖同名默认头） */
+  extraHeaders?: Record<string, string>;
+  /**
+   * 按最终请求内容计算签名头（例如投票接口的 x-dynamic-sign）。
+   * 传入的是实际发送的方法、完整地址、User-Agent 和请求体原文（无请求体时为空字符串）。
+   */
+  signRequest?: (input: {
+    method: string;
+    url: string;
+    userAgent: string;
+    body: string;
+  }) => Promise<Record<string, string>>;
+}
+
+/**
+ * 以 multipart/form-data 提交（例如上传头像）。只用于原生端，Content-Type 由系统按 FormData 自动带 boundary。
+ */
+export async function requestNodeSeekMultipart<T>(
+  path: string,
+  form: FormData,
+  options: Pick<NodeSeekJsonOptions, 'refererPath' | 'extraHeaders' | 'timeoutMs' | 'signal'> = {},
+): Promise<T> {
+  if (Platform.OS === 'web') {
+    throw new NodeSeekApiError('网页版暂不支持上传', 400, 'API_ERROR');
+  }
+  const origin = runtimeConfig.host;
+  const url = `${origin}${path.startsWith('/') ? '' : '/'}${path}`;
+  const headers: Record<string, string> = {
+    Accept: 'application/json, text/plain, */*',
+    'User-Agent': WEB_USER_AGENT,
+    Referer: `${origin}${options.refererPath ?? '/'}`,
+    Origin: origin,
+  };
+  const csrf = getCsrfToken();
+  if (csrf) headers['csrf-token'] = csrf;
+  const cookieHeader = await resolveCookieHeader(false);
+  if (cookieHeader) headers.Cookie = cookieHeader;
+  if (options.extraHeaders) Object.assign(headers, options.extraHeaders);
+
+  let res: NativeXhrResponse<string>;
+  try {
+    res = await nativeXhrRequest<string>({
+      url,
+      method: 'POST',
+      headers,
+      body: form,
+      responseType: 'text',
+      timeoutMs: options.timeoutMs ?? 30_000,
+      signal: options.signal,
+    });
+  } catch (err) {
+    if (isAbortError(err) || err instanceof NodeSeekApiError) throw err;
+    throw new NodeSeekApiError('网络请求失败，请检查网络连接', 0, 'NETWORK_ERROR');
+  }
+  if (res.status === 429) {
+    throw new NodeSeekApiError('触发频率限制，请稍后再试', 429, 'RATE_LIMITED');
+  }
+  if (isCloudflareChallengeHtml(res.data, res.cfMitigated)) {
+    throw new NodeSeekApiError('请求触发了 Cloudflare 安全验证', res.status || 403, 'CHALLENGE_REQUIRED');
+  }
+  if (res.status === 401) {
+    notifyWebSessionExpired();
+    throw new NodeSeekApiError('请先登录 NodeSeek', 401, 'UNAUTHORIZED');
+  }
+  let parsed: unknown = null;
+  try {
+    parsed = res.data.trim() ? JSON.parse(res.data) : null;
+  } catch {
+    throw new NodeSeekApiError(`接口请求失败 (${res.status})`, res.status, 'API_ERROR');
+  }
+  if (res.status < 200 || res.status >= 300) {
+    const message =
+      parsed && typeof parsed === 'object' ? (parsed as { message?: string }).message : undefined;
+    throw new NodeSeekApiError(message || `接口请求失败 (${res.status})`, res.status, 'API_ERROR');
+  }
+  return parsed as T;
 }
 
 export async function requestNodeSeekJson<T>(
@@ -704,6 +780,21 @@ async function requestNodeSeekJsonOnce<T>(
   } else if (method === 'POST') {
     headers['Content-Type'] = 'application/json';
     bodyString = '{}';
+  }
+
+  if (options.extraHeaders) {
+    Object.assign(headers, options.extraHeaders);
+  }
+  if (options.signRequest) {
+    Object.assign(
+      headers,
+      await options.signRequest({
+        method,
+        url,
+        userAgent: headers['User-Agent'],
+        body: bodyString ?? '',
+      }),
+    );
   }
 
   let status: number;

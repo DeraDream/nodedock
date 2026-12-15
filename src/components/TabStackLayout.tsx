@@ -95,6 +95,41 @@ export function TabStackLayout() {
           headerBackButtonDisplayMode: 'minimal',
         }}
       />
+      <Stack.Screen
+        name="checkin-stats"
+        options={{
+          title: '签到统计',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
+      <Stack.Screen
+        name="credit-history"
+        options={{
+          title: '鸡腿明细',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
+      <Stack.Screen
+        name="stardust-history"
+        options={{
+          title: '星辰账簿',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
+      <Stack.Screen
+        name="connections"
+        options={{
+          title: '关注与粉丝',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
+      <Stack.Screen
+        name="profile-edit"
+        options={{
+          title: '编辑资料',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
     </Stack>
   );
 }
