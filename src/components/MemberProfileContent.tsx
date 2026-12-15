@@ -40,12 +40,16 @@ import {
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
-interface MemberProfileContentProps {
+export interface MemberProfileContentProps {
   username?: string;
   member?: Member;
   isLoadingMember: boolean;
   onRefreshMember: () => void | Promise<unknown>;
   isSelf?: boolean;
+  /** 自定义打开帖子的方式（双栏里在右栏打开）；不传则照旧推入帖子页。 */
+  onOpenTopic?: (topic: TopicSummary | number) => void;
+  /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
+  selectedTopicId?: number | null;
 }
 
 export function MemberProfileContent({
@@ -54,6 +58,8 @@ export function MemberProfileContent({
   isLoadingMember,
   onRefreshMember,
   isSelf = false,
+  onOpenTopic,
+  selectedTopicId = null,
 }: MemberProfileContentProps) {
   const { colors, viewMode } = useAppTheme();
   const { hasWebSession, webSession } = useAuth();
@@ -279,7 +285,8 @@ export function MemberProfileContent({
     );
   }, [isSelf, rawHistoryItems, isTopicHidden, isUserBlocked]);
 
-  const handleOpenTopic = useOpenTopic();
+  const defaultOpenTopic = useOpenTopic();
+  const handleOpenTopic = onOpenTopic ?? defaultOpenTopic;
 
   const handleOpenNode = useCallback((nodeName: string) => {
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
@@ -431,6 +438,7 @@ export function MemberProfileContent({
           refreshControl={topicsPullRefresh.refreshControl}
           onRefetchTopics={() => void refetchTopics()}
           onFetchMoreTopics={() => void fetchMoreTopics()}
+          selectedTopicId={selectedTopicId}
           onUnblockUser={(name) => void unblockUser(name)}
           onOpenTopic={handleOpenTopic}
           onOpenNode={handleOpenNode}
@@ -457,6 +465,7 @@ export function MemberProfileContent({
           refreshControl={repliesPullRefresh.refreshControl}
           onRefetchReplies={() => void refetchReplies()}
           onFetchMoreReplies={() => void fetchMoreReplies()}
+          selectedTopicId={selectedTopicId}
           onUnblockUser={(name) => void unblockUser(name)}
           onOpenReplyTopic={handleOpenReplyTopic}
         />
@@ -478,6 +487,7 @@ export function MemberProfileContent({
             refreshControl={favTopicsPullRefresh.refreshControl}
             onRefetchFavTopics={() => void refetchFavTopics()}
             onFetchMoreFavTopics={() => void fetchMoreFavTopics()}
+            selectedTopicId={selectedTopicId}
             onOpenTopic={handleOpenTopic}
             onOpenNode={handleOpenNode}
           />
@@ -508,6 +518,7 @@ export function MemberProfileContent({
             viewMode={viewMode}
             bottomInset={insets.bottom}
             historyItems={historyItems}
+            selectedTopicId={selectedTopicId}
             isHistoryLoaded={isHistoryLoaded}
             onConfirmClearHistory={handleConfirmClearHistory}
             onOpenTopic={handleOpenTopic}

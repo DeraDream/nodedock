@@ -9,14 +9,17 @@ import type { TopicSummary } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { SafeScreen } from '@/components/SafeScreen';
+import { SplitLayout } from '@/components/SplitLayout';
+import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { TopicCard } from '@/components/TopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
-import { useOpenTopic } from '@/hooks/useOpenTopic';
+import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { useBrowsingHistory, type BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing, typography } from '@/theme/tokens';
 import { formatViewedTime } from '@/utils/format';
+import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 import { showActionMenu } from '@/utils/moderationActions';
 import { toastSuccess } from '@/utils/toast';
 
@@ -31,7 +34,8 @@ export default function BrowsingHistoryScreen() {
     [items, isTopicHidden, isUserBlocked],
   );
 
-  const handleOpenTopic = useOpenTopic();
+  const splitPane = useSplitTopicPane('history');
+  const { openTopic: handleOpenTopic, selectedTopicId } = splitPane;
 
   const handleOpenNode = useCallback((nodeName: string) => {
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
@@ -77,6 +81,65 @@ export default function BrowsingHistoryScreen() {
     ]);
   }, [historyItems.length, clearHistory]);
 
+  const listBody = (
+    <LegendList
+      data={historyItems}
+      extraData={selectedTopicId}
+      keyExtractor={(item) => String(item.id)}
+      recycleItems
+      estimatedItemSize={viewMode === 'card' ? 104 : 76}
+      style={{ flex: 1, backgroundColor: colors.canvas }}
+      contentContainerStyle={[
+        viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
+        { paddingBottom: insets.bottom + spacing.xl },
+      ]}
+      ListHeaderComponent={
+        historyItems.length > 0 ? (
+          <View style={styles.summaryBar}>
+            <Text
+              style={[typography.metadata, { color: colors.textTertiary }]}
+              maxFontSizeMultiplier={1.35}
+            >
+              共 {historyItems.length} 条记录 · 长按单条可删除
+            </Text>
+          </View>
+        ) : null
+      }
+      renderItem={({ item }) => (
+        <TopicCard
+          topic={item}
+          selected={selectedTopicId === item.id}
+          onPress={handleOpenTopic}
+          onLongPress={handleLongPressItem}
+          onPressNode={handleOpenNode}
+          onPressMember={handleOpenMember}
+          showPreview={false}
+          dimWhenRead={false}
+          timestampLabel={formatViewedTime(item.viewedAt)}
+        />
+      )}
+      ListEmptyComponent={
+        !isLoaded ? (
+          <TopicListSkeleton count={6} showPreview={false} />
+        ) : (
+          <EmptyState
+            icon="time-outline"
+            title="暂无浏览历史"
+            description="浏览过的主题会自动保存在本地，方便随时回看"
+          />
+        )
+      }
+      ListFooterComponent={
+        <ListFooter
+          isLoadingMore={false}
+          hasMore={false}
+          hasItems={historyItems.length > 0}
+          endLabel="仅保留最近 200 条浏览记录"
+        />
+      }
+    />
+  );
+
   return (
     <SafeScreen>
       <Stack.Screen options={{ title: '浏览历史' }} />
@@ -88,60 +151,15 @@ export default function BrowsingHistoryScreen() {
         </Stack.Toolbar>
       ) : null}
 
-      <LegendList
-        data={historyItems}
-        keyExtractor={(item) => String(item.id)}
-        recycleItems
-        estimatedItemSize={viewMode === 'card' ? 104 : 76}
-        style={{ flex: 1, backgroundColor: colors.canvas }}
-        contentContainerStyle={[
-          viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
-          { paddingBottom: insets.bottom + spacing.xl },
-        ]}
-        ListHeaderComponent={
-          historyItems.length > 0 ? (
-            <View style={styles.summaryBar}>
-              <Text
-                style={[typography.metadata, { color: colors.textTertiary }]}
-                maxFontSizeMultiplier={1.35}
-              >
-                共 {historyItems.length} 条记录 · 长按单条可删除
-              </Text>
-            </View>
-          ) : null
-        }
-        renderItem={({ item }) => (
-          <TopicCard
-            topic={item}
-            onPress={handleOpenTopic}
-            onLongPress={handleLongPressItem}
-            onPressNode={handleOpenNode}
-            onPressMember={handleOpenMember}
-            showPreview={false}
-            dimWhenRead={false}
-            timestampLabel={formatViewedTime(item.viewedAt)}
-          />
-        )}
-        ListEmptyComponent={
-          !isLoaded ? (
-            <TopicListSkeleton count={6} showPreview={false} />
-          ) : (
-            <EmptyState
-              icon="time-outline"
-              title="暂无浏览历史"
-              description="浏览过的主题会自动保存在本地，方便随时回看"
-            />
-          )
-        }
-        ListFooterComponent={
-          <ListFooter
-            isLoadingMore={false}
-            hasMore={false}
-            hasItems={historyItems.length > 0}
-            endLabel="仅保留最近 200 条浏览记录"
-          />
-        }
-      />
+      {splitPane.isSplitMode ? (
+        <SplitLayout
+          leftWidth={getSplitLeftPaneWidth(splitPane.width, LIST_SPLIT_PANE_WIDTH)}
+          left={listBody}
+          right={<SplitTopicPane selection={splitPane.selection} placeholder="history" />}
+        />
+      ) : (
+        listBody
+      )}
     </SafeScreen>
   );
 }

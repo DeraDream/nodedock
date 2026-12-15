@@ -3,7 +3,7 @@ import React from 'react';
 
 import { useCurrentMember } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
-import { MemberProfileContent } from '@/components/MemberProfileContent';
+import { MemberProfileSplit } from '@/components/member-profile/MemberProfileSplit';
 import { SafeScreen } from '@/components/SafeScreen';
 import { useAuth } from '@/store/AuthProvider';
 
@@ -30,7 +30,8 @@ export default function MyProfileScreen() {
   return (
     <SafeScreen>
       <Stack.Screen options={{ title: member?.username || '个人主页' }} />
-      <MemberProfileContent
+      <MemberProfileSplit
+        owner="profile"
         username={member?.username}
         member={member}
         isLoadingMember={isLoading}

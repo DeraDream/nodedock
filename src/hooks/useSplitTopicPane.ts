@@ -1,0 +1,91 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { router, useIsFocused } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
+
+import { prefetchTopic } from '@/api/readingQueries';
+import type { TopicSummary } from '@/api/types';
+import { useDuoSplitLayout } from '@/hooks/useDuo';
+import { useAuth } from '@/store/AuthProvider';
+import {
+  clearSplitSelection,
+  getSplitSelection,
+  registerSplitOwner,
+  setSplitSelection,
+  useSplitSelection,
+} from '@/store/splitSelection';
+import {
+  buildSplitTopicParams,
+  decideOwnerTransition,
+  type SplitSelection,
+} from '@/utils/splitSelection';
+
+export interface OpenTopicOptions {
+  /** 打开后定位到的楼层。 */
+  floor?: number | null;
+}
+
+/**
+ * 列表页的双栏接入：
+ * - 双栏时，openTopic 在右栏打开帖子（记录选中状态用来高亮）；单栏时照旧推入 /topic/[id]；
+ * - 窗口从双栏折叠成单栏时，右栏正打开的帖子自动进入单栏帖子页；
+ * - 反方向（单栏展开成双栏）由帖子页的 useReturnToSplitOwner 处理。
+ * owner 是页面标识，例如 search、history、node:daily。
+ */
+export function useSplitTopicPane(owner: string) {
+  const { isSplitMode, width } = useDuoSplitLayout();
+  const isFocused = useIsFocused();
+  const selection = useSplitSelection(owner);
+  const client = useQueryClient();
+  const { isHydrated, isAuthenticated, accountKey } = useAuth();
+
+  useEffect(() => registerSplitOwner(owner), [owner]);
+
+  const prevSplitRef = useRef(isSplitMode);
+  useEffect(() => {
+    const wasSplit = prevSplitRef.current;
+    prevSplitRef.current = isSplitMode;
+    const action = decideOwnerTransition({
+      wasSplit,
+      isSplit: isSplitMode,
+      isFocused,
+      selection: getSplitSelection(owner),
+    });
+    if (action.type === 'none') return;
+    clearSplitSelection(owner);
+    if (action.type === 'open-topic-page') {
+      router.push({
+        pathname: '/topic/[id]',
+        params: buildSplitTopicParams(action.selection, owner),
+      });
+    }
+  }, [isSplitMode, isFocused, owner]);
+
+  const openTopic = useCallback(
+    (topic: TopicSummary | number, options?: OpenTopicOptions) => {
+      if (isHydrated) {
+        prefetchTopic(client, topic, { isAuthenticated, accountKey });
+      }
+      const next: SplitSelection = {
+        topicId: typeof topic === 'number' ? topic : topic.id,
+        floor: options?.floor ?? null,
+      };
+      if (isSplitMode) {
+        setSplitSelection(owner, next);
+        return;
+      }
+      router.push({ pathname: '/topic/[id]', params: buildSplitTopicParams(next, owner) });
+    },
+    [client, isHydrated, isAuthenticated, accountKey, isSplitMode, owner],
+  );
+
+  const closeTopic = useCallback(() => clearSplitSelection(owner), [owner]);
+
+  return {
+    isSplitMode,
+    width,
+    selection,
+    selectedTopicId: isSplitMode ? (selection?.topicId ?? null) : null,
+    openTopic,
+    closeTopic,
+  };
+}

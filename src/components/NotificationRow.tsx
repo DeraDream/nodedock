@@ -4,6 +4,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { NotificationItem, NotificationKind } from '@/api';
+import { getSelectedRowStyle } from '@/components/selectedRowStyle';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
@@ -12,6 +13,8 @@ interface NotificationRowProps {
   item: NotificationItem;
   onPress: (item: NotificationItem) => void;
   onMarkRead?: (item: NotificationItem) => void;
+  /** 双栏里右侧正打开的就是这条通知对应的帖子。 */
+  selected?: boolean;
 }
 
 const KIND_META: Record<
@@ -40,7 +43,12 @@ function resolveRowMeta(item: NotificationItem) {
   return KIND_META[item.kind];
 }
 
-export function NotificationRow({ item, onPress, onMarkRead }: NotificationRowProps) {
+export function NotificationRow({
+  item,
+  onPress,
+  onMarkRead,
+  selected = false,
+}: NotificationRowProps) {
   const { colors, viewMode } = useAppTheme();
   const isCard = viewMode === 'card';
   const meta = resolveRowMeta(item);
@@ -54,13 +62,14 @@ export function NotificationRow({ item, onPress, onMarkRead }: NotificationRowPr
         styles.base,
         isCard ? styles.cardContainer : styles.classicContainer,
         {
-          backgroundColor: pressed ? colors.surface2 : colors.card,
+          backgroundColor: pressed ? colors.surface2 : selected ? `${colors.brand}12` : colors.card,
           borderBottomColor: colors.divider,
         },
         isCard && isUnread && {
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: `${colors.brand}45`,
         },
+        selected && getSelectedRowStyle(isCard, colors.brand),
       ]}
     >
       <View style={styles.topRow}>

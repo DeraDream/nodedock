@@ -16,10 +16,42 @@ const PLACEHOLDER_COPY = {
     title: '选择一个节点浏览主题',
     description: '在左侧节点列表中点击任意节点，即可在此查看节点下的全部帖子。',
   },
+  search: {
+    icon: 'search-outline' as const,
+    title: '选择一个搜索结果',
+    description: '在左侧搜索结果中点击任意主题，即可在此查看正文与回复。',
+  },
+  notifications: {
+    icon: 'notifications-outline' as const,
+    title: '选择一条通知查看帖子',
+    description: '在左侧点击回复或 @ 通知，即可在此查看对应的帖子。私信会照常打开会话页。',
+  },
+  history: {
+    icon: 'time-outline' as const,
+    title: '选择一条浏览记录',
+    description: '在左侧点击任意记录，即可在此重新阅读该帖子。',
+  },
+  readLater: {
+    icon: 'bookmark-outline' as const,
+    title: '选择一个待读主题',
+    description: '在左侧点击任意主题，即可在此阅读。阅读过的主题会自动移出待读列表。',
+  },
+  node: {
+    icon: 'albums-outline' as const,
+    title: '选择一个主题开始阅读',
+    description: '在左侧点击该节点下的任意主题，即可在此查看正文与回复。',
+  },
+  profile: {
+    icon: 'person-outline' as const,
+    title: '选择一个主题或回复',
+    description: '在左侧点击任意主题、回复或收藏，即可在此查看对应的帖子。',
+  },
 };
 
+export type SplitPlaceholderKey = keyof typeof PLACEHOLDER_COPY;
+
 interface SplitDetailPlaceholderProps {
-  tab: 'home' | 'nodes';
+  tab: SplitPlaceholderKey;
 }
 
 export function SplitDetailPlaceholder({ tab }: SplitDetailPlaceholderProps) {

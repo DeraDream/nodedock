@@ -19,8 +19,10 @@ import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { NotificationRow } from '@/components/NotificationRow';
 import { SafeScreen } from '@/components/SafeScreen';
-import { useOpenTopic } from '@/hooks/useOpenTopic';
+import { SplitLayout } from '@/components/SplitLayout';
+import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { syncAppBadgeCount } from '@/services/backgroundNotifications';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
@@ -28,6 +30,8 @@ import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
+import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
+import { isTopicSelected } from '@/utils/splitSelection';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -50,6 +54,8 @@ export default function NotificationsScreen() {
   const { isAuthenticated, hasWebSession } = useAuth();
   const { isUserBlocked, isTopicHidden } = useModeration();
   const insets = useSafeAreaInsets();
+  const splitPane = useSplitTopicPane('notifications');
+  const { openTopic, selectedTopicId } = splitPane;
 
   const {
     data,
@@ -173,8 +179,6 @@ export default function NotificationsScreen() {
     [colors.brand, markAllMutation],
   );
 
-  const openTopic = useOpenTopic();
-
   const handlePressItem = useCallback(
     (item: NotificationItem) => {
       if (isDrawerGestureBlockingTap()) return;
@@ -255,6 +259,120 @@ export default function NotificationsScreen() {
     );
   }
 
+  const tabsBody = (
+    <Tabs.Container
+      renderTabBar={renderTabBar}
+      headerBackgroundColor={colors.card}
+      headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
+      onTabChange={() => {
+        void Haptics.selectionAsync();
+        scheduleTabBarScrollSync();
+      }}
+    >
+      {NOTIFICATION_TABS.map((tab) => {
+        const items = grouped[tab.key];
+        const tabUnread = tabUnreadCounts[tab.key];
+        const olderUnreadCount = Math.max(0, tabUnread - loadedUnreadByTab[tab.key]);
+        const tabLabel = tabUnread > 0 ? `${tab.label} (${tabUnread})` : tab.label;
+
+        return (
+          <Tabs.Tab key={tab.key} name={tab.key} label={tabLabel}>
+            <TabLegendList
+              data={items}
+              extraData={`${tabUnread}:${selectedTopicId ?? ''}`}
+              keyExtractor={(item) => String(item.id)}
+              estimatedItemSize={120}
+              recycleItems
+              style={{ backgroundColor: colors.canvas }}
+              contentContainerStyle={[
+                viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
+                { paddingBottom: insets.bottom + spacing.lg },
+              ]}
+              refreshControl={refreshControl}
+              ListHeaderComponent={
+                olderUnreadCount > 0 ? (
+                  <View
+                    style={[
+                      styles.olderUnreadBanner,
+                      {
+                        backgroundColor: `${colors.brand}14`,
+                        borderColor: `${colors.brand}35`,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="mail-unread-outline" size={16} color={colors.brand} />
+                    <Text
+                      style={[typography.metadata, styles.olderUnreadText, { color: colors.textPrimary }]}
+                    >
+                      还有 {olderUnreadCount} 条较早的未读{tab.label}在历史页
+                    </Text>
+                    <Pressable
+                      hitSlop={8}
+                      disabled={markAllMutation.isPending}
+                      onPress={() => handleMarkAllRead(tab.key)}
+                      style={({ pressed }) => [
+                        styles.olderUnreadBtn,
+                        {
+                          backgroundColor: colors.brand,
+                          opacity: pressed || markAllMutation.isPending ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.olderUnreadBtnText} allowFontScaling={false}>
+                        本栏已读
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : undefined
+              }
+              renderItem={({ item }) => (
+                <NotificationRow
+                  item={item}
+                  onPress={handlePressItem}
+                  onMarkRead={handleMarkOneRead}
+                  selected={isTopicSelected(selectedTopicId, item.topicId)}
+                />
+              )}
+              onEndReached={() => {
+                if (hasNextPage && !isFetchingNextPage) {
+                  void fetchNextPage();
+                }
+              }}
+              onEndReachedThreshold={0.4}
+              ListEmptyComponent={
+                isLoading ? (
+                  <EmptyState loading title="正在加载提醒..." />
+                ) : error && allNotifications.length === 0 ? (
+                  <EmptyState
+                    icon="cloud-offline-outline"
+                    title="加载提醒失败"
+                    description={error instanceof Error ? error.message : '请稍后重试'}
+                    actionLabel="重试"
+                    onAction={() => void handleRefresh()}
+                  />
+                ) : (
+                  <EmptyState
+                    icon="checkmark-done-outline"
+                    title="暂无提醒"
+                    description={`暂无${tab.label}提醒`}
+                  />
+                )
+              }
+              ListFooterComponent={
+                <ListFooter
+                  isLoadingMore={isFetchingNextPage}
+                  hasMore={Boolean(hasNextPage)}
+                  hasItems={items.length > 0}
+                  endLabel="已加载全部提醒"
+                />
+              }
+            />
+          </Tabs.Tab>
+        );
+      })}
+    </Tabs.Container>
+  );
+
   return (
     <SafeScreen>
       <Stack.Screen options={{ title: '消息' }} />
@@ -269,116 +387,15 @@ export default function NotificationsScreen() {
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
 
-      <Tabs.Container
-        renderTabBar={renderTabBar}
-        headerBackgroundColor={colors.card}
-        headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
-        onTabChange={() => {
-          void Haptics.selectionAsync();
-          scheduleTabBarScrollSync();
-        }}
-      >
-        {NOTIFICATION_TABS.map((tab) => {
-          const items = grouped[tab.key];
-          const tabUnread = tabUnreadCounts[tab.key];
-          const olderUnreadCount = Math.max(0, tabUnread - loadedUnreadByTab[tab.key]);
-          const tabLabel = tabUnread > 0 ? `${tab.label} (${tabUnread})` : tab.label;
-
-          return (
-            <Tabs.Tab key={tab.key} name={tab.key} label={tabLabel}>
-              <TabLegendList
-                data={items}
-                extraData={tabUnread}
-                keyExtractor={(item) => String(item.id)}
-                estimatedItemSize={120}
-                recycleItems
-                style={{ backgroundColor: colors.canvas }}
-                contentContainerStyle={[
-                  viewMode === 'card' ? styles.cardListContent : styles.classicListContent,
-                  { paddingBottom: insets.bottom + spacing.lg },
-                ]}
-                refreshControl={refreshControl}
-                ListHeaderComponent={
-                  olderUnreadCount > 0 ? (
-                    <View
-                      style={[
-                        styles.olderUnreadBanner,
-                        {
-                          backgroundColor: `${colors.brand}14`,
-                          borderColor: `${colors.brand}35`,
-                        },
-                      ]}
-                    >
-                      <Ionicons name="mail-unread-outline" size={16} color={colors.brand} />
-                      <Text
-                        style={[typography.metadata, styles.olderUnreadText, { color: colors.textPrimary }]}
-                      >
-                        还有 {olderUnreadCount} 条较早的未读{tab.label}在历史页
-                      </Text>
-                      <Pressable
-                        hitSlop={8}
-                        disabled={markAllMutation.isPending}
-                        onPress={() => handleMarkAllRead(tab.key)}
-                        style={({ pressed }) => [
-                          styles.olderUnreadBtn,
-                          {
-                            backgroundColor: colors.brand,
-                            opacity: pressed || markAllMutation.isPending ? 0.7 : 1,
-                          },
-                        ]}
-                      >
-                        <Text style={styles.olderUnreadBtnText} allowFontScaling={false}>
-                          本栏已读
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : undefined
-                }
-                renderItem={({ item }) => (
-                  <NotificationRow
-                    item={item}
-                    onPress={handlePressItem}
-                    onMarkRead={handleMarkOneRead}
-                  />
-                )}
-                onEndReached={() => {
-                  if (hasNextPage && !isFetchingNextPage) {
-                    void fetchNextPage();
-                  }
-                }}
-                onEndReachedThreshold={0.4}
-                ListEmptyComponent={
-                  isLoading ? (
-                    <EmptyState loading title="正在加载提醒..." />
-                  ) : error && allNotifications.length === 0 ? (
-                    <EmptyState
-                      icon="cloud-offline-outline"
-                      title="加载提醒失败"
-                      description={error instanceof Error ? error.message : '请稍后重试'}
-                      actionLabel="重试"
-                      onAction={() => void handleRefresh()}
-                    />
-                  ) : (
-                    <EmptyState
-                      icon="checkmark-done-outline"
-                      title="暂无提醒"
-                      description={`暂无${tab.label}提醒`}
-                    />
-                  )
-                }
-                ListFooterComponent={
-                  <ListFooter
-                    isLoadingMore={isFetchingNextPage}
-                    hasMore={Boolean(hasNextPage)}
-                    hasItems={items.length > 0}
-                    endLabel="已加载全部提醒"
-                  />
-                }
-              />
-            </Tabs.Tab>
-          );
-        })}
-      </Tabs.Container>
+      {splitPane.isSplitMode ? (
+        <SplitLayout
+          leftWidth={getSplitLeftPaneWidth(splitPane.width, LIST_SPLIT_PANE_WIDTH)}
+          left={tabsBody}
+          right={<SplitTopicPane selection={splitPane.selection} placeholder="notifications" />}
+        />
+      ) : (
+        tabsBody
+      )}
     </SafeScreen>
   );
 }

@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import React from 'react';
 
 import { useMemberProfile } from '@/api';
-import { MemberProfileContent } from '@/components/MemberProfileContent';
+import { MemberProfileSplit } from '@/components/member-profile/MemberProfileSplit';
 import { SafeScreen } from '@/components/SafeScreen';
 
 export default function MemberDetailScreen() {
@@ -18,7 +18,8 @@ export default function MemberDetailScreen() {
   return (
     <SafeScreen>
       <Stack.Screen options={{ title: member?.username || memberUsername || '用户主页' }} />
-      <MemberProfileContent
+      <MemberProfileSplit
+        owner={`member:${memberUsername}`}
         username={memberUsername}
         member={member}
         isLoadingMember={isLoadingMember}

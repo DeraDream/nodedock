@@ -31,21 +31,20 @@ import { TopicLinkResultRow } from '@/components/search/TopicLinkResultRow';
 import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { SafeScreen } from '@/components/SafeScreen';
+import { SplitLayout } from '@/components/SplitLayout';
+import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { TopicCard } from '@/components/TopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
-import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { formatCount } from '@/utils/format';
-import {
-  buildTopicLinkParams,
-  getSearchTopicLinkTarget,
-  type SearchTopicLinkTarget,
-} from '@/utils/searchTopicLink';
+import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
+import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 
 type SearchScope = 'sumup' | 'created' | 'nodes' | 'users';
 
@@ -76,6 +75,7 @@ export default function SearchScreen() {
   const { colors, viewMode } = useAppTheme();
   const { accountKey, isHydrated } = useAuth();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
+  const splitPane = useSplitTopicPane('search');
   const searchBarRef = useRef<SearchBarCommands | null>(null);
   const [inputText, setInputText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
@@ -186,11 +186,16 @@ export default function SearchScreen() {
   // 搜索框里是 NodeSeek 帖子链接时，结果最上方给出「打开帖子」入口；按输入内容即时判断
   const linkTarget = useMemo(() => getSearchTopicLinkTarget(inputText), [inputText]);
 
-  const openLinkTarget = useCallback((target: SearchTopicLinkTarget) => {
-    void Haptics.selectionAsync();
-    Keyboard.dismiss();
-    router.push({ pathname: '/topic/[id]', params: buildTopicLinkParams(target) });
-  }, []);
+  const { openTopic, selectedTopicId } = splitPane;
+  const openLinkTarget = useCallback(
+    (target: SearchTopicLinkTarget) => {
+      void Haptics.selectionAsync();
+      Keyboard.dismiss();
+      // 双栏时在右栏打开（带楼层则定位）；单栏时照旧推入帖子页
+      openTopic(target.topicId, { floor: target.floor });
+    },
+    [openTopic],
+  );
 
   const {
     data: topicsData,
@@ -255,7 +260,6 @@ export default function SearchScreen() {
   );
   const hasMoreNodes = visibleNodes.length < matchedNodes.length;
 
-  const openTopic = useOpenTopic();
   const handleOpenTopic = useCallback(
     (topic: TopicSummary | number) => {
       void Haptics.selectionAsync();
@@ -314,43 +318,8 @@ export default function SearchScreen() {
     onRefresh: () => refetchTopics(),
   });
 
-  return (
-    <SafeScreen>
-      <Stack.Screen options={{ title: '搜索' }} />
-      <Stack.SearchBar
-        ref={searchBarRef}
-        placeholder="搜索主题、帖子 ID、节点或用户"
-        cancelButtonText="取消"
-        autoCapitalize="none"
-        obscureBackground={false}
-        hideWhenScrolling={false}
-        onChangeText={(event) => {
-          const text = event.nativeEvent.text;
-          setInputText(text);
-          if (!text.trim()) {
-            setSubmittedQuery('');
-          }
-          setVisibleNodeCount(NODES_PAGE_SIZE);
-        }}
-        onSearchButtonPress={(event) => {
-          const text = event.nativeEvent.text;
-          const target = getSearchTopicLinkTarget(text);
-          if (target) {
-            // 帖子链接：直接打开帖子，不搜索，也不写入搜索历史
-            setInputText(text);
-            openLinkTarget(target);
-            return;
-          }
-          setInputText(text);
-          recordSearch(text);
-        }}
-        onCancelButtonPress={() => {
-          setInputText('');
-          setSubmittedQuery('');
-          setVisibleNodeCount(NODES_PAGE_SIZE);
-        }}
-      />
-
+  const searchBody = (
+    <>
       {activeQuery.length === 0 ? (
         <ScrollView
           style={styles.discoveryScroll}
@@ -516,7 +485,13 @@ export default function SearchScreen() {
                         borderBottomWidth: StyleSheet.hairlineWidth,
                         borderBottomColor: colors.divider,
                       },
-                      { backgroundColor: pressed ? colors.surface2 : colors.card },
+                      {
+                        backgroundColor: pressed
+                          ? colors.surface2
+                          : selectedTopicId === topic.id
+                            ? `${colors.brand}12`
+                            : colors.card,
+                      },
                     ]}
                   >
                     <Text
@@ -616,6 +591,7 @@ export default function SearchScreen() {
       ) : (
         <LegendList
           data={topics}
+          extraData={selectedTopicId}
           keyExtractor={(item) => String(item.id)}
           estimatedItemSize={120}
           recycleItems
@@ -662,6 +638,7 @@ export default function SearchScreen() {
           renderItem={({ item }) => (
             <TopicCard
               topic={item}
+              selected={selectedTopicId === item.id}
               onPress={handleOpenTopic}
               onPressNode={handleOpenNode}
               onPressMember={handleOpenMember}
@@ -705,6 +682,55 @@ export default function SearchScreen() {
             />
           }
         />
+      )}
+    </>
+  );
+
+  return (
+    <SafeScreen>
+      <Stack.Screen options={{ title: '搜索' }} />
+      <Stack.SearchBar
+        ref={searchBarRef}
+        placeholder="搜索主题、帖子 ID、节点或用户"
+        cancelButtonText="取消"
+        autoCapitalize="none"
+        obscureBackground={false}
+        hideWhenScrolling={false}
+        onChangeText={(event) => {
+          const text = event.nativeEvent.text;
+          setInputText(text);
+          if (!text.trim()) {
+            setSubmittedQuery('');
+          }
+          setVisibleNodeCount(NODES_PAGE_SIZE);
+        }}
+        onSearchButtonPress={(event) => {
+          const text = event.nativeEvent.text;
+          const target = getSearchTopicLinkTarget(text);
+          if (target) {
+            // 帖子链接：直接打开帖子，不搜索，也不写入搜索历史
+            setInputText(text);
+            openLinkTarget(target);
+            return;
+          }
+          setInputText(text);
+          recordSearch(text);
+        }}
+        onCancelButtonPress={() => {
+          setInputText('');
+          setSubmittedQuery('');
+          setVisibleNodeCount(NODES_PAGE_SIZE);
+        }}
+      />
+
+      {splitPane.isSplitMode ? (
+        <SplitLayout
+          leftWidth={getSplitLeftPaneWidth(splitPane.width, LIST_SPLIT_PANE_WIDTH)}
+          left={searchBody}
+          right={<SplitTopicPane selection={splitPane.selection} placeholder="search" />}
+        />
+      ) : (
+        searchBody
       )}
     </SafeScreen>
   );

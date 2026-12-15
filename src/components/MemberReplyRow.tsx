@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MemberReplyItem } from '@/api';
+import { getSelectedRowStyle } from '@/components/selectedRowStyle';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
@@ -10,9 +11,11 @@ import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
 interface MemberReplyRowProps {
   item: MemberReplyItem;
   onPress: (item: MemberReplyItem) => void;
+  /** 双栏里右侧正打开的就是这条回复所在的帖子。 */
+  selected?: boolean;
 }
 
-export function MemberReplyRow({ item, onPress }: MemberReplyRowProps) {
+export function MemberReplyRow({ item, onPress, selected = false }: MemberReplyRowProps) {
   const { colors, viewMode } = useAppTheme();
   const isCard = viewMode === 'card';
 
@@ -26,9 +29,10 @@ export function MemberReplyRow({ item, onPress }: MemberReplyRowProps) {
         styles.base,
         isCard ? styles.cardContainer : styles.classicContainer,
         {
-          backgroundColor: pressed ? colors.surface2 : colors.card,
+          backgroundColor: pressed ? colors.surface2 : selected ? `${colors.brand}12` : colors.card,
           borderBottomColor: colors.divider,
         },
+        selected && getSelectedRowStyle(isCard, colors.brand),
       ]}
     >
       <View style={styles.header}>

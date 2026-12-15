@@ -21,6 +21,7 @@ import type { BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
 import type { ViewMode } from '@/theme/ThemeProvider';
 import { spacing, typography, type AppColors } from '@/theme/tokens';
 import { formatViewedTime } from '@/utils/format';
+import { isTopicSelected } from '@/utils/splitSelection';
 import { toastSuccess } from '@/utils/toast';
 
 import { FavoriteNodeRow } from './FavoriteNodeRow';
@@ -30,6 +31,8 @@ export interface MemberTopicsTabProps {
   colors: AppColors;
   viewMode: ViewMode;
   bottomInset: number;
+  /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
+  selectedTopicId?: number | null;
   topics: TopicSummary[];
   topicsPageCount: number;
   showTopicsV1FooterAction: boolean;
@@ -56,6 +59,7 @@ export function MemberTopicsTab({
   colors,
   viewMode,
   bottomInset,
+  selectedTopicId = null,
   topics,
   topicsPageCount,
   showTopicsV1FooterAction,
@@ -80,6 +84,7 @@ export function MemberTopicsTab({
   return (
     <TabLegendList
       data={topics}
+      extraData={selectedTopicId}
       keyExtractor={(item) => String(item.id)}
       recycleItems
       estimatedItemSize={viewMode === 'card' ? 104 : 76}
@@ -92,6 +97,7 @@ export function MemberTopicsTab({
       renderItem={({ item }) => (
         <TopicCard
           topic={item}
+          selected={selectedTopicId === item.id}
           onPress={onOpenTopic}
           onPressNode={onOpenNode}
           showPreview={false}
@@ -210,6 +216,8 @@ export interface MemberRepliesTabProps {
   colors: AppColors;
   viewMode: ViewMode;
   bottomInset: number;
+  /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
+  selectedTopicId?: number | null;
   replies: MemberReplyItem[];
   repliesPrivate: boolean;
   isOwnProfile: boolean;
@@ -233,6 +241,7 @@ export function MemberRepliesTab({
   colors,
   viewMode,
   bottomInset,
+  selectedTopicId = null,
   replies,
   repliesPrivate,
   isOwnProfile,
@@ -253,6 +262,7 @@ export function MemberRepliesTab({
   return (
     <TabLegendList
       data={replies}
+      extraData={selectedTopicId}
       keyExtractor={(item) => item.id}
       recycleItems
       estimatedItemSize={108}
@@ -262,7 +272,13 @@ export function MemberRepliesTab({
         { paddingBottom: bottomInset + spacing.xl },
       ]}
       refreshControl={refreshControl}
-      renderItem={({ item }) => <MemberReplyRow item={item} onPress={onOpenReplyTopic} />}
+      renderItem={({ item }) => (
+        <MemberReplyRow
+          item={item}
+          onPress={onOpenReplyTopic}
+          selected={isTopicSelected(selectedTopicId, item.topicId)}
+        />
+      )}
       onEndReached={() => {
         if (hasMoreReplies && !isFetchingMoreReplies) {
           onFetchMoreReplies();
@@ -327,6 +343,8 @@ export interface FavoriteTopicsTabProps {
   colors: AppColors;
   viewMode: ViewMode;
   bottomInset: number;
+  /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
+  selectedTopicId?: number | null;
   hasWebSession: boolean;
   favTopics: TopicSummary[];
   isLoadingFavTopics: boolean;
@@ -345,6 +363,7 @@ export function FavoriteTopicsTab({
   colors,
   viewMode,
   bottomInset,
+  selectedTopicId = null,
   hasWebSession,
   favTopics,
   isLoadingFavTopics,
@@ -361,6 +380,7 @@ export function FavoriteTopicsTab({
   return (
     <TabLegendList
       data={hasWebSession ? favTopics : []}
+      extraData={selectedTopicId}
       keyExtractor={(item) => String(item.id)}
       recycleItems
       estimatedItemSize={viewMode === 'card' ? 104 : 76}
@@ -373,6 +393,7 @@ export function FavoriteTopicsTab({
       renderItem={({ item }) => (
         <TopicCard
           topic={item}
+          selected={selectedTopicId === item.id}
           onPress={onOpenTopic}
           onPressNode={onOpenNode}
           showPreview={false}
@@ -503,6 +524,8 @@ export interface BrowsingHistoryTabProps {
   colors: AppColors;
   viewMode: ViewMode;
   bottomInset: number;
+  /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
+  selectedTopicId?: number | null;
   historyItems: BrowsingHistoryItem[];
   isHistoryLoaded: boolean;
   onConfirmClearHistory: () => void;
@@ -516,6 +539,7 @@ export function BrowsingHistoryTab({
   colors,
   viewMode,
   bottomInset,
+  selectedTopicId = null,
   historyItems,
   isHistoryLoaded,
   onConfirmClearHistory,
@@ -527,6 +551,7 @@ export function BrowsingHistoryTab({
   return (
     <TabLegendList
       data={historyItems}
+      extraData={selectedTopicId}
       keyExtractor={(item) => String(item.id)}
       recycleItems
       estimatedItemSize={viewMode === 'card' ? 104 : 76}
@@ -568,6 +593,7 @@ export function BrowsingHistoryTab({
         <TopicCard
           topic={item}
           onPress={onOpenTopic}
+          selected={selectedTopicId === item.id}
           onLongPress={onHistoryLongPress}
           onPressNode={onOpenNode}
           onPressMember={onOpenMember}

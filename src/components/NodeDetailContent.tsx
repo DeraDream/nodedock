@@ -31,6 +31,10 @@ export interface NodeDetailContentProps {
   /** Optional handler to open a topic inline inside the right split pane. */
   onOpenTopic?: (topic: TopicSummary, nodeTitle: string) => void;
   selectedTopicId?: number | null;
+  /** 作为双栏左栏使用（节点页 /node/[name] 在 Duo 展开时）：保留标题栏，不再套一层 SafeScreen。 */
+  inSplitPane?: boolean;
+  /** 自定义打开帖子的方式（双栏里在右栏打开）；不传则照旧推入帖子页。 */
+  openTopic?: (topic: TopicSummary) => void;
 }
 
 export function NodeDetailContent({
@@ -39,6 +43,8 @@ export function NodeDetailContent({
   embedded = false,
   onOpenTopic,
   selectedTopicId = null,
+  inSplitPane = false,
+  openTopic,
 }: NodeDetailContentProps) {
   const { colors, viewMode } = useAppTheme();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
@@ -94,7 +100,7 @@ export function NodeDetailContent({
     },
   });
 
-  const handleOpenTopic = useOpenTopic(
+  const defaultOpenTopic = useOpenTopic(
     onOpenTopic
       ? (topic) => {
           void Haptics.selectionAsync();
@@ -102,6 +108,8 @@ export function NodeDetailContent({
         }
       : undefined,
   );
+
+  const handleOpenTopic = openTopic ?? defaultOpenTopic;
 
   const handleOpenMember = (username: string) => {
     router.push({ pathname: '/member/[username]', params: { username } });
@@ -249,6 +257,15 @@ export function NodeDetailContent({
         </View>
         {listBody}
       </View>
+    );
+  }
+
+  if (inSplitPane) {
+    return (
+      <>
+        <Stack.Screen options={{ title: nodeDisplayTitle }} />
+        {listBody}
+      </>
     );
   }
 
