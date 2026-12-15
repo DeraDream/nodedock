@@ -1,5 +1,6 @@
 import {
   canNativePrepareAvatar,
+  canNativeRasterizeSvg,
   canNativeUploadNodeImage,
   canPresentNativeNodeImageAuth,
   clearBridgedCookies as rawClearBridgedCookies,
@@ -11,6 +12,7 @@ import {
   nativeDetectImageQRCode,
   NativeMediaContextMenuView,
   nativePrepareAvatarPngBase64,
+  nativeRasterizeSvgToPngFile,
   nativeUploadNodeImage,
   nativeUploadNodeSeekAvatar,
   presentNativeNodeImageAuth,
@@ -24,11 +26,13 @@ import {
   type NativeMediaMenuActionType,
   type NativeNodeImageUploadResponse,
   type NativePrivacyLockState,
+  type NativeRasterizedSvgResult,
   type PrivacyLockGracePeriod,
 } from '../../modules/cookie-bridge';
 
 export {
   canNativePrepareAvatar,
+  canNativeRasterizeSvg,
   canNativeUploadNodeImage,
   canPresentNativeNodeImageAuth,
   ensureCookieHeaderInWebView,
@@ -38,6 +42,7 @@ export {
   nativeDetectImageQRCode,
   NativeMediaContextMenuView,
   nativePrepareAvatarPngBase64,
+  nativeRasterizeSvgToPngFile,
   nativeUploadNodeImage,
   nativeUploadNodeSeekAvatar,
   presentNativeNodeImageAuth,
@@ -50,6 +55,7 @@ export {
   type NativeMediaMenuActionType,
   type NativeNodeImageUploadResponse,
   type NativePrivacyLockState,
+  type NativeRasterizedSvgResult,
   type PrivacyLockGracePeriod,
 };
 

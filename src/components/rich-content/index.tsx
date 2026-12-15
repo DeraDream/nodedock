@@ -5,6 +5,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -21,11 +22,19 @@ import {
 import { DEFAULT_API_HOST } from '@/api';
 import { openBase64Decode } from '@/components/Base64DecodeModal';
 import { BlockImage } from '@/components/rich-content/ContentImages';
+import {
+  parseNodeSeekContainerBlocks,
+  type RichContainerBlock,
+} from '@/components/rich-content/containerBlocks';
 import { ImageGalleryModal } from '@/components/rich-content/ImageGalleryModal';
 import { openRichContentLink } from '@/components/rich-content/linkHandler';
 import { NativeMediaContextMenu } from '@/components/rich-content/NativeMediaContextMenu';
 import { VoteCard } from '@/components/rich-content/VoteCard';
-import { extractMarkdownImageUris, prepareMarkdownSource } from '@/components/rich-content/parser';
+import {
+  extractMarkdownImageUris,
+  prepareMarkdownSource,
+  reconcileRichContentSource,
+} from '@/components/rich-content/parser';
 import {
   buildStickerInlineLines,
   type StickerInlineLine,
@@ -374,6 +383,266 @@ function InlineVideoAttachmentCard({ uri }: { uri: string }) {
   );
 }
 
+type PreparedRichBlock =
+  | { type: 'markdown'; id: string; markdown: string; hasImages: boolean }
+  | {
+      type: 'tabs';
+      id: string;
+      items: { title: string; markdown: string; hasImages: boolean }[];
+    }
+  | { type: 'details'; id: string; title: string; markdown: string; hasImages: boolean };
+
+function prepareContainerBlocks(blocks: readonly RichContainerBlock[]): PreparedRichBlock[] {
+  const out: PreparedRichBlock[] = [];
+  for (const block of blocks) {
+    if (block.type === 'markdown') {
+      const md = prepareMarkdownSource(block.content);
+      if (md) {
+        out.push({
+          type: 'markdown',
+          id: block.id,
+          markdown: md,
+          hasImages: /!\[[^\]]*\]\(/.test(md),
+        });
+      }
+    } else if (block.type === 'tabs') {
+      const items = block.items.map((item) => {
+        const md = prepareMarkdownSource(item.content);
+        return {
+          title: item.title,
+          markdown: md,
+          hasImages: /!\[[^\]]*\]\(/.test(md),
+        };
+      });
+      if (items.length > 0) {
+        out.push({ type: 'tabs', id: block.id, items });
+      }
+    } else if (block.type === 'details') {
+      const md = prepareMarkdownSource(block.content);
+      out.push({
+        type: 'details',
+        id: block.id,
+        title: block.title,
+        markdown: md,
+        hasImages: /!\[[^\]]*\]\(/.test(md),
+      });
+    }
+  }
+  return out;
+}
+
+function collectBlockImageUris(blocks: readonly PreparedRichBlock[]): string[] {
+  const uris: string[] = [];
+  const seen = new Set<string>();
+  const pushFromMarkdown = (md: string) => {
+    if (!md) return;
+    for (const u of extractMarkdownImageUris(md)) {
+      if (!seen.has(u)) {
+        seen.add(u);
+        uris.push(u);
+      }
+    }
+  };
+  for (const b of blocks) {
+    if (b.type === 'markdown' || b.type === 'details') {
+      pushFromMarkdown(b.markdown);
+    } else {
+      for (const item of b.items) {
+        pushFromMarkdown(item.markdown);
+      }
+    }
+  }
+  return uris;
+}
+
+interface MarkdownSegmentProps {
+  markdown: string;
+  hasImages: boolean;
+  markdownStyle: MarkdownStyle;
+  inlineImageHeaders: Record<string, string>;
+  renderers: MarkdownRenderers;
+  onImagePress: (uri: string) => void;
+}
+
+function MarkdownSegment({
+  markdown,
+  hasImages,
+  markdownStyle,
+  inlineImageHeaders,
+  renderers,
+  onImagePress,
+}: MarkdownSegmentProps) {
+  if (!markdown) return null;
+  return (
+    <EnrichedMarkdownText
+      flavor="github"
+      markdown={markdown}
+      markdownStyle={markdownStyle}
+      imageRequestHeaders={inlineImageHeaders}
+      selectable
+      contextMenuItems={RICH_CONTENT_CONTEXT_MENU_ITEMS}
+      allowTrailingMargin={false}
+      md4cFlags={{ hardSoftBreaks: true, latexMath: false }}
+      onLinkPress={({ url }) => openRichContentLink(url)}
+      onImagePress={({ url }) => onImagePress(url)}
+      renderers={hasImages ? renderers : undefined}
+    />
+  );
+}
+
+function RichTabsGroup({
+  items,
+  markdownStyle,
+  inlineImageHeaders,
+  fullWidthRenderers,
+  onImagePress,
+}: {
+  items: { title: string; markdown: string; hasImages: boolean }[];
+  markdownStyle: MarkdownStyle;
+  inlineImageHeaders: Record<string, string>;
+  fullWidthRenderers: MarkdownRenderers;
+  onImagePress: (uri: string) => void;
+}) {
+  const { colors, typography } = useAppTheme();
+  const [activeIndex, setActiveIndex] = useState(0);
+  const safeIndex = activeIndex < items.length ? activeIndex : 0;
+  const current = items[safeIndex];
+  const tabFontSize = Math.max(15, (typography.body.fontSize ?? 16) - 0.5);
+
+  return (
+    <View style={styles.tabsGroup}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabsBarContent}
+        style={styles.tabsBar}
+      >
+        {items.map((item, idx) => {
+          const isActive = idx === safeIndex;
+          return (
+            <Pressable
+              key={`${idx}-${item.title}`}
+              hitSlop={6}
+              onPress={() => {
+                if (idx === safeIndex) return;
+                void Haptics.selectionAsync();
+                setActiveIndex(idx);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
+              style={({ pressed }) => [styles.tabButton, { opacity: pressed ? 0.72 : 1 }]}
+            >
+              <Text
+                style={[
+                  styles.tabTitleText,
+                  {
+                    fontSize: tabFontSize,
+                    color: isActive ? colors.textPrimary : colors.textSecondary,
+                    fontWeight: isActive ? '700' : '500',
+                  },
+                ]}
+              >
+                {item.title}
+              </Text>
+              <View
+                style={[
+                  styles.tabUnderline,
+                  { backgroundColor: isActive ? colors.textPrimary : 'transparent' },
+                ]}
+              />
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {current ? (
+        <View key={`tab-panel-${safeIndex}`} style={styles.tabPanel}>
+          {current.markdown ? (
+            <MarkdownSegment
+              markdown={current.markdown}
+              hasImages={current.hasImages}
+              markdownStyle={markdownStyle}
+              inlineImageHeaders={inlineImageHeaders}
+              renderers={fullWidthRenderers}
+              onImagePress={onImagePress}
+            />
+          ) : (
+            <Text style={[typography.metadata, { color: colors.textTertiary }]}>暂无内容</Text>
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function RichDetailsCard({
+  title,
+  markdown,
+  hasImages,
+  markdownStyle,
+  inlineImageHeaders,
+  fullWidthRenderers,
+  onImagePress,
+}: {
+  title: string;
+  markdown: string;
+  hasImages: boolean;
+  markdownStyle: MarkdownStyle;
+  inlineImageHeaders: Record<string, string>;
+  fullWidthRenderers: MarkdownRenderers;
+  onImagePress: (uri: string) => void;
+}) {
+  const { colors, typography } = useAppTheme();
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <View
+      style={[
+        styles.detailsCard,
+        {
+          backgroundColor: colors.surface2,
+          borderColor: colors.divider,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={() => {
+          void Haptics.selectionAsync();
+          setExpanded((prev) => !prev);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        style={({ pressed }) => [styles.detailsHeader, { opacity: pressed ? 0.72 : 1 }]}
+      >
+        <Ionicons
+          name={expanded ? 'chevron-down' : 'chevron-forward'}
+          size={16}
+          color={colors.textSecondary}
+        />
+        <Text
+          style={[typography.body, styles.detailsTitle, { color: colors.textPrimary }]}
+          numberOfLines={2}
+        >
+          {title}
+        </Text>
+      </Pressable>
+
+      {expanded && markdown ? (
+        <View style={[styles.detailsBody, { borderTopColor: colors.divider }]}>
+          <MarkdownSegment
+            markdown={markdown}
+            hasImages={hasImages}
+            markdownStyle={markdownStyle}
+            inlineImageHeaders={inlineImageHeaders}
+            renderers={fullWidthRenderers}
+            onImagePress={onImagePress}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function MarkdownRichContent({ content, contentRendered, style }: RichContentProps) {
   const { colors, typography } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
@@ -392,17 +661,25 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
     });
   }, []);
 
-  const markdown = useMemo(
-    () => prepareMarkdownSource(content, contentRendered),
-    [content, contentRendered],
-  );
+  const preparedBlocks = useMemo(() => {
+    const reconciled = reconcileRichContentSource(content, contentRendered);
+    if (!reconciled) return [];
+    const rawBlocks = parseNodeSeekContainerBlocks(reconciled);
+    return prepareContainerBlocks(rawBlocks);
+  }, [content, contentRendered]);
 
-  const allImageUris = useMemo(() => extractMarkdownImageUris(markdown), [markdown]);
+  const allImageUris = useMemo(() => collectBlockImageUris(preparedBlocks), [preparedBlocks]);
   const videoUris = useMemo(
     () => extractDirectVideoUris(content, contentRendered),
     [content, contentRendered],
   );
-  const hasBlockImages = useMemo(() => /!\[[^\]]*\]\(/.test(markdown), [markdown]);
+  const hasAnyBlockImages = useMemo(
+    () =>
+      preparedBlocks.some((b) =>
+        b.type === 'tabs' ? b.items.some((it) => it.hasImages) : b.hasImages,
+      ),
+    [preparedBlocks],
+  );
   const hasGalleryImages = allImageUris.length > 0;
 
   const handleLayout = useCallback((e: LayoutChangeEvent) => {
@@ -437,7 +714,7 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
     [colors, typography],
   );
 
-  const renderers = useMemo<MarkdownRenderers>(
+  const defaultRenderers = useMemo<MarkdownRenderers>(
     () => ({
       image: (block: MarkdownImageBlock) => {
         const cached = knownSizes[block.url] ?? imageSizeCache.get(block.url);
@@ -459,25 +736,75 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
     [knownSizes, allImageUris, containerWidth, handleMeasureImage, handleOpenPreview],
   );
 
-  if (!markdown) {
+  const fullWidthRenderers = useMemo<MarkdownRenderers>(
+    () => ({
+      image: (block: MarkdownImageBlock) => {
+        const cached = knownSizes[block.url] ?? imageSizeCache.get(block.url);
+        return (
+          <View key={block.id} style={styles.imageSlot}>
+            <BlockImage
+              uri={block.url}
+              allUris={allImageUris}
+              alt={block.altText || undefined}
+              maxWidth={containerWidth}
+              preferFullWidth
+              cachedSize={cached}
+              onMeasure={handleMeasureImage}
+              onPress={handleOpenPreview}
+            />
+          </View>
+        );
+      },
+    }),
+    [knownSizes, allImageUris, containerWidth, handleMeasureImage, handleOpenPreview],
+  );
+
+  if (preparedBlocks.length === 0 && videoUris.length === 0) {
     return null;
   }
 
   return (
-    <View style={[styles.container, style]} onLayout={hasBlockImages ? handleLayout : undefined}>
-      <EnrichedMarkdownText
-        flavor="github"
-        markdown={markdown}
-        markdownStyle={markdownStyle}
-        imageRequestHeaders={inlineImageHeaders}
-        selectable
-        contextMenuItems={RICH_CONTENT_CONTEXT_MENU_ITEMS}
-        allowTrailingMargin={false}
-        md4cFlags={{ hardSoftBreaks: true, latexMath: false }}
-        onLinkPress={({ url }) => openRichContentLink(url)}
-        onImagePress={({ url }) => handleOpenPreview(url)}
-        renderers={hasBlockImages ? renderers : undefined}
-      />
+    <View style={[styles.container, style]} onLayout={hasAnyBlockImages ? handleLayout : undefined}>
+      {preparedBlocks.map((block) => {
+        if (block.type === 'tabs') {
+          return (
+            <RichTabsGroup
+              key={block.id}
+              items={block.items}
+              markdownStyle={markdownStyle}
+              inlineImageHeaders={inlineImageHeaders}
+              fullWidthRenderers={fullWidthRenderers}
+              onImagePress={handleOpenPreview}
+            />
+          );
+        }
+        if (block.type === 'details') {
+          return (
+            <RichDetailsCard
+              key={block.id}
+              title={block.title}
+              markdown={block.markdown}
+              hasImages={block.hasImages}
+              markdownStyle={markdownStyle}
+              inlineImageHeaders={inlineImageHeaders}
+              fullWidthRenderers={fullWidthRenderers}
+              onImagePress={handleOpenPreview}
+            />
+          );
+        }
+        return (
+          <View key={block.id} style={preparedBlocks.length > 1 ? styles.markdownBlockWrap : undefined}>
+            <MarkdownSegment
+              markdown={block.markdown}
+              hasImages={block.hasImages}
+              markdownStyle={markdownStyle}
+              inlineImageHeaders={inlineImageHeaders}
+              renderers={defaultRenderers}
+              onImagePress={handleOpenPreview}
+            />
+          </View>
+        );
+      })}
 
       {videoUris.map((vUri) => (
         <InlineVideoAttachmentCard key={vUri} uri={vUri} />
@@ -507,6 +834,61 @@ const styles = StyleSheet.create({
   },
   imageSlot: {
     marginVertical: spacing.xs,
+  },
+  markdownBlockWrap: {
+    marginVertical: 2,
+  },
+  tabsGroup: {
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  tabsBar: {
+    marginBottom: spacing.sm,
+  },
+  tabsBarContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 20,
+    paddingRight: spacing.md,
+  },
+  tabButton: {
+    paddingTop: 4,
+    paddingBottom: 2,
+  },
+  tabTitleText: {
+    lineHeight: 22,
+  },
+  tabUnderline: {
+    height: 2.5,
+    borderRadius: 2,
+    marginTop: 3,
+  },
+  tabPanel: {
+    width: '100%',
+  },
+  detailsCard: {
+    marginVertical: spacing.xs,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  detailsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  detailsTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  detailsBody: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   videoCardWrap: {
     marginTop: spacing.xs,

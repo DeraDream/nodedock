@@ -38,7 +38,14 @@ import { imageSizeCache, type ImageSize } from '@/components/rich-content/types'
 import { detectMediaKind } from '@/services/imageSaving';
 import { radius, spacing } from '@/theme/tokens';
 import { showActionMenu } from '@/utils/moderationActions';
-import { buildNodeSeekImageSource, useNodeSeekCookieVersion } from '@/utils/nodeseekImage';
+import { canNativeRasterizeSvg } from '@/utils/cookieBridge';
+import {
+  buildNodeSeekImageSource,
+  ensureRasterizedSvgUri,
+  getCachedRasterizedSvg,
+  isSvgImageUrl,
+  useNodeSeekCookieVersion,
+} from '@/utils/nodeseekImage';
 
 const THUMB_SIZE = 48;
 const THUMB_GAP = 8;
@@ -69,9 +76,29 @@ export function ImageGalleryModal({
   const thumbsRef = useRef<FlatList<string>>(null);
   const menuCooldownUntilRef = useRef(0);
   const [activeQrText, setActiveQrText] = useState('');
+  const [, setSvgRasterTick] = useState(0);
 
   const visible = initialIndex !== null && uris.length > 0;
   const activeUri = visible ? (uris[activeIndex] ?? null) : null;
+
+  // 预热画廊中尚未打开过的标签页 SVG 报告（例如 NodeQuality 多个 tab 下的 .svg）
+  useEffect(() => {
+    if (!visible || !canNativeRasterizeSvg()) return;
+    let cancelled = false;
+    for (const u of uris) {
+      if (!isSvgImageUrl(u) || getCachedRasterizedSvg(u)) continue;
+      void ensureRasterizedSvgUri(u).then((res) => {
+        if (cancelled || !res) return;
+        if (res.width > 0 && res.height > 0) {
+          onMeasureImage(u, { width: res.width, height: res.height });
+        }
+        setSvgRasterTick((n) => n + 1);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, uris, onMeasureImage]);
 
   useEffect(() => {
     setActiveQrText('');

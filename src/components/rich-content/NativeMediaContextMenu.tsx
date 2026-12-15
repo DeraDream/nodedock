@@ -38,7 +38,11 @@ export async function detectQRCodeInMedia(rawUri: string): Promise<string> {
   try {
     const source = buildNodeSeekImageSource(rawUri);
     let localUri: string | null = null;
-    if (rawUri.startsWith('data:')) {
+    if (rawUri.startsWith('file:')) {
+      localUri = rawUri;
+    } else if (source.uri.startsWith('file:')) {
+      localUri = source.uri;
+    } else if (rawUri.startsWith('data:')) {
       const file = await prepareLocalImageFile(rawUri);
       localUri = file.uri;
     } else if (source.cacheKey) {

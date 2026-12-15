@@ -1,7 +1,10 @@
+import { cleanNodeSeekMarkdown } from '@/api/parsers';
+import { parseNodeSeekContainerBlocks } from '@/components/rich-content/containerBlocks';
 import {
   extractMarkdownImageUris,
   isImageUrl,
   prepareMarkdownSource,
+  reconcileRichContentSource,
 } from '@/components/rich-content/parser';
 
 // '@/api' 的入口会连带加载 Provider、通知等原生模块；这里只需要真实的解析函数和常量。
@@ -107,5 +110,94 @@ describe('extractMarkdownImageUris', () => {
 
   it('空输入返回空数组', () => {
     expect(extractMarkdownImageUris('')).toEqual([]);
+  });
+});
+
+describe('parseNodeSeekContainerBlocks (NodeQuality tabs & details)', () => {
+  it('解析 post-1131006-1 风格的双组 :::: tabs + ::: tab-item 结构，保留组间文字与链接', () => {
+    const raw = [
+      'CN2:',
+      '',
+      ':::: tabs',
+      '::: tab-item 💻基本信息',
+      '![💻基本信息](https://Report.Check.Place/hardware/HDBHBUSBD.svg)',
+      ':::',
+      '::: tab-item 🎬IP质量',
+      '![🎬IP质量](https://Report.Check.Place/ip/ABC123.svg)',
+      ':::',
+      '::: tab-item 🌐网络质量',
+      '![🌐网络质量](https://Report.Check.Place/net/DEF456.svg)',
+      ':::',
+      '::: tab-item 📍回程',
+      '![📍回程](https://Report.Check.Place/route/GHI789.svg)',
+      ':::',
+      '::::',
+      '',
+      '[NodeQuality链接](https://nodequality.com/r/abc)',
+      '',
+      'ISP:',
+      '',
+      ':::: tabs',
+      '::: tab-item 💻基本信息',
+      '![💻基本信息](https://Report.Check.Place/hardware/ISP001.svg)',
+      ':::',
+      '::: tab-item 🎬IP质量',
+      '![🎬IP质量](https://Report.Check.Place/ip/ISP002.svg)',
+      ':::',
+      '::::',
+    ].join('\n');
+
+    const cleaned = cleanNodeSeekMarkdown(raw);
+    const reconciled = reconcileRichContentSource(cleaned);
+    const blocks = parseNodeSeekContainerBlocks(reconciled);
+
+    expect(blocks.map((b) => b.type)).toEqual(['markdown', 'tabs', 'markdown', 'tabs']);
+    expect(blocks[0]).toMatchObject({ type: 'markdown', content: 'CN2:' });
+    if (blocks[1]?.type === 'tabs') {
+      expect(blocks[1].items.map((it) => it.title)).toEqual([
+        '💻基本信息',
+        '🎬IP质量',
+        '🌐网络质量',
+        '📍回程',
+      ]);
+      expect(blocks[1].items[0].content).toContain('HDBHBUSBD.svg');
+      expect(blocks[1].items[3].content).toContain('GHI789.svg');
+    }
+    expect(blocks[2]).toMatchObject({
+      type: 'markdown',
+    });
+    if (blocks[2]?.type === 'markdown') {
+      expect(blocks[2].content).toContain('[NodeQuality链接](https://nodequality.com/r/abc)');
+      expect(blocks[2].content).toContain('ISP:');
+    }
+    if (blocks[3]?.type === 'tabs') {
+      expect(blocks[3].items.map((it) => it.title)).toEqual(['💻基本信息', '🎬IP质量']);
+    }
+  });
+
+  it('解析 :::details 折叠块且不误拆代码围栏内的冒号', () => {
+    const fence = '\u0060\u0060\u0060';
+    const raw = [
+      '前言',
+      `${fence}markdown`,
+      ':::: tabs',
+      '::: tab-item 代码示例里的假标签',
+      ':::',
+      '::::',
+      fence,
+      ':::details 展开查看完整跑分日志',
+      'Geekbench 6 单核 660 / 多核 1273',
+      ':::',
+    ].join('\n');
+
+    const blocks = parseNodeSeekContainerBlocks(raw);
+    expect(blocks.map((b) => b.type)).toEqual(['markdown', 'details']);
+    if (blocks[0]?.type === 'markdown') {
+      expect(blocks[0].content).toContain('代码示例里的假标签');
+    }
+    if (blocks[1]?.type === 'details') {
+      expect(blocks[1].title).toBe('展开查看完整跑分日志');
+      expect(blocks[1].content).toContain('Geekbench 6');
+    }
   });
 });

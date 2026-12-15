@@ -609,18 +609,15 @@ function setLruValue<T>(cache: Map<string, T>, key: string, value: T): void {
  * 4. Isolates non-emoji images into standalone blocks so they render via BlockImage
  *    instead of shrinking to 24px inlineImages.
  */
-export function prepareMarkdownSource(
+/**
+ * 对齐 Markdown 源文本与服务端渲染 HTML（替换 NodeSeek 表情代码、空 Markdown 回退为 HTML 转 Markdown、补齐仅存在于 HTML 的外链图片）。
+ * 必须在按 `:::: tabs` / `:::details` 拆分容器块之前对整篇内容执行一次，避免把其他标签页的图片重复追加到每个子块末尾。
+ */
+export function reconcileRichContentSource(
   content?: string | null,
   contentRendered?: string | null,
 ): string {
-  const cacheKey = `${content ?? ''}\0${contentRendered ?? ''}`;
-  const cached = getLruValue(prepareMarkdownCache, cacheKey);
-  if (cached !== undefined) {
-    return cached;
-  }
-
   const renderedImages = contentRendered ? extractHtmlImageUris(contentRendered) : [];
-  const renderedImageSet = new Set(renderedImages);
   const hasRenderedAnchors = contentRendered
     ? HTML_ANCHOR_HREF_TEST_REGEX.test(contentRendered)
     : false;
@@ -640,6 +637,23 @@ export function prepareMarkdownSource(
       }
     }
   }
+
+  return source;
+}
+
+export function prepareMarkdownSource(
+  content?: string | null,
+  contentRendered?: string | null,
+): string {
+  const cacheKey = `${content ?? ''}\0${contentRendered ?? ''}`;
+  const cached = getLruValue(prepareMarkdownCache, cacheKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const renderedImages = contentRendered ? extractHtmlImageUris(contentRendered) : [];
+  const renderedImageSet = new Set(renderedImages);
+  const source = reconcileRichContentSource(content, contentRendered);
 
   if (!source) {
     setLruValue(prepareMarkdownCache, cacheKey, '');

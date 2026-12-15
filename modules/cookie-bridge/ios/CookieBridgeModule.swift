@@ -389,6 +389,20 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("rasterizeSvgToPngFile") { (svgUrl: String, userAgent: String, promise: Promise) in
+      Task { @MainActor in
+        do {
+          let result = try await NSSvgWebSnapshotRenderer.shared.render(
+            svgUrlString: svgUrl,
+            userAgent: userAgent
+          )
+          promise.resolve(result)
+        } catch {
+          promise.reject("SVG_RASTERIZE_ERROR", error.localizedDescription)
+        }
+      }
+    }
+
     View(MediaContextMenuView.self) {
       Events("onMenuAction", "onMenuVisibilityChange")
 
@@ -2258,5 +2272,298 @@ public final class MediaContextMenuView: ExpoView, UIContextMenuInteractionDeleg
     let section1 = UIMenu(title: "", options: .displayInline, children: saveGroup)
     let section2 = UIMenu(title: "", options: .displayInline, children: shareAndToolsGroup)
     return UIMenu(title: "", children: [section1, section2])
+  }
+}
+
+// MARK: - Native WebKit `@3x` SVG Report Snapshot Rasterizer (`Report.Check.Place` / CSS `<style>` + `ch`/`em` + `@font-face`)
+
+@MainActor
+private final class NSSvgWebSnapshotRenderer: NSObject {
+  static let shared = NSSvgWebSnapshotRenderer()
+
+  private var inflight: [String: Task<[String: Any], Error>] = [:]
+
+  private static func cacheDir() throws -> URL {
+    let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    let dir = base.appendingPathComponent("nodedock-svg-snapshots", isDirectory: true)
+    if !FileManager.default.fileExists(atPath: dir.path) {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    return dir
+  }
+
+  private static func fnv1aHex(_ input: String) -> String {
+    var hash: UInt64 = 14695981039346656037
+    for byte in input.utf8 {
+      hash ^= UInt64(byte)
+      hash &*= 1099511628211
+    }
+    return String(format: "%016llx", hash)
+  }
+
+  func render(svgUrlString: String, userAgent: String) async throws -> [String: Any] {
+    let key = svgUrlString.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let existing = inflight[key] {
+      return try await existing.value
+    }
+
+    let task = Task<[String: Any], Error> { @MainActor in
+      defer { self.inflight.removeValue(forKey: key) }
+      return try await Self.renderInternal(svgUrlString: key, userAgent: userAgent)
+    }
+    inflight[key] = task
+    return try await task.value
+  }
+
+  private static func renderInternal(svgUrlString: String, userAgent: String) async throws -> [String: Any] {
+    let dir = try cacheDir()
+    let hash = fnv1aHex(svgUrlString)
+    let pngURL = dir.appendingPathComponent("svg-\(hash).png")
+    let metaURL = dir.appendingPathComponent("svg-\(hash).json")
+
+    if FileManager.default.fileExists(atPath: pngURL.path),
+       let metaData = try? Data(contentsOf: metaURL),
+       let meta = try? JSONSerialization.jsonObject(with: metaData) as? [String: Any],
+       let w = meta["width"] as? Int,
+       let h = meta["height"] as? Int,
+       w > 0, h > 0 {
+      return [
+        "uri": pngURL.absoluteString,
+        "width": w,
+        "height": h,
+      ]
+    }
+
+    guard let remoteURL = URL(string: svgUrlString) else {
+      throw NSError(
+        domain: "NSSvgWebSnapshotRenderer",
+        code: -1,
+        userInfo: [NSLocalizedDescriptionKey: "无效的 SVG 地址"]
+      )
+    }
+
+    let (rawData, _) = try await Task.detached(priority: .userInitiated) { () throws -> (Data, URLResponse) in
+      var req = URLRequest(url: remoteURL, timeoutInterval: 14)
+      req.setValue("image/svg+xml,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+      if !userAgent.isEmpty {
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+      }
+      return try await URLSession.shared.data(for: req)
+    }.value
+
+    // 若服务端实际返回了普通 PNG/JPEG/WebP 位图，直接保存返回
+    if let directImg = UIImage(data: rawData),
+       directImg.size.width > 1,
+       directImg.size.height > 1,
+       !(String(data: rawData.prefix(512), encoding: .utf8)?.lowercased().contains("<svg") ?? false),
+       let pngData = directImg.pngData() {
+      let pxW = Int(round(directImg.size.width * directImg.scale))
+      let pxH = Int(round(directImg.size.height * directImg.scale))
+      try pngData.write(to: pngURL, options: .atomic)
+      let metaBytes = try JSONSerialization.data(withJSONObject: ["width": pxW, "height": pxH])
+      try? metaBytes.write(to: metaURL, options: .atomic)
+      return ["uri": pngURL.absoluteString, "width": pxW, "height": pxH]
+    }
+
+    guard var svgText = String(data: rawData, encoding: .utf8),
+          let svgRange = svgText.range(of: "<svg", options: .caseInsensitive) else {
+      throw NSError(
+        domain: "NSSvgWebSnapshotRenderer",
+        code: -2,
+        userInfo: [NSLocalizedDescriptionKey: "SVG 内容解析失败"]
+      )
+    }
+
+    svgText = String(svgText[svgRange.lowerBound...])
+      .replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "")
+      .replacingOccurrences(of: "&#13;", with: "")
+      .replacingOccurrences(of: "&#x0d;", with: "", options: .caseInsensitive)
+
+    let isCheckPlaceReport = (remoteURL.host?.lowercased().contains("check.place") == true)
+    let cardStyle = isCheckPlaceReport
+      ? "display:inline-block;margin:0;padding:14px 16px;background:#20252e;box-sizing:border-box;line-height:0;"
+      : "display:inline-block;margin:0;padding:0;background:transparent;line-height:0;"
+    // 对 check.place 报告把内部纯黑底统一替换为与截图一致的柔和深岩灰底色 #20252e
+    if isCheckPlaceReport {
+      svgText = svgText.replacingOccurrences(
+        of: "style=\"fill: #000000\"",
+        with: "style=\"fill: #20252e\""
+      )
+    }
+
+    let html = """
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>
+        html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+        #root { \(cardStyle) }
+        svg { display: block; }
+      </style>
+    </head>
+    <body><div id="root">\(svgText)</div></body>
+    </html>
+    """
+
+    let snapshot = try await NSSvgSingleLoadJob.run(
+      html: html,
+      baseURL: remoteURL.deletingLastPathComponent(),
+      userAgent: userAgent
+    )
+
+    guard let pngData = snapshot.pngData() else {
+      throw NSError(
+        domain: "NSSvgWebSnapshotRenderer",
+        code: -3,
+        userInfo: [NSLocalizedDescriptionKey: "SVG 快照编码失败"]
+      )
+    }
+
+    let pxW = max(1, Int(round(snapshot.size.width * snapshot.scale)))
+    let pxH = max(1, Int(round(snapshot.size.height * snapshot.scale)))
+    try pngData.write(to: pngURL, options: .atomic)
+    if let metaBytes = try? JSONSerialization.data(withJSONObject: ["width": pxW, "height": pxH]) {
+      try? metaBytes.write(to: metaURL, options: .atomic)
+    }
+
+    return [
+      "uri": pngURL.absoluteString,
+      "width": pxW,
+      "height": pxH,
+    ]
+  }
+}
+
+@MainActor
+private final class NSSvgSingleLoadJob: NSObject, WKNavigationDelegate {
+  private var continuation: CheckedContinuation<Void, Error>?
+  private var settled = false
+
+  static func run(html: String, baseURL: URL?, userAgent: String) async throws -> UIImage {
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    let webView = WKWebView(frame: CGRect(x: -20000, y: -20000, width: 960, height: 960), configuration: config)
+    webView.isOpaque = false
+    webView.backgroundColor = .clear
+    webView.scrollView.backgroundColor = .clear
+    webView.scrollView.isScrollEnabled = false
+    webView.isUserInteractionEnabled = false
+    webView.alpha = 0.01
+    if !userAgent.isEmpty {
+      webView.customUserAgent = userAgent
+    }
+
+    let hostWindow = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }
+      .first { !$0.isHidden && !($0 is ODToastPassthroughWindow) && !($0 is NSPrivacyShieldWindow) }
+    hostWindow?.addSubview(webView)
+    defer {
+      webView.navigationDelegate = nil
+      webView.stopLoading()
+      webView.removeFromSuperview()
+    }
+
+    let job = NSSvgSingleLoadJob()
+    webView.navigationDelegate = job
+
+    try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+      job.continuation = cont
+      webView.loadHTMLString(html, baseURL: baseURL)
+      Task { @MainActor in
+        try? await Task.sleep(nanoseconds: 8_000_000_000)
+        job.finish(with: .failure(NSError(
+          domain: "NSSvgSingleLoadJob",
+          code: -10,
+          userInfo: [NSLocalizedDescriptionKey: "SVG 渲染超时"]
+        )))
+      }
+    }
+
+    // 等待 WebFont (如 xyBarMono.woff) 就绪并测量 #root 精确尺寸
+    let measureJS = """
+    (async () => {
+      try {
+        if (document.fonts && document.fonts.ready) {
+          await Promise.race([
+            document.fonts.ready,
+            new Promise((r) => setTimeout(r, 1800))
+          ]);
+        }
+      } catch (_) {}
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const root = document.getElementById('root');
+      const rect = root ? root.getBoundingClientRect() : { width: 0, height: 0 };
+      return [Math.ceil(rect.width), Math.ceil(rect.height)];
+    })();
+    """
+
+    var targetW: CGFloat = 720
+    var targetH: CGFloat = 680
+    if let dims = try? await webView.callAsyncJavaScript(
+      "return await \(measureJS)",
+      arguments: [:],
+      in: nil,
+      contentWorld: .page
+    ) as? [NSNumber], dims.count == 2 {
+      let w = CGFloat(dims[0].doubleValue)
+      let h = CGFloat(dims[1].doubleValue)
+      if w > 4, h > 4 {
+        targetW = min(max(w, 16), 2400)
+        targetH = min(max(h, 16), 6000)
+      }
+    }
+
+    webView.frame = CGRect(x: -20000, y: -20000, width: targetW, height: targetH)
+    webView.layoutIfNeeded()
+    try? await Task.sleep(nanoseconds: 60_000_000)
+
+    let snapConfig = WKSnapshotConfiguration()
+    snapConfig.rect = CGRect(x: 0, y: 0, width: targetW, height: targetH)
+    snapConfig.snapshotWidth = NSNumber(value: Double(min(targetW, 1080)))
+    snapConfig.afterScreenUpdates = true
+
+    return try await withCheckedThrowingContinuation { (snapCont: CheckedContinuation<UIImage, Error>) in
+      webView.takeSnapshot(with: snapConfig) { image, error in
+        if let image {
+          snapCont.resume(returning: image)
+        } else {
+          snapCont.resume(throwing: error ?? NSError(
+            domain: "NSSvgSingleLoadJob",
+            code: -11,
+            userInfo: [NSLocalizedDescriptionKey: "SVG 截图生成失败"]
+          ))
+        }
+      }
+    }
+  }
+
+  private func finish(with result: Result<Void, Error>) {
+    guard !settled else { return }
+    settled = true
+    let cont = continuation
+    continuation = nil
+    switch result {
+    case .success:
+      cont?.resume(returning: ())
+    case .failure(let err):
+      cont?.resume(throwing: err)
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    finish(with: .success(()))
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    finish(with: .failure(error))
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    finish(with: .failure(error))
   }
 }

@@ -3,7 +3,12 @@ import { Image } from 'expo-image';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import { Platform, Share } from 'react-native';
 
-import { buildNodeSeekImageSource } from '@/utils/nodeseekImage';
+import {
+  buildNodeSeekImageSource,
+  ensureRasterizedSvgUri,
+  getCachedRasterizedSvg,
+  isSvgImageUrl,
+} from '@/utils/nodeseekImage';
 
 /**
  * 博文内图片/视频按住菜单 & 大图预览的「保存到相册 / 保存全部 / 分享」：
@@ -59,6 +64,19 @@ function exportDirectory(): Directory {
 
 /** 把图片或视频准备成本地文件，返回 file:// 地址。 */
 export async function prepareLocalImageFile(rawUri: string): Promise<File> {
+  if (rawUri.startsWith('file://')) {
+    const direct = new File(rawUri);
+    if (direct.exists) return direct;
+  }
+
+  if (isSvgImageUrl(rawUri)) {
+    const raster = getCachedRasterizedSvg(rawUri) ?? (await ensureRasterizedSvgUri(rawUri));
+    if (raster?.uri?.startsWith('file://')) {
+      const pngFile = new File(raster.uri);
+      if (pngFile.exists) return pngFile;
+    }
+  }
+
   const dir = exportDirectory();
   const target = new File(dir, exportFileName(rawUri));
   if (target.exists) return target;

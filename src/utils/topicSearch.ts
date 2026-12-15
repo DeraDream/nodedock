@@ -23,6 +23,7 @@ export function toPlainText(input: string): string {
   return input
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
+    .replace(/^:::+\s*(?:tabs|tab-item|tab|details)?\b/gim, ' ')
     .replace(/&nbsp;/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')

@@ -4,12 +4,15 @@ import { Platform } from 'react-native';
 import { isCloudflareChallengeHtml, WEB_USER_AGENT } from '@/api/client';
 import { DEFAULT_API_HOST } from '@/api/config';
 import {
+  canNativeRasterizeSvg,
   getCachedNodeSeekCookieHeader,
   getNativeCookieHeader,
   getNodeSeekCookieVersion,
+  nativeRasterizeSvgToPngFile,
   setCachedNodeSeekCookieHeader,
   subscribeNodeSeekCookieHeader,
   syncWebViewCookies,
+  type NativeRasterizedSvgResult,
 } from '@/utils/cookieBridge';
 
 export { getCachedNodeSeekCookieHeader, setCachedNodeSeekCookieHeader };
@@ -22,6 +25,46 @@ let inflightRefresh: Promise<string> | null = null;
 
 const recoveredUriCache = new Map<string, string>();
 const inflightRecoveryMap = new Map<string, Promise<string | null>>();
+const rasterizedSvgCache = new Map<string, NativeRasterizedSvgResult>();
+const inflightSvgRasterMap = new Map<string, Promise<NativeRasterizedSvgResult | null>>();
+
+export function isSvgImageUrl(rawUri?: string | null): boolean {
+  if (!rawUri) return false;
+  if (/^data:image\/svg\+xml/i.test(rawUri)) return true;
+  const clean = rawUri.split(/[?#]/)[0] ?? '';
+  return /\.svg$/i.test(clean);
+}
+
+export function getCachedRasterizedSvg(rawUri: string): NativeRasterizedSvgResult | undefined {
+  return rasterizedSvgCache.get(rawUri);
+}
+
+export async function ensureRasterizedSvgUri(
+  rawUri: string,
+): Promise<NativeRasterizedSvgResult | null> {
+  if (!rawUri || !canNativeRasterizeSvg()) return null;
+  const hit = rasterizedSvgCache.get(rawUri);
+  if (hit) return hit;
+  const pending = inflightSvgRasterMap.get(rawUri);
+  if (pending) return pending;
+
+  const task = (async () => {
+    try {
+      const res = await nativeRasterizeSvgToPngFile(rawUri, WEB_USER_AGENT);
+      if (res && res.uri && res.width > 0 && res.height > 0) {
+        rasterizedSvgCache.set(rawUri, res);
+        recoveredUriCache.set(rawUri, res.uri);
+        return res;
+      }
+      return null;
+    } finally {
+      inflightSvgRasterMap.delete(rawUri);
+    }
+  })();
+
+  inflightSvgRasterMap.set(rawUri, task);
+  return task;
+}
 let lastClearedVersion = 0;
 
 function ensureRecoveryCacheFresh() {
@@ -106,9 +149,13 @@ export function buildNodeSeekImageSource(rawUri: string): {
   if (!rawUri || rawUri.startsWith('data:') || rawUri.startsWith('file:')) {
     return { uri: rawUri };
   }
+  const rasterized = rasterizedSvgCache.get(rawUri);
+  if (rasterized?.uri) {
+    return { uri: rasterized.uri, cacheKey: `${rawUri}#png` };
+  }
   ensureRecoveryCacheFresh();
   const recovered = recoveredUriCache.get(rawUri);
-  if (recovered?.startsWith('data:')) {
+  if (recovered?.startsWith('data:') || recovered?.startsWith('file:')) {
     return { uri: recovered, cacheKey: `${rawUri}#svg` };
   }
   const targetUri = recovered ?? rawUri;
@@ -308,6 +355,12 @@ export async function recoverSvgOrProtectedImageUri(rawUri: string): Promise<str
       }
 
       if (ctLower.includes('svg') || looksLikeSvgText(probed.fullText)) {
+        if (canNativeRasterizeSvg()) {
+          const rasterized = await ensureRasterizedSvgUri(rawUri);
+          if (rasterized?.uri) {
+            return rasterized.uri;
+          }
+        }
         const normalizedSvg = normalizeSvgMarkup(probed.fullText);
         const dataUri = `data:image/svg+xml;base64,${encodeUtf8ToBase64(normalizedSvg)}`;
         recoveredUriCache.set(rawUri, dataUri);

@@ -430,9 +430,6 @@ export function cleanNodeSeekMarkdown(
   if (!rawMd) return '';
   const cleaned = rawMd
     .replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
-    .replace(/^::::\s*tabs\s*$/gm, '')
-    .replace(/^:::\s*tab-item\s+(.+)$/gm, '### $1')
-    .replace(/^:::+\s*$/gm, '')
     .replace(/\]\(\/jump\?to=([^)&]+)[^)]*\)/gi, (_m, encoded: string) => {
       try {
         return `](${decodeURIComponent(encoded)})`;

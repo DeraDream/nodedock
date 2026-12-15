@@ -2,7 +2,15 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image, type ImageLoadEventData } from 'expo-image';
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from 'react-native';
 
 import {
   NativeMediaContextMenu,
@@ -17,22 +25,39 @@ import { useImageAutoLoadAllowed } from '@/hooks/useImageAutoLoad';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
+import { canNativeRasterizeSvg } from '@/utils/cookieBridge';
 import { showActionMenu } from '@/utils/moderationActions';
 import {
   buildNodeSeekImageSource,
+  ensureRasterizedSvgUri,
+  getCachedRasterizedSvg,
   isNodeSeekStickerUrl,
+  isSvgImageUrl,
   recoverSvgOrProtectedImageUri,
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
 
 const STICKER_DEFAULT_SIZE = 42;
 const STICKER_MAX_SIZE = 52;
+const REPORT_URL_HINT_REGEX = /(?:^|\.)(?:check\.place|nodequality\.com)$/i;
+
+function isReportStyleImageUrl(rawUri: string, isSvg: boolean): boolean {
+  if (isSvg) return true;
+  try {
+    const host = new URL(rawUri).hostname.toLowerCase();
+    return REPORT_URL_HINT_REGEX.test(host);
+  } catch {
+    return /check\.place|nodequality\.com/i.test(rawUri);
+  }
+}
 
 interface BlockImageProps {
   uri: string;
   allUris?: readonly string[];
   alt?: string;
   maxWidth: number;
+  /** 标签页/折叠块/测评报告内优先按容器 100% 宽度等比撑满，避免竖长图被 MAX_IMAGE_HEIGHT 挤成窄条 */
+  preferFullWidth?: boolean;
   cachedSize?: ImageSize;
   onMeasure: (uri: string, size: ImageSize) => void;
   onPress: (uri: string) => void;
@@ -43,13 +68,20 @@ export function BlockImage({
   allUris,
   alt,
   maxWidth,
+  preferFullWidth = false,
   cachedSize,
   onMeasure,
   onPress,
 }: BlockImageProps) {
   const { colors, typography, contentImageMode } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
-  const [overrideUri, setOverrideUri] = useState<string | null>(null);
+  const isSticker = isNodeSeekStickerUrl(uri);
+  const isSvg = !isSticker && isSvgImageUrl(uri);
+  const useNativeSvgRaster = isSvg && canNativeRasterizeSvg();
+  const initialSvgHit = useNativeSvgRaster ? getCachedRasterizedSvg(uri) : undefined;
+
+  const [overrideUri, setOverrideUri] = useState<string | null>(initialSvgHit?.uri ?? null);
+  const [svgRasterFallback, setSvgRasterFallback] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -59,14 +91,46 @@ export function BlockImage({
   // 每次「点击重试」加一，作为 Image 的 key 强制重新请求（失败结果本身不会进缓存）
   const [retryCount, setRetryCount] = useState(0);
 
-  const isSticker = isNodeSeekStickerUrl(uri);
-
   useEffect(() => {
-    setOverrideUri(null);
+    const hit = useNativeSvgRaster ? getCachedRasterizedSvg(uri) : undefined;
+    setOverrideUri(hit?.uri ?? null);
+    setSvgRasterFallback(false);
     setRecovering(false);
     setFailed(false);
     setLoaded(false);
-  }, [uri, cookieVersion]);
+    if (
+      hit &&
+      hit.width > 0 &&
+      hit.height > 0 &&
+      (cachedSize?.width !== hit.width || cachedSize.height !== hit.height)
+    ) {
+      onMeasure(uri, { width: hit.width, height: hit.height });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uri, cookieVersion, useNativeSvgRaster]);
+
+  const shouldLoadImage = isSticker || (contentImageMode !== 'none' && (autoLoadAllowed || forceLoad));
+
+  useEffect(() => {
+    if (!useNativeSvgRaster || !shouldLoadImage || overrideUri || svgRasterFallback) {
+      return;
+    }
+    let cancelled = false;
+    void ensureRasterizedSvgUri(uri).then((res) => {
+      if (cancelled) return;
+      if (res && res.uri) {
+        setOverrideUri(res.uri);
+        if (res.width > 0 && res.height > 0) {
+          onMeasure(uri, { width: res.width, height: res.height });
+        }
+      } else {
+        setSvgRasterFallback(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useNativeSvgRaster, shouldLoadImage, overrideUri, svgRasterFallback, uri, retryCount, onMeasure]);
 
   const handleLoad = (event: ImageLoadEventData) => {
     setLoaded(true);
@@ -111,6 +175,7 @@ export function BlockImage({
           onPress={() => {
             void Haptics.selectionAsync();
             setOverrideUri(null);
+            setSvgRasterFallback(false);
             setRecovering(false);
             setFailed(false);
             setRetryCount((n) => n + 1);
@@ -208,15 +273,34 @@ export function BlockImage({
     );
   }
 
+  if (useNativeSvgRaster && !overrideUri && !svgRasterFallback) {
+    return (
+      <View
+        style={[
+          styles.svgLoadingBox,
+          {
+            backgroundColor: colors.surface2,
+            borderColor: colors.divider,
+          },
+        ]}
+      >
+        <ActivityIndicator size="small" color={colors.textSecondary} />
+      </View>
+    );
+  }
+
+  const effectiveSize = cachedSize ?? initialSvgHit;
+  const fullWidthReport = preferFullWidth || isReportStyleImageUrl(uri, isSvg);
+
   let frameSize: ViewStyle = isSticker
     ? { width: STICKER_DEFAULT_SIZE, height: STICKER_DEFAULT_SIZE }
-    : { width: '100%', height: 160 };
+    : { width: '100%', height: fullWidthReport ? 240 : 160 };
   let innerWidth: number | '100%' = '100%';
   let innerHeight: number | '100%' = '100%';
   let isSmall = isSticker;
 
-  if (cachedSize) {
-    const { width, height } = cachedSize;
+  if (effectiveSize && effectiveSize.width > 0 && effectiveSize.height > 0) {
+    const { width, height } = effectiveSize;
     if (isSticker) {
       const scale = Math.min(1, STICKER_MAX_SIZE / Math.max(width, height, 1));
       const scaledW = Math.max(24, Math.round(width * scale));
@@ -226,10 +310,10 @@ export function BlockImage({
       innerHeight = scaledH;
       isSmall = true;
     } else {
-      isSmall = isSmallEmojiSize(cachedSize);
+      isSmall = !fullWidthReport && isSmallEmojiSize({ width, height });
       if (isSmall) {
         frameSize = { width: Math.max(16, width), height: Math.max(16, height) };
-      } else if (contentImageMode === 'full') {
+      } else if (contentImageMode === 'full' || fullWidthReport) {
         frameSize = { width: '100%', aspectRatio: width / height };
       } else {
         const scale = Math.min(1, maxWidth / width, MAX_IMAGE_HEIGHT / height);
@@ -244,7 +328,9 @@ export function BlockImage({
 
   const source = overrideUri?.startsWith('data:')
     ? { uri: overrideUri, cacheKey: `${uri}#svg` }
-    : buildNodeSeekImageSource(overrideUri ?? uri);
+    : overrideUri?.startsWith('file:')
+      ? { uri: overrideUri, cacheKey: `${uri}#png` }
+      : buildNodeSeekImageSource(overrideUri ?? uri);
 
   if (isSticker) {
     return (
@@ -262,7 +348,8 @@ export function BlockImage({
     );
   }
 
-  const effectiveUri = overrideUri ?? uri;
+  const actionUri =
+    overrideUri && /^https?:\/\//i.test(overrideUri) ? overrideUri : uri;
 
   const handleFallbackLongPress = () => {
     if (Platform.OS === 'ios' || isSmall) return;
@@ -270,31 +357,31 @@ export function BlockImage({
     showActionMenu(undefined, undefined, [
       {
         label: '保存图片到相册',
-        onPress: () => runNativeMediaAction({ action: 'save', uri: effectiveUri, allUris }),
+        onPress: () => runNativeMediaAction({ action: 'save', uri: actionUri, allUris }),
       },
       ...(allUris && allUris.length > 1
         ? [
             {
               label: `保存全部 ${allUris.length} 张`,
               onPress: () =>
-                runNativeMediaAction({ action: 'saveAll', uri: effectiveUri, allUris }),
+                runNativeMediaAction({ action: 'saveAll', uri: actionUri, allUris }),
             },
           ]
         : []),
       {
         label: '分享图片',
-        onPress: () => runNativeMediaAction({ action: 'share', uri: effectiveUri }),
+        onPress: () => runNativeMediaAction({ action: 'share', uri: actionUri }),
       },
       {
         label: '在浏览器中打开',
-        onPress: () => runNativeMediaAction({ action: 'openBrowser', uri: effectiveUri }),
+        onPress: () => runNativeMediaAction({ action: 'openBrowser', uri: actionUri }),
       },
     ]);
   };
 
   return (
     <NativeMediaContextMenu
-      uri={effectiveUri}
+      uri={actionUri}
       allUris={allUris}
       previewCornerRadius={isSmall ? radius.soft : radius.md}
       enabled={!isSmall}
@@ -392,5 +479,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radius.pill,
+  },
+  svgLoadingBox: {
+    width: '100%',
+    height: 220,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
   },
 });
