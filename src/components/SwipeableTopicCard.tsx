@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -119,38 +119,47 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
         ]),
   ];
 
+  // 操作按钮只在开始左滑后才渲染：手势库会一直把它们铺在卡片下面，
+  // 卡片有外边距和圆角，不这样处理时按钮颜色会从卡片缝隙里露出来。
+  const [actionsMounted, setActionsMounted] = useState(false);
+
   return (
     <ReanimatedSwipeable
       ref={swipeRef}
+      onSwipeableOpenStartDrag={() => setActionsMounted(true)}
+      onSwipeableClose={() => setActionsMounted(false)}
       friction={1.6}
       rightThreshold={ACTION_WIDTH / 2}
       overshootRight={false}
-      dragOffsetFromRight={24}
+      // gesture-handler 3.x：向左滑的触发距离用负数表示（默认 -10），正数会让几乎任何轻微移动都触发左滑
+      dragOffsetFromRight={-24}
       dragOffsetFromLeft={10000}
       onSwipeableWillOpen={() => void Haptics.selectionAsync()}
       renderRightActions={() => (
         <View style={[styles.actions, { width: ACTION_WIDTH * actions.length }]}>
-          {actions.map((action) => (
-            <Pressable
-              key={action.key}
-              onPress={action.onPress}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              style={({ pressed }) => [
-                styles.action,
-                { backgroundColor: action.color, opacity: pressed ? 0.8 : 1 },
-              ]}
-            >
-              {Platform.OS === 'ios' ? (
-                <SymbolView name={action.symbol} size={20} tintColor="#FFFFFF" />
-              ) : (
-                <Ionicons name={action.icon} size={20} color="#FFFFFF" />
-              )}
-              <Text style={styles.actionText} numberOfLines={1}>
-                {action.label}
-              </Text>
-            </Pressable>
-          ))}
+          {actionsMounted
+            ? actions.map((action) => (
+                <Pressable
+                  key={action.key}
+                  onPress={action.onPress}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                  style={({ pressed }) => [
+                    styles.action,
+                    { backgroundColor: action.color, opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  {Platform.OS === 'ios' ? (
+                    <SymbolView name={action.symbol} size={20} tintColor="#FFFFFF" />
+                  ) : (
+                    <Ionicons name={action.icon} size={20} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.actionText} numberOfLines={1}>
+                    {action.label}
+                  </Text>
+                </Pressable>
+              ))
+            : null}
         </View>
       )}
     >
