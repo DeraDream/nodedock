@@ -6,6 +6,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { stripHtml, type TopicSummary } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
+import { HighlightedTitle } from '@/components/HighlightedTitle';
 import { ProBadge } from '@/components/ProBadge';
 import { useIsTopicRead } from '@/store/BrowsingHistoryProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -186,12 +187,12 @@ export function TopicCard({
             style={[typography.postTitle, styles.pinnedTitleText, { color: titleColor }]}
             numberOfLines={2}
           >
-            {topic.title}
+            <HighlightedTitle title={topic.title} color={colors.brand} />
           </Text>
         </View>
       ) : (
         <Text style={[typography.postTitle, { color: titleColor }]} numberOfLines={2}>
-          {topic.title}
+          <HighlightedTitle title={topic.title} color={colors.brand} />
         </Text>
       )}
 

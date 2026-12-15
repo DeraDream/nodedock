@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { configureApiClient, web, type WebSession } from '@/api';
+import { resetKeywordAlertBaseline, runKeywordAlertCheck } from '@/services/keywordAlertCheck';
 import {
   DEFAULT_QUIET_END_MINUTES,
   DEFAULT_QUIET_HOURS_SETTINGS,
@@ -16,6 +17,7 @@ import {
   parseQuietMinutes,
   type QuietHoursSettings,
 } from '@/services/quietHours';
+import { readKeywordAlertSettings, saveKeywordAlertEnabled } from '@/store/keywordAlerts';
 import {
   deletePrefItem,
   getPrefItem,
@@ -232,14 +234,113 @@ export async function checkAndNotifyNewMessages(): Promise<boolean> {
 
 if (Platform.OS !== 'web' && !TaskManager.isTaskDefined(NOTIFICATION_BG_TASK)) {
   TaskManager.defineTask(NOTIFICATION_BG_TASK, async () => {
+    let result = BackgroundTask.BackgroundTaskResult.Success;
     try {
       await checkAndNotifyNewMessages();
-      return BackgroundTask.BackgroundTaskResult.Success;
     } catch (err) {
       logger.warn('[BackgroundNotifications] task failed:', err);
-      return BackgroundTask.BackgroundTaskResult.Failed;
+      result = BackgroundTask.BackgroundTaskResult.Failed;
     }
+    // 关键词检查放在私信/提醒检查之后；两者互不影响，各自只在自己的开关打开时执行
+    try {
+      await checkKeywordAlerts('background');
+    } catch (err) {
+      logger.warn('[BackgroundNotifications] keyword check failed:', err);
+    }
+    return result;
   });
+}
+
+/**
+ * 关键词检查：后台任务和回到前台共用（前台由 useKeywordAlertForegroundCheck 调用）。
+ * 开关没开、间隔不足 5 分钟、请求失败都会静默返回 false。
+ */
+export function checkKeywordAlerts(
+  source: 'foreground' | 'background',
+  accountKey?: string,
+): Promise<boolean> {
+  return runKeywordAlertCheck({
+    source,
+    accountKey,
+    // 前台沿用当前的 API 配置；后台任务从安全存储读取登录信息
+    hydrate: source === 'background' ? hydrateCredentialsForBackground : undefined,
+    ensureChannel: ensureAndroidChannel,
+    isQuietHours: () => isCurrentlyInQuietHours(),
+  });
+}
+
+async function isKeywordAlertsEnabled(): Promise<boolean> {
+  return (await readKeywordAlertSettings()).enabled;
+}
+
+/**
+ * 同一个后台任务服务「后台通知」和「关键词提醒」：任意一个打开就注册，两个都关才注销。
+ * 返回系统当前是否允许后台任务。
+ */
+async function syncBackgroundTaskRegistration(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const wanted = (await getBackgroundNotificationsEnabled()) || (await isKeywordAlertsEnabled());
+    const isRegistered = await TaskManager.isTaskRegisteredAsync(NOTIFICATION_BG_TASK);
+    if (!wanted) {
+      if (isRegistered) await BackgroundTask.unregisterTaskAsync(NOTIFICATION_BG_TASK);
+      return false;
+    }
+    const bgStatus = await BackgroundTask.getStatusAsync();
+    const available = bgStatus === BackgroundTask.BackgroundTaskStatus.Available;
+    if (available && !isRegistered) {
+      await BackgroundTask.registerTaskAsync(NOTIFICATION_BG_TASK, {
+        minimumInterval: 15,
+      });
+    }
+    return available;
+  } catch (err) {
+    logger.warn('[BackgroundNotifications] sync registration failed:', err);
+    return false;
+  }
+}
+
+async function ensureNotificationPermission(): Promise<boolean> {
+  const currentPerm = await Notifications.getPermissionsAsync();
+  let status = currentPerm.status;
+  if (status !== 'granted') {
+    const requested = await Notifications.requestPermissionsAsync();
+    status = requested.status;
+  }
+  return status === 'granted';
+}
+
+/**
+ * 打开「关键词提醒」：先确保通知权限（被拒绝则保持关闭），再记录基线并注册后台任务。
+ */
+export async function enableKeywordAlerts(): Promise<{
+  granted: boolean;
+  backgroundAvailable: boolean;
+}> {
+  if (Platform.OS === 'web') {
+    return { granted: false, backgroundAvailable: false };
+  }
+  if (!(await ensureNotificationPermission())) {
+    await saveKeywordAlertEnabled(false);
+    return { granted: false, backgroundAvailable: false };
+  }
+
+  await ensureAndroidChannel();
+  // 重新打开时从头记录基线，避免把关着期间的帖子一次全推出来
+  await resetKeywordAlertBaseline();
+  await saveKeywordAlertEnabled(true);
+  try {
+    await checkKeywordAlerts('foreground');
+  } catch {
+    // Best-effort baseline seeding
+  }
+  const backgroundAvailable = await syncBackgroundTaskRegistration();
+  return { granted: true, backgroundAvailable };
+}
+
+export async function disableKeywordAlerts(): Promise<void> {
+  await saveKeywordAlertEnabled(false);
+  await syncBackgroundTaskRegistration();
 }
 
 export async function enableBackgroundNotifications(): Promise<{
@@ -250,14 +351,7 @@ export async function enableBackgroundNotifications(): Promise<{
     return { granted: false, backgroundAvailable: false };
   }
 
-  const currentPerm = await Notifications.getPermissionsAsync();
-  let status = currentPerm.status;
-  if (status !== 'granted') {
-    const requested = await Notifications.requestPermissionsAsync();
-    status = requested.status;
-  }
-
-  if (status !== 'granted') {
+  if (!(await ensureNotificationPermission())) {
     await setPrefItem(STORAGE_KEYS.BG_NOTIFICATIONS_ENABLED, '0');
     return { granted: false, backgroundAvailable: false };
   }
@@ -278,21 +372,7 @@ export async function enableBackgroundNotifications(): Promise<{
     // Best-effort baseline seeding
   }
 
-  let backgroundAvailable = false;
-  try {
-    const bgStatus = await BackgroundTask.getStatusAsync();
-    backgroundAvailable = bgStatus === BackgroundTask.BackgroundTaskStatus.Available;
-    if (backgroundAvailable) {
-      const isRegistered = await TaskManager.isTaskRegisteredAsync(NOTIFICATION_BG_TASK);
-      if (!isRegistered) {
-        await BackgroundTask.registerTaskAsync(NOTIFICATION_BG_TASK, {
-          minimumInterval: 15,
-        });
-      }
-    }
-  } catch (err) {
-    logger.warn('[BackgroundNotifications] register failed:', err);
-  }
+  const backgroundAvailable = await syncBackgroundTaskRegistration();
 
   return { granted: true, backgroundAvailable };
 }
@@ -301,14 +381,8 @@ export async function disableBackgroundNotifications(): Promise<void> {
   await setPrefItem(STORAGE_KEYS.BG_NOTIFICATIONS_ENABLED, '0');
   if (Platform.OS === 'web') return;
 
-  try {
-    const isRegistered = await TaskManager.isTaskRegisteredAsync(NOTIFICATION_BG_TASK);
-    if (isRegistered) {
-      await BackgroundTask.unregisterTaskAsync(NOTIFICATION_BG_TASK);
-    }
-  } catch {
-    // Ignore unregister errors
-  }
+  // 关键词提醒还开着时任务要保留，两个都关才注销
+  await syncBackgroundTaskRegistration();
 
   await syncAppBadgeCount(0);
 }

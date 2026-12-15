@@ -54,6 +54,7 @@ import {
 } from '@/services/backgroundNotifications';
 import { formatQuietRange } from '@/services/quietHours';
 import { useAuth } from '@/store/AuthProvider';
+import { useKeywordAlertSettings } from '@/store/keywordAlerts';
 import {
   setClipboardLinkDetect,
   setImageWifiOnly,
@@ -191,6 +192,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
   );
   const [currentAppIcon, setCurrentAppIcon] = useState(() => getCurrentAppIconAsset());
   const [bgNotifyEnabled, setBgNotifyEnabled] = useState(false);
+  const keywordAlerts = useKeywordAlertSettings();
   const [togglingNotify, setTogglingNotify] = useState(false);
 
   const privacySupported = isPrivacyLockSupported();
@@ -817,6 +819,17 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
             >
               <SettingsIconTitle title="后台消息通知" systemName="bell.badge.fill" color="red" />
             </Toggle>
+            <SettingsLinkRow
+              title="关键词提醒"
+              systemName="bell.and.waves.left.and.right.fill"
+              color="orange"
+              value={
+                keywordAlerts.enabled && keywordAlerts.keywords.length > 0
+                  ? `${keywordAlerts.keywords.length} 个关键词`
+                  : '关'
+              }
+              onPress={() => router.push('/keyword-alerts')}
+            />
             {bgNotifyEnabled ? (
               <Toggle
                 isOn={quietHours.enabled}

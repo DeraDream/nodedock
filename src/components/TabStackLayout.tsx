@@ -96,6 +96,13 @@ export function TabStackLayout() {
         }}
       />
       <Stack.Screen
+        name="keyword-alerts"
+        options={{
+          title: '关键词提醒',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
+      <Stack.Screen
         name="checkin-stats"
         options={{
           title: '签到统计',

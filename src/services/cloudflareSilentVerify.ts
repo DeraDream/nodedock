@@ -52,6 +52,17 @@ const limiter = createAttemptLimiter({
 
 let runner: SilentVerifyRunner | null = null;
 let inFlight: Promise<boolean> | null = null;
+let suppressDepth = 0;
+
+/** 在 run 执行期间禁止静默验证（关键词提醒的检查不能去触发隐藏 WebView 验证）。 */
+export async function withoutSilentVerify<T>(run: () => Promise<T>): Promise<T> {
+  suppressDepth += 1;
+  try {
+    return await run();
+  } finally {
+    suppressDepth -= 1;
+  }
+}
 
 /** 由 CloudflareSilentVerifier 组件注册（挂载隐藏 WebView 的那一方）。 */
 export function registerSilentVerifier(next: SilentVerifyRunner | null): void {
@@ -63,6 +74,7 @@ export function registerSilentVerifier(next: SilentVerifyRunner | null): void {
  * 不满足条件（设置关闭、后台、限频、没挂载）直接返回 false。
  */
 export function trySilentCloudflareVerify(reason = ''): Promise<boolean> {
+  if (suppressDepth > 0) return Promise.resolve(false);
   if (inFlight) return inFlight;
   if (!getDevicePrefs().silentChallengeVerify) return Promise.resolve(false);
   if (!runner) return Promise.resolve(false);

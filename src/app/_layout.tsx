@@ -15,6 +15,7 @@ import { ClipboardLinkDetector } from '@/components/ClipboardLinkDetector';
 import { CloudflareSilentVerifier } from '@/components/CloudflareSilentVerifier';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
 import { useDuo } from '@/hooks/useDuo';
+import { useKeywordAlertForegroundCheck } from '@/hooks/useKeywordAlertForegroundCheck';
 import { useNetworkRecovery } from '@/hooks/useNetworkRecovery';
 import { useAutoCheckin } from '@/services/autoCheckin';
 import { useImageCacheLimitOnLaunch } from '@/services/imageCacheLimit';
@@ -47,6 +48,7 @@ function AppBackgroundEffects() {
   useHotTopicsWidgetSync();
   useNodeTopicsWidgetSync();
   useNotificationResponseHandler();
+  useKeywordAlertForegroundCheck();
   useOneTimeStoreReviewPrompt();
   useImageCacheLimitOnLaunch();
   return null;
