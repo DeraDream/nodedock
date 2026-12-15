@@ -118,6 +118,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const task = (async () => {
       try {
         cancelPendingSessionPersist();
+        // 先清空会话并卸载后台隐藏的 NodeSeekWebActionHost WebView，防止清 Cookie 期间隐藏 WebView 仍持有或回写旧会话
+        webSessionRef.current = null;
+        setWebSession(null);
+        setWebSessionExpired(false);
+        configureApiClient({ webSession: null });
         await queryClient.cancelQueries();
         if (hadWebSession) {
           await auth.signout(cachedOnce);
@@ -132,6 +137,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await Promise.allSettled([
           deleteSecureItem(STORAGE_KEYS.WEB_SESSION),
           clearNotificationTrackingState(),
+          clearNativeCookies(),
         ]);
         webSessionRef.current = null;
         setWebSession(null);
@@ -307,6 +313,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const task = (async () => {
       try {
         cancelPendingSessionPersist();
+        webSessionRef.current = null;
+        setWebSession(null);
+        setWebSessionExpired(false);
+        configureApiClient({
+          webSession: null,
+          host: DEFAULT_API_HOST,
+        });
         await queryClient.cancelQueries();
         await auth.signout(cachedOnce);
       } catch (err) {
@@ -314,7 +327,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logger.warn('[AuthProvider] Remote signout failed during resetAppAuth:', err);
       } finally {
         cancelPendingSessionPersist();
-        await Promise.allSettled([disableBackgroundNotifications(), clearAllStorage()]);
+        await Promise.allSettled([
+          disableBackgroundNotifications(),
+          clearAllStorage(),
+          clearNativeCookies(),
+        ]);
         configureApiClient({
           webSession: null,
           host: DEFAULT_API_HOST,

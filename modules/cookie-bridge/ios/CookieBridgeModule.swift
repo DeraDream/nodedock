@@ -89,11 +89,36 @@ public class CookieBridgeModule: Module {
           sharedStorage.deleteCookie(cookie)
         }
 
-        let store = WKWebsiteDataStore.default().httpCookieStore
+        let dataStore = WKWebsiteDataStore.default()
+        let store = dataStore.httpCookieStore
         let webCookies = await Self.getAllWebCookies(from: store)
         for cookie in webCookies where Self.matches(cookie: cookie, targetDomain: normalizedTarget) {
           await Self.deleteWebCookie(cookie, from: store)
         }
+
+        // 同时清理 WKWebsiteDataStore 中该域名的站点存储（LocalStorage / SessionStorage / IndexedDB / Cookies）
+        // 以及 WebKit HTTP 磁盘与内存缓存，避免退出或删除账号后重新打开登录页时命中残留状态导致不渲染输入框。
+        let allTypes = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await Self.fetchWebsiteDataRecords(from: dataStore, types: allTypes)
+        let matchingRecords = records.filter { record in
+          guard !normalizedTarget.isEmpty else { return true }
+          let name = record.displayName.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+          return name == normalizedTarget
+            || name.hasSuffix(".\(normalizedTarget)")
+            || normalizedTarget.hasSuffix(".\(name)")
+        }
+        if !matchingRecords.isEmpty {
+          await Self.removeWebsiteData(from: dataStore, types: allTypes, records: matchingRecords)
+        }
+
+        let cacheTypes: Set<String> = [
+          WKWebsiteDataTypeDiskCache,
+          WKWebsiteDataTypeMemoryCache,
+          WKWebsiteDataTypeFetchCache,
+          WKWebsiteDataTypeOfflineWebApplicationCache,
+        ]
+        await Self.removeWebsiteDataModifiedSinceDistantPast(from: dataStore, types: cacheTypes)
+        URLCache.shared.removeAllCachedResponses()
 
         promise.resolve(true)
       }
@@ -332,6 +357,43 @@ public class CookieBridgeModule: Module {
   private static func deleteWebCookie(_ cookie: HTTPCookie, from store: WKHTTPCookieStore) async {
     await withCheckedContinuation { continuation in
       store.delete(cookie) {
+        continuation.resume(returning: ())
+      }
+    }
+  }
+
+  @MainActor
+  private static func fetchWebsiteDataRecords(
+    from dataStore: WKWebsiteDataStore,
+    types: Set<String>
+  ) async -> [WKWebsiteDataRecord] {
+    await withCheckedContinuation { continuation in
+      dataStore.fetchDataRecords(ofTypes: types) { records in
+        continuation.resume(returning: records)
+      }
+    }
+  }
+
+  @MainActor
+  private static func removeWebsiteData(
+    from dataStore: WKWebsiteDataStore,
+    types: Set<String>,
+    records: [WKWebsiteDataRecord]
+  ) async {
+    await withCheckedContinuation { continuation in
+      dataStore.removeData(ofTypes: types, for: records) {
+        continuation.resume(returning: ())
+      }
+    }
+  }
+
+  @MainActor
+  private static func removeWebsiteDataModifiedSinceDistantPast(
+    from dataStore: WKWebsiteDataStore,
+    types: Set<String>
+  ) async {
+    await withCheckedContinuation { continuation in
+      dataStore.removeData(ofTypes: types, modifiedSince: .distantPast) {
         continuation.resume(returning: ())
       }
     }

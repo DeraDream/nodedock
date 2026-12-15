@@ -16,7 +16,25 @@ BUNDLE_ID="${BUNDLE_ID:-com.dododook.ns2}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-echo "Building NodeDock ($CONFIGURATION, $BUNDLE_ID) for device $DEVICE_ID..."
+TEAM_ID="${DEVELOPMENT_TEAM:-2SYQB4HWA2}"
+EXTRA_SIGNING_ARGS=()
+
+# Free Apple Personal Teams do not support the Push Notifications (aps-environment) entitlement;
+# use a local-dev entitlements plist without mutating tracked App Store entitlements.
+if [[ "$TEAM_ID" == "2SYQB4HWA2" ]]; then
+  mkdir -p "$ROOT_DIR/$DERIVED_DATA"
+  PERSONAL_ENTITLEMENTS="$ROOT_DIR/$DERIVED_DATA/PersonalTeam.entitlements"
+  cat > "$PERSONAL_ENTITLEMENTS" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict/>
+</plist>
+EOF
+  EXTRA_SIGNING_ARGS+=("APP_MAIN_ENTITLEMENTS=$PERSONAL_ENTITLEMENTS")
+fi
+
+echo "Building NodeDock ($CONFIGURATION, $BUNDLE_ID, team $TEAM_ID) for device $DEVICE_ID..."
 xcodebuild build \
   -workspace ios/NodeDock.xcworkspace \
   -scheme NodeDock \
@@ -25,10 +43,11 @@ xcodebuild build \
   -derivedDataPath "$DERIVED_DATA" \
   -allowProvisioningUpdates \
   CODE_SIGN_STYLE=Automatic \
-  DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-2SYQB4HWA2}" \
+  DEVELOPMENT_TEAM="$TEAM_ID" \
   "CODE_SIGN_IDENTITY=Apple Development" \
   PROVISIONING_PROFILE_SPECIFIER="" \
-  PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+  APP_BASE_BUNDLE_ID="$BUNDLE_ID" \
+  "${EXTRA_SIGNING_ARGS[@]}" \
   COMPILER_INDEX_STORE_ENABLE=NO \
   ONLY_ACTIVE_ARCH=YES
 

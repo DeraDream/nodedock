@@ -328,6 +328,7 @@ export default function WebSigninScreen() {
           source={{ uri: NODESEEK_SIGNIN_URL }}
           userAgent={WEB_USER_AGENT}
           originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
+          cacheEnabled={false}
           sharedCookiesEnabled
           thirdPartyCookiesEnabled
           javaScriptEnabled

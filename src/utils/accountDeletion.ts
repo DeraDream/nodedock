@@ -4,10 +4,16 @@ import { Alert } from 'react-native';
 import { clearAllCaches } from '@/utils/storageCache';
 import { clearAllStorage, deleteSecureItem, STORAGE_KEYS } from '@/store/storage';
 
-export function confirmDeleteAccount(run: () => Promise<void>): void {
+export const DELETE_ACCOUNT_DISCLAIMER =
+  '此操作仅清除本应用内的登录凭证、浏览记录、草稿、缓存及屏蔽设置等本地数据，不会注销或删除您的 NodeSeek 社区官方账号。如需永久注销 NodeSeek 网站账号，请前往 NodeSeek 官方网站办理。';
+
+export function confirmDeleteAccount(
+  run: () => Promise<void>,
+  onCompletedDismiss?: () => void,
+): void {
   Alert.alert(
-    '删除账号？',
-    '这会永久删除本机上的登录状态、浏览历史、缓存、草稿、屏蔽和举报记录，不能恢复。NodeSeek 网站账号不会因此注销，需要在 NodeSeek 官网继续处理。',
+    '删除本机登录账号？',
+    '此操作将永久清除本应用内的登录凭证、浏览历史、缓存、草稿及屏蔽与举报记录，且不可恢复。您的 NodeSeek 社区官方账号不会因此被注销或删除。',
     [
       { text: '取消', style: 'cancel' },
       {
@@ -15,7 +21,15 @@ export function confirmDeleteAccount(run: () => Promise<void>): void {
         style: 'destructive',
         onPress: () => {
           void run().then(
-            () => Alert.alert('账号已删除', '本机数据已经删除。'),
+            () =>
+              Alert.alert('本机账号数据已删除', '本应用内的登录状态与本地数据已清除。', [
+                {
+                  text: '好',
+                  onPress: () => {
+                    onCompletedDismiss?.();
+                  },
+                },
+              ]),
             () => Alert.alert('删除失败', '请稍后再试。'),
           );
         },
@@ -29,11 +43,14 @@ export async function eraseLocalAccount(options: {
   queryClient: QueryClient;
   clearModeration: () => Promise<void>;
   resetEula: () => Promise<void>;
+  deferResetEula?: boolean;
 }): Promise<void> {
   await options.logout();
   await clearAllCaches(options.queryClient);
   await deleteSecureItem(STORAGE_KEYS.NODEIMAGE_API_KEY);
   await clearAllStorage();
   await options.clearModeration();
-  await options.resetEula();
+  if (!options.deferResetEula) {
+    await options.resetEula();
+  }
 }

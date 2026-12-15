@@ -84,7 +84,11 @@ import {
   toggleNativePrivacyLock,
   type PrivacyLockGracePeriod,
 } from '@/utils/cookieBridge';
-import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
+import {
+  confirmDeleteAccount,
+  DELETE_ACCOUNT_DISCLAIMER,
+  eraseLocalAccount,
+} from '@/utils/accountDeletion';
 import { SHORTCUT_LINKS } from '@/utils/deepLinks';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
@@ -971,18 +975,24 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
           </Section>
 
           {/* MARK: 退出登录 */}
-          <Section>
+          <Section footer={<Text>{DELETE_ACCOUNT_DISCLAIMER}</Text>}>
             <Button
               role="destructive"
               onPress={() =>
-                confirmDeleteAccount(async () => {
-                  await eraseLocalAccount({
-                    logout,
-                    queryClient,
-                    clearModeration: clearAllModeration,
-                    resetEula,
-                  });
-                })
+                confirmDeleteAccount(
+                  async () => {
+                    await eraseLocalAccount({
+                      logout,
+                      queryClient,
+                      clearModeration: clearAllModeration,
+                      resetEula,
+                      deferResetEula: true,
+                    });
+                  },
+                  () => {
+                    void resetEula();
+                  },
+                )
               }
             >
               <HStack spacing={12}>

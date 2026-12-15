@@ -93,14 +93,20 @@ export function LegacySettingsScreen() {
   };
 
   const handleDeleteAccount = () => {
-    confirmDeleteAccount(async () => {
-      await eraseLocalAccount({
-        logout,
-        queryClient,
-        clearModeration: clearAllModeration,
-        resetEula,
-      });
-    });
+    confirmDeleteAccount(
+      async () => {
+        await eraseLocalAccount({
+          logout,
+          queryClient,
+          clearModeration: clearAllModeration,
+          resetEula,
+          deferResetEula: true,
+        });
+      },
+      () => {
+        void resetEula();
+      },
+    );
   };
 
   const handleOpenSignin = () => {

@@ -8,6 +8,7 @@ import { QuietHoursTimePicker } from '@/components/QuietHoursTimePicker';
 import { setQuietHoursSettings, useQuietHoursSettings } from '@/services/backgroundNotifications';
 import { formatQuietRange } from '@/services/quietHours';
 import { typography, type AppColors } from '@/theme/tokens';
+import { DELETE_ACCOUNT_DISCLAIMER } from '@/utils/accountDeletion';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { toastError } from '@/utils/toast';
 
@@ -332,6 +333,10 @@ export function NotificationsAndAboutSection({
         <Ionicons name="trash-outline" size={18} color={colors.alert} />
         <Text style={[typography.button, { color: colors.alert }]}>删除账号</Text>
       </Pressable>
+
+      <Text style={[typography.metadata, styles.disclaimerText, { color: colors.textTertiary }]}>
+        {DELETE_ACCOUNT_DISCLAIMER}
+      </Text>
 
       {isAuthenticated ? (
         <Pressable
