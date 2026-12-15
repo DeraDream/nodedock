@@ -1,5 +1,6 @@
 import {
   clearNativeCookies,
+  clearWebGetMicroCache,
   getCsrfToken,
   getWebSession,
   hasWebSession,
@@ -167,6 +168,7 @@ const postPageCache = new Map<string, CachedPostPageEntry>();
 const postPageNoCacheUntil = new Map<number, number>();
 
 export function invalidatePostPageCache(topicId?: number) {
+  clearWebGetMicroCache();
   if (topicId === undefined) {
     postPageCache.clear();
     postPageNoCacheUntil.clear();
@@ -223,11 +225,48 @@ async function fetchParsedPostPage(
   const noCache = (postPageNoCacheUntil.get(topicId) ?? 0) > now;
   const promise = (async (): Promise<ParsedNodeSeekPostPage> => {
     try {
-      const html = await requestWeb(`/post-${topicId}-${normalizedPage}`, {
-        refererPath: '/',
-        signal,
-        noCache,
-      });
+      let html: string;
+      try {
+        html = await requestWeb(`/post-${topicId}-${normalizedPage}`, {
+          refererPath: '/',
+          signal,
+          noCache,
+        });
+      } catch (firstErr) {
+        // 打开帖子偶遇瞬时突发限流（HTTP 429）时自动退避 1.8 秒重试一次，避免直接掉进整页报错
+        if (
+          !isAbortError(firstErr) &&
+          firstErr instanceof NodeSeekApiError &&
+          firstErr.code === 'RATE_LIMITED'
+        ) {
+          await new Promise<void>((resolve, reject) => {
+            if (signal?.aborted) {
+              const abortErr = new Error('The operation was aborted.');
+              abortErr.name = 'AbortError';
+              reject(abortErr);
+              return;
+            }
+            const timer = setTimeout(() => {
+              signal?.removeEventListener('abort', onAbort);
+              resolve();
+            }, 1800);
+            const onAbort = () => {
+              clearTimeout(timer);
+              const abortErr = new Error('The operation was aborted.');
+              abortErr.name = 'AbortError';
+              reject(abortErr);
+            };
+            signal?.addEventListener('abort', onAbort, { once: true });
+          });
+          html = await requestWeb(`/post-${topicId}-${normalizedPage}`, {
+            refererPath: '/',
+            signal,
+            noCache: true,
+          });
+        } else {
+          throw firstErr;
+        }
+      }
       const parsed = parseNodeSeekPostPageHtml(html, topicId, normalizedPage);
       if (parsed.detail.member?.username && parsed.detail.member?.id) {
         rememberMemberUid(parsed.detail.member.username, parsed.detail.member.id);
@@ -510,7 +549,10 @@ export const web = {
      * 去重后按「回复数为主、浏览量为辅」打分取前 N 条。旧实现误用了「新帖子」排序，所以回复几乎都是 0。
      */
     async trending(limit = 10): Promise<TopicSummary[]> {
-      const pages = await Promise.allSettled([1, 2, 3].map((p) => web.topics.list(null, p, 'replyTime')));
+      // 第 1 页与首页列表共享同一次合并 GET 请求，仅额外拉第 2 页（约 60 条近期活跃帖），大幅降低冷启动并发请求数
+      const pages = await Promise.allSettled(
+        [1, 2].map((p) => web.topics.list(null, p, 'replyTime')),
+      );
       const seen = new Set<number>();
       const pool: TopicSummary[] = [];
       for (const res of pages) {

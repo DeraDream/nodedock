@@ -1,8 +1,9 @@
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import {
+  canPrefetchFeed,
   nodes,
   useAllNodes,
   useFavoriteNodes,
@@ -22,7 +23,9 @@ import {
   syncNodeWidgetPickerOptions,
 } from './syncNodeTopicsWidget';
 
-const FOREGROUND_NODE_SYNC_LIMIT = 5;
+const FOREGROUND_NODE_SYNC_LIMIT = 2;
+const INITIAL_WIDGET_SYNC_DELAY_MS = 15_000;
+const BETWEEN_NODE_PREFETCH_DELAY_MS = 1_500;
 const NODE_QUERY_STALE_MS = 5 * 60 * 1000;
 
 function isWidgetPlatform(): boolean {
@@ -41,8 +44,17 @@ export function useNodeTopicsWidgetSync(): void {
   const { isAuthenticated, isHydrated } = useAuth();
   const { tabs, isLoaded: tabsLoaded } = useHomeTabs();
   const { blockedUsers, hiddenTopics, isLoaded: moderationLoaded } = useModeration();
+  const [deferredReady, setDeferredReady] = useState(false);
   const { data: allNodes } = useAllNodes();
-  const { data: favoriteNodes } = useFavoriteNodes(enabledPlatform);
+  const { data: favoriteNodes } = useFavoriteNodes(enabledPlatform && deferredReady);
+
+  useEffect(() => {
+    if (!enabledPlatform || !isHydrated) return;
+    const timer = setTimeout(() => {
+      setDeferredReady(true);
+    }, INITIAL_WIDGET_SYNC_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [enabledPlatform, isHydrated]);
 
   const prevAppStateRef = useRef<string | null | undefined>(AppState.currentState);
   const inFlightRefreshRef = useRef(false);
@@ -71,9 +83,9 @@ export function useNodeTopicsWidgetSync(): void {
     });
   }, [allNodes, enabledPlatform, favoriteNodes, homeTabNodes, isHydrated, tabsLoaded]);
 
-  // 2. 启动与回到前台时静默同步重点节点（与 React Query 缓存共享，不产生重复请求）
+  // 2. 启动错峰后与回到前台时静默同步重点节点（与 React Query 缓存共享，遇限流冷却立即跳过）
   useEffect(() => {
-    if (!enabledPlatform || !isHydrated || !tabsLoaded || !moderationLoaded) {
+    if (!enabledPlatform || !deferredReady || !isHydrated || !tabsLoaded || !moderationLoaded) {
       return;
     }
 
@@ -82,7 +94,12 @@ export function useNodeTopicsWidgetSync(): void {
     const favoriteNodeNames = (favoriteNodes ?? []).map((item) => item.name);
 
     const refreshStaleNodes = async () => {
-      if (!active || inFlightRefreshRef.current || !onlineManager.isOnline()) {
+      if (
+        !active ||
+        inFlightRefreshRef.current ||
+        !onlineManager.isOnline() ||
+        !canPrefetchFeed()
+      ) {
         return;
       }
 
@@ -94,9 +111,15 @@ export function useNodeTopicsWidgetSync(): void {
           maxCount: FOREGROUND_NODE_SYNC_LIMIT,
         });
 
+        let fetchedCount = 0;
         for (const nodeName of staleNodeNames) {
-          if (!active || !onlineManager.isOnline()) {
+          if (!active || !onlineManager.isOnline() || !canPrefetchFeed()) {
             break;
+          }
+
+          if (fetchedCount > 0) {
+            await new Promise((r) => setTimeout(r, BETWEEN_NODE_PREFETCH_DELAY_MS));
+            if (!active || !canPrefetchFeed()) break;
           }
 
           const queryKey = queryKeys.nodeTopics(nodeName, isAuthenticated);
@@ -132,6 +155,7 @@ export function useNodeTopicsWidgetSync(): void {
                 staleTime: NODE_QUERY_STALE_MS,
               });
             }
+            fetchedCount += 1;
           } catch (error) {
             if (
               error instanceof NodeSeekApiError &&
@@ -162,6 +186,7 @@ export function useNodeTopicsWidgetSync(): void {
       subscription.remove();
     };
   }, [
+    deferredReady,
     enabledPlatform,
     favoriteNodes,
     isAuthenticated,

@@ -223,11 +223,12 @@ export function TopicDetailContent({
     persistReplyDraft,
   );
 
+  // 仅在用户真正点开回复输入框时才在后台 WebView 预热当前帖子页，避免每次读帖都产生双倍 HTML + 静态资源请求导致 429 限流
   useEffect(() => {
-    if (hasWebSession && topicId > 0) {
+    if (composerOpen && hasWebSession && topicId > 0) {
       prewarmNodeSeekActionPage(`/post-${topicId}-1`);
     }
-  }, [hasWebSession, topicId]);
+  }, [composerOpen, hasWebSession, topicId]);
 
   const handleReplyImageUploaded = useCallback((imageUrl: string) => {
     setReplyText((prev) => {

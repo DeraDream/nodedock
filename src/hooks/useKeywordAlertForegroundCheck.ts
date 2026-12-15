@@ -21,10 +21,15 @@ export function useKeywordAlertForegroundCheck(): void {
     const run = () => {
       void checkKeywordAlerts('foreground', accountKeyRef.current);
     };
-    if (AppState.currentState === 'active') run();
+    // 冷启动延后 10 秒再做首次关键词前台检查，避免与首屏请求并发触发 429
+    const initialTimer =
+      AppState.currentState === 'active' ? setTimeout(run, 10_000) : null;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') run();
     });
-    return () => subscription.remove();
+    return () => {
+      if (initialTimer) clearTimeout(initialTimer);
+      subscription.remove();
+    };
   }, [isHydrated]);
 }

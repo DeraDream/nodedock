@@ -105,12 +105,23 @@ const runtimeConfig: ClientRuntimeConfig = {
 
 let prefetchBlockedUntil = 0;
 const PREFETCH_COOLDOWN_MS = 60_000;
+const GET_MICRO_CACHE_TTL_MS = 4_000;
+const inflightWebGetMap = new Map<string, Promise<WebRequestResult>>();
+const recentWebGetCache = new Map<string, { expiresAt: number; result: WebRequestResult }>();
+
+export function clearWebGetMicroCache(): void {
+  inflightWebGetMap.clear();
+  recentWebGetCache.clear();
+}
 
 export function canPrefetchFeed(): boolean {
   return Date.now() >= prefetchBlockedUntil;
 }
 
 export function configureApiClient(next: Partial<ClientRuntimeConfig>) {
+  if ('webSession' in next) {
+    clearWebGetMicroCache();
+  }
   Object.assign(runtimeConfig, next);
   if ('webSession' in next && next.webSessionExpired === undefined) {
     runtimeConfig.webSessionExpired = false;
@@ -488,9 +499,78 @@ export async function requestWebWithMeta(
   path: string,
   options: WebRequestOptions = {},
 ): Promise<WebRequestResult> {
-  return withSilentChallengeRetry(options.method ?? 'GET', path, () =>
-    requestWebWithMetaOnce(path, options),
-  );
+  const method = options.method ?? 'GET';
+  if (method !== 'GET') {
+    clearWebGetMicroCache();
+    return withSilentChallengeRetry(method, path, () => requestWebWithMetaOnce(path, options));
+  }
+
+  const canCoalesce = !options.noCache && !options.isAjax && !options.skipStoredCookie;
+  if (!canCoalesce) {
+    return withSilentChallengeRetry(method, path, () => requestWebWithMetaOnce(path, options));
+  }
+
+  if (options.signal?.aborted) {
+    throw createAbortError();
+  }
+
+  const origin = resolveTrustedOrigin(options.hostOverride);
+  const isAbsoluteUrl = /^https?:\/\//i.test(path);
+  const cacheKey = `${runtimeConfig.webSession?.username ?? 'anon'}::${
+    isAbsoluteUrl ? path : `${origin}${path.startsWith('/') ? '' : '/'}${path}`
+  }`;
+
+  const now = Date.now();
+  const hit = recentWebGetCache.get(cacheKey);
+  if (hit && hit.expiresAt > now) {
+    return hit.result;
+  }
+
+  let shared = inflightWebGetMap.get(cacheKey);
+  if (!shared) {
+    // 合并请求不绑定单个调用方的 signal，防止一个组件卸载把共享同次请求的其他组件一并 abort
+    const sharedOptions: WebRequestOptions = { ...options, signal: undefined };
+    shared = withSilentChallengeRetry(method, path, () =>
+      requestWebWithMetaOnce(path, sharedOptions),
+    )
+      .then((res) => {
+        recentWebGetCache.set(cacheKey, {
+          expiresAt: Date.now() + GET_MICRO_CACHE_TTL_MS,
+          result: res,
+        });
+        return res;
+      })
+      .finally(() => {
+        inflightWebGetMap.delete(cacheKey);
+      });
+    inflightWebGetMap.set(cacheKey, shared);
+  }
+
+  if (!options.signal) {
+    return shared;
+  }
+
+  return new Promise<WebRequestResult>((resolve, reject) => {
+    const sig = options.signal!;
+    if (sig.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    const onAbort = () => {
+      reject(createAbortError());
+    };
+    sig.addEventListener('abort', onAbort, { once: true });
+    shared!.then(
+      (res) => {
+        sig.removeEventListener('abort', onAbort);
+        resolve(res);
+      },
+      (err) => {
+        sig.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
 }
 
 async function requestWebWithMetaOnce(

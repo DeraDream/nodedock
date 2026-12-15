@@ -2,7 +2,13 @@ import { onlineManager, useQueryClient, type InfiniteData } from '@tanstack/reac
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { topics, queryKeys, type PaginatedResult, type TopicSummary } from '@/api';
+import {
+  canPrefetchFeed,
+  topics,
+  queryKeys,
+  type PaginatedResult,
+  type TopicSummary,
+} from '@/api';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 
@@ -29,7 +35,7 @@ export function useHotTopicsWidgetSync(): void {
     const hotKey = queryKeys.feed('hot', isAuthenticated);
 
     const refreshHotIfStale = () => {
-      if (!onlineManager.isOnline()) {
+      if (!onlineManager.isOnline() || !canPrefetchFeed()) {
         return;
       }
 
@@ -58,8 +64,8 @@ export function useHotTopicsWidgetSync(): void {
       }
     };
 
-    // 启动时兜底（例如深链直达详情页、尚未挂载首页热议头部时仍能预热缓存并同步小组件）
-    refreshHotIfStale();
+    // 冷启动延后 8 秒再兜底预热小组件缓存，避免与首屏列表及首次打开帖子争抢站点速率配额
+    const launchTimer = setTimeout(refreshHotIfStale, 8_000);
 
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       const prevState = prevAppStateRef.current;
@@ -71,6 +77,7 @@ export function useHotTopicsWidgetSync(): void {
     });
 
     return () => {
+      clearTimeout(launchTimer);
       subscription.remove();
     };
   }, [isAuthenticated, isHydrated, queryClient]);
