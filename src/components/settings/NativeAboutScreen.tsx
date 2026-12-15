@@ -49,6 +49,27 @@ export const ABOUT_CREDITS: CreditEntry[] = [
     avatarUrl: 'https://github.com/lusfern.png',
   },
   {
+    key: 'tyrad',
+    name: 'tyrad',
+    desc: 'nodeseek（测评标签排版、终端报告与双栏思路致谢 · MIT）',
+    url: 'https://github.com/tyrad/nodeseek',
+    avatarUrl: 'https://github.com/tyrad.png',
+  },
+  {
+    key: 'weishiair',
+    name: 'weishiair',
+    desc: 'nodyssey（阅读体验与社区功能思路致谢）',
+    url: 'https://github.com/weishiair/nodyssey',
+    avatarUrl: 'https://github.com/weishiair.png',
+  },
+  {
+    key: 'moliango',
+    name: 'moliango',
+    desc: 'doer（客户端实用功能与交互思路致谢）',
+    url: 'https://github.com/moliango/doer',
+    avatarUrl: 'https://github.com/moliango.png',
+  },
+  {
     key: 'zhdsmy',
     name: 'zhdsmy',
     desc: 'NodeSeek 社区功能、解析与图标设计参考',
@@ -71,6 +92,14 @@ export const ABOUT_CREDITS: CreditEntry[] = [
     avatarUrl: 'https://github.com/mirazbakis.png',
   },
   {
+    key: 'xtermjs',
+    name: 'xterm.js',
+    desc: '离线 ANSI 彩色终端渲染组件（MIT 协议）',
+    url: 'https://github.com/xtermjs/xterm.js',
+    avatarUrl: 'https://github.com/xtermjs.png',
+    isSquareIcon: true,
+  },
+  {
     key: 'nodedock',
     name: 'NodeDock',
     desc: '开源仓库与问题追踪 (yaog6700-bit/nodedock)',
@@ -80,7 +109,7 @@ export const ABOUT_CREDITS: CreditEntry[] = [
 ];
 
 export const ABOUT_INTRO_TEXT =
-  'NodeDock 是由 dododook 开发维护的 NodeSeek 第三方原生社区客户端。基于 lusfern/v2pal（MIT 协议）构建，部分原生交互、诊断反馈与视觉细节致敬 Odysseus 与 zhdsmy 的开源成果。开源地址：github.com/yaog6700-bit/nodedock';
+  'NodeDock 是由 dododook 开发维护的 NodeSeek 第三方原生社区客户端。基于 lusfern/v2pal（MIT 协议）独立构建，部分功能设计与交互思路致敬 tyrad/nodeseek、nodyssey、doer、Odysseus 与 zhdsmy 的探索成果。开源地址：github.com/yaog6700-bit/nodedock';
 
 export function NativeAboutScreen() {
   const { colors } = useAppTheme();
