@@ -53,12 +53,31 @@ export function ProfileHeaderCard({
         { backgroundColor: colors.card, borderBottomColor: colors.divider },
       ]}
     >
-      <AvatarImage
-        uri={member?.avatar}
-        style={[styles.avatar, { backgroundColor: colors.surface2 }]}
-        iconSize={28}
-        transition={150}
-      />
+      {isSelf ? (
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            router.push('/profile-edit');
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="编辑资料与更换头像"
+          style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1, alignSelf: 'flex-start' })}
+        >
+          <AvatarImage
+            uri={member?.avatar}
+            style={[styles.avatar, { backgroundColor: colors.surface2 }]}
+            iconSize={28}
+            transition={150}
+          />
+        </Pressable>
+      ) : (
+        <AvatarImage
+          uri={member?.avatar}
+          style={[styles.avatar, { backgroundColor: colors.surface2 }]}
+          iconSize={28}
+          transition={150}
+        />
+      )}
 
       <View style={styles.profileInfo}>
         <View style={styles.topRow}>

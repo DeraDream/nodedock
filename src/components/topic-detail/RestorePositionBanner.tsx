@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
     left: spacing.md,
     right: spacing.md,
     alignItems: 'center',
-    zIndex: 10,
+    zIndex: 20,
   },
   pill: {
     flexDirection: 'row',

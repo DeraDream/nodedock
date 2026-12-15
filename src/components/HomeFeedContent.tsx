@@ -27,6 +27,7 @@ import { SafeScreen } from '@/components/SafeScreen';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useDuo } from '@/hooks/useDuo';
 import { useAuth } from '@/store/AuthProvider';
+import { useDevicePrefs } from '@/store/devicePrefs';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
@@ -67,6 +68,7 @@ export function HomeFeedContent({
   const verticalBarEdge = useVerticalBarEdgeIOS();
   const usesDuoRail = !isSplitPrimary && isDuo && verticalBarEdge !== null;
   const { isAuthenticated } = useAuth();
+  const { listSwipeActions } = useDevicePrefs();
   const { tabs, defaultTabKey, isLoaded } = useHomeTabs();
   const { data: member } = useCurrentMember();
   const memberAvatar = member?.avatar;
@@ -251,6 +253,7 @@ export function HomeFeedContent({
       initialTabName={defaultTabKey}
       lazy
       windowConfig={HOME_TAB_WINDOW_CONFIG}
+      pagerProps={{ scrollEnabled: !listSwipeActions }}
       renderHeader={renderHeader}
       renderTabBar={renderTabBar}
       headerBackgroundColor={colors.card}

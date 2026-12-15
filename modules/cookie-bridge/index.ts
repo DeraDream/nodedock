@@ -48,6 +48,14 @@ interface CookieBridgeNativeModule {
     apiKey: string,
     endpoint: string,
   ): Promise<NativeNodeImageUploadResponse>;
+  prepareAvatarPngBase64?(fileUri: string): Promise<string>;
+  uploadNodeSeekAvatar?(
+    fileUri: string,
+    cookieHeader: string,
+    csrfToken: string,
+    userAgent: string,
+    endpoint: string,
+  ): Promise<NativeNodeImageUploadResponse>;
   getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
   togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
   setPrivacyLockGracePeriod?(rawPeriod: PrivacyLockGracePeriod): Promise<NativePrivacyLockState>;
@@ -222,6 +230,36 @@ export async function nativeUploadNodeImage(params: {
     params.fileName,
     params.mimeType,
     params.apiKey,
+    params.endpoint,
+  );
+}
+
+export function canNativePrepareAvatar(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.prepareAvatarPngBase64 === 'function';
+}
+
+export async function nativePrepareAvatarPngBase64(fileUri: string): Promise<string> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.prepareAvatarPngBase64 !== 'function') {
+    throw new Error('Native avatar preparer unavailable');
+  }
+  return await nativeModule.prepareAvatarPngBase64(fileUri);
+}
+
+export async function nativeUploadNodeSeekAvatar(params: {
+  fileUri: string;
+  cookieHeader: string;
+  csrfToken: string;
+  userAgent: string;
+  endpoint: string;
+}): Promise<NativeNodeImageUploadResponse> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.uploadNodeSeekAvatar !== 'function') {
+    throw new Error('Native NodeSeek avatar uploader unavailable');
+  }
+  return await nativeModule.uploadNodeSeekAvatar(
+    params.fileUri,
+    params.cookieHeader,
+    params.csrfToken,
+    params.userAgent,
     params.endpoint,
   );
 }

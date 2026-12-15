@@ -252,6 +252,35 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("prepareAvatarPngBase64") { (fileUri: String, promise: Promise) in
+      Task.detached(priority: .userInitiated) {
+        do {
+          let data = try NSAvatarNativeUploader.prepareSquarePngData(fileUri: fileUri, side: 256)
+          promise.resolve(data.base64EncodedString())
+        } catch {
+          promise.reject("AVATAR_PREPARE_ERROR", error.localizedDescription)
+        }
+      }
+    }
+
+    AsyncFunction("uploadNodeSeekAvatar") {
+      (fileUri: String, cookieHeader: String, csrfToken: String, userAgent: String, endpoint: String, promise: Promise) in
+      Task.detached(priority: .userInitiated) {
+        do {
+          let result = try await NSAvatarNativeUploader.upload(
+            fileUri: fileUri,
+            cookieHeader: cookieHeader,
+            csrfToken: csrfToken,
+            userAgent: userAgent,
+            endpointString: endpoint
+          )
+          promise.resolve(result)
+        } catch {
+          promise.reject("AVATAR_UPLOAD_ERROR", error.localizedDescription)
+        }
+      }
+    }
+
     AsyncFunction("ensureCookieHeaderInWebView") { (domain: String, cookieHeader: String?, promise: Promise) in
       Task { @MainActor in
         let count = await Self.seedCookiesIntoWebStore(domain: domain, cookieHeader: cookieHeader)
@@ -1843,5 +1872,141 @@ private enum NSNodeImageNativeUploader {
     body.append(data)
     body.append(Data("\r\n--\(boundary)--\r\n".utf8))
     return body
+  }
+}
+
+// MARK: - Native Square PNG Avatar Normalizer + URLSession Multipart Uploader
+
+private enum NSAvatarNativeUploader {
+  static func prepareSquarePngData(fileUri: String, side: CGFloat = 256) throws -> Data {
+    let trimmedUri = fileUri.trimmingCharacters(in: .whitespacesAndNewlines)
+    let fileURL: URL
+    if let parsed = URL(string: trimmedUri), parsed.isFileURL {
+      fileURL = parsed
+    } else {
+      fileURL = URL(fileURLWithPath: trimmedUri)
+    }
+
+    let rawData = try Data(contentsOf: fileURL)
+    let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+    guard let source = CGImageSourceCreateWithData(rawData as CFData, sourceOptions) else {
+      throw NSError(
+        domain: "NSAvatarNativeUploader",
+        code: -1,
+        userInfo: [NSLocalizedDescriptionKey: "无法读取所选头像图片"]
+      )
+    }
+    let thumbOptions = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceShouldCacheImmediately: true,
+      kCGImageSourceThumbnailMaxPixelSize: 640,
+    ] as CFDictionary
+    guard let cgImg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions) else {
+      throw NSError(
+        domain: "NSAvatarNativeUploader",
+        code: -2,
+        userInfo: [NSLocalizedDescriptionKey: "无法解码所选头像图片"]
+      )
+    }
+
+    let srcW = CGFloat(cgImg.width)
+    let srcH = CGFloat(cgImg.height)
+    let cropSide = min(srcW, srcH)
+    let cropRect = CGRect(
+      x: floor((srcW - cropSide) / 2.0),
+      y: floor((srcH - cropSide) / 2.0),
+      width: cropSide,
+      height: cropSide
+    )
+    let croppedCG = cgImg.cropping(to: cropRect) ?? cgImg
+    let uiImage = UIImage(cgImage: croppedCG)
+
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1.0
+    format.opaque = false
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+    let rendered = renderer.image { _ in
+      uiImage.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+    }
+    guard let pngData = rendered.pngData() else {
+      throw NSError(
+        domain: "NSAvatarNativeUploader",
+        code: -3,
+        userInfo: [NSLocalizedDescriptionKey: "无法生成 PNG 头像数据"]
+      )
+    }
+    return pngData
+  }
+
+  static func upload(
+    fileUri: String,
+    cookieHeader: String,
+    csrfToken: String,
+    userAgent: String,
+    endpointString: String
+  ) async throws -> [String: Any] {
+    let pngData = try prepareSquarePngData(fileUri: fileUri, side: 256)
+    guard let endpoint = URL(string: endpointString),
+          let scheme = endpoint.scheme,
+          let host = endpoint.host else {
+      throw NSError(
+        domain: "NSAvatarNativeUploader",
+        code: -4,
+        userInfo: [NSLocalizedDescriptionKey: "无效的头像上传地址"]
+      )
+    }
+
+    let origin = "\(scheme)://\(host)"
+    let boundary = "NodeDockAvatarBoundary-\(UUID().uuidString)"
+    var request = URLRequest(url: endpoint, timeoutInterval: 30)
+    request.httpMethod = "POST"
+    request.httpShouldHandleCookies = true
+    request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+    request.setValue(origin, forHTTPHeaderField: "Origin")
+    request.setValue("\(origin)/setting", forHTTPHeaderField: "Referer")
+    request.setValue("simple-token", forHTTPHeaderField: "x-csrf-challenge")
+    if !userAgent.isEmpty {
+      request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+    }
+    if !csrfToken.isEmpty {
+      request.setValue(csrfToken, forHTTPHeaderField: "csrf-token")
+    }
+    if !cookieHeader.isEmpty {
+      request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+    }
+    request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+
+    var body = Data()
+    let fields: [(String, String)] = [
+      ("token", "123456798"),
+      ("name", "avatar"),
+    ]
+    for (name, value) in fields {
+      body.append(Data("--\(boundary)\r\n".utf8))
+      body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
+      body.append(Data("\(value)\r\n".utf8))
+    }
+    body.append(Data("--\(boundary)\r\n".utf8))
+    body.append(Data("Content-Disposition: form-data; name=\"img\"; filename=\"avatar.png\"\r\n".utf8))
+    body.append(Data("Content-Type: image/png\r\n\r\n".utf8))
+    body.append(pngData)
+    body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+    request.httpBody = body
+
+    let (responseData, response) = try await URLSession.shared.data(for: request)
+    guard let http = response as? HTTPURLResponse else {
+      throw NSError(
+        domain: "NSAvatarNativeUploader",
+        code: -5,
+        userInfo: [NSLocalizedDescriptionKey: "头像上传返回响应异常"]
+      )
+    }
+
+    let bodyText = String(data: responseData, encoding: .utf8) ?? ""
+    return [
+      "status": http.statusCode,
+      "body": bodyText,
+    ]
   }
 }

@@ -841,6 +841,125 @@ true;
 }
 
 /**
+ * 通过同源已登录 WebView 上传 256x256 PNG 头像（使用浏览器原生 FormData + Blob，避开 RN XHR FormDataPart 限制并携带真实同源会话）。
+ */
+export async function uploadNodeSeekAvatarViaWebView<T = Record<string, unknown>>(
+  base64Png: string,
+  timeoutMs = 24_000,
+): Promise<T> {
+  const driver = activeDriver;
+  if (!driver?.isReady()) {
+    throw new NodeSeekApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
+  }
+
+  const requestId = nextRequestId();
+  const targetUrl = `${DEFAULT_API_HOST}/setting`;
+  const sReqId = JSON.stringify(requestId);
+  const sBase64 = JSON.stringify(base64Png);
+
+  const result = await enqueueWebAction(() =>
+    driver.execute({
+      requestId,
+      targetUrl,
+      reuseAnyNodeSeekPage: true,
+      timeoutMs,
+      refreshAfterSuccess: false,
+      buildScript: (_id, budgetMs) => `
+(function() {
+  const requestId = ${sReqId};
+  const b64 = ${sBase64};
+  const timeoutMs = ${Math.max(6000, budgetMs - 1500)};
+
+  let resolved = false;
+  let timer = null;
+
+  const postBack = (payload) => {
+    if (resolved) return;
+    resolved = true;
+    if (timer) window.clearTimeout(timer);
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+      __nsBridge: true,
+      requestId,
+      payload
+    }));
+  };
+
+  ${PAGE_GUARD_JS_SNIPPET}
+
+  (async () => {
+    try {
+      const guard = checkPageGuard();
+      if (guard.blocked) {
+        postBack({ ok: false, reason: guard.reason, message: guard.message });
+        return;
+      }
+
+      timer = window.setTimeout(() => {
+        postBack({ ok: false, reason: 'submit_timeout', message: '头像上传超时，请稍后重试' });
+      }, timeoutMs);
+
+      const binary = window.atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'image/png' });
+      const file = typeof File === 'function'
+        ? new File([blob], 'avatar.png', { type: 'image/png' })
+        : blob;
+
+      const form = new FormData();
+      form.append('token', '123456798');
+      form.append('name', 'avatar');
+      form.append('img', file, 'avatar.png');
+
+      const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      const csrf = csrfMeta ? (csrfMeta.getAttribute('content') || '') : '';
+      const headers = {
+        'Accept': 'application/json, text/plain, */*',
+        'x-csrf-challenge': 'simple-token'
+      };
+      if (csrf) {
+        headers['csrf-token'] = csrf;
+      }
+
+      const response = await window.fetch('/api/avatar/upload', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: form
+      });
+      const rawText = await response.text();
+      let json = {};
+      try { json = JSON.parse(rawText || '{}'); } catch (_) {}
+      const ok = response.status >= 200 && response.status < 300 && json.success !== false;
+      postBack({
+        ok,
+        statusCode: response.status,
+        reason: ok ? 'submitted' : 'server_error',
+        message: json.message || json.msg || json.error || null,
+        data: json
+      });
+    } catch (err) {
+      postBack({ ok: false, reason: 'network_error', message: String(err && err.message || err) });
+    }
+  })();
+})();
+true;
+`,
+    }),
+  );
+
+  void syncWebViewCookies('nodeseek.com');
+
+  if (!result.ok) {
+    throwForBridgeFailure(result, '头像上传失败，请稍后重试');
+  }
+
+  return (result.data ?? {}) as T;
+}
+
+/**
  * 通过同源已登录 WebView 真实触发目标楼层或主帖的「编辑」流程并保存修改：
  * 同时兼容页面内联 / 底部编辑器直改（如编辑评论）与跳转到独立编辑页（如编辑主帖 `/new-discussion?...`）。
  */

@@ -1,10 +1,24 @@
 import { DEFAULT_API_HOST } from '@/api/config';
-import { NodeSeekApiError, requestNodeSeekJson, requestNodeSeekMultipart } from '@/api/client';
+import {
+  getCsrfToken,
+  NodeSeekApiError,
+  requestNodeSeekJson,
+  requestNodeSeekMultipart,
+  WEB_USER_AGENT,
+} from '@/api/client';
 import { ensureCsrfToken } from '@/api/web';
 import {
   fetchNodeSeekJsonViaWebView,
   isNodeSeekWebActionHostMounted,
+  uploadNodeSeekAvatarViaWebView,
 } from '@/services/nodeseekWebActionBridge';
+import {
+  canNativePrepareAvatar,
+  getNativeCookieHeader,
+  nativePrepareAvatarPngBase64,
+  nativeUploadNodeSeekAvatar,
+  syncWebViewCookies,
+} from '@/utils/cookieBridge';
 import {
   normalizeMemberQuery,
   parseMemberList,
@@ -199,6 +213,53 @@ export async function saveIntroduction(input: {
 }
 
 export async function uploadAvatar(fileUri: string, mimeType = 'image/png'): Promise<void> {
+  if (canNativePrepareAvatar()) {
+    if (isNodeSeekWebActionHostMounted()) {
+      try {
+        const base64Png = await nativePrepareAvatarPngBase64(fileUri);
+        const webRes = await uploadNodeSeekAvatarViaWebView<SuccessJson>(base64Png);
+        if (webRes && webRes.success === false) {
+          throw new NodeSeekApiError(
+            webRes.message || webRes.msg || '头像上传失败',
+            400,
+            'API_ERROR',
+          );
+        }
+        return;
+      } catch (err) {
+        if (err instanceof NodeSeekApiError && err.code !== 'NETWORK_ERROR') {
+          throw err;
+        }
+        // WebView 未就绪或超时则退回原生 URLSession multipart 上传
+      }
+    }
+
+    await syncWebViewCookies('nodeseek.com');
+    const cookieHeader = await getNativeCookieHeader('nodeseek.com');
+    const csrfToken = (await ensureCsrfToken('/setting')) ?? getCsrfToken() ?? '';
+    const nativeRes = await nativeUploadNodeSeekAvatar({
+      fileUri,
+      cookieHeader,
+      csrfToken,
+      userAgent: WEB_USER_AGENT,
+      endpoint: `${DEFAULT_API_HOST}/api/avatar/upload`,
+    });
+    let parsed: SuccessJson | null = null;
+    try {
+      parsed = nativeRes.body.trim() ? (JSON.parse(nativeRes.body) as SuccessJson) : null;
+    } catch {
+      parsed = null;
+    }
+    if (nativeRes.status < 200 || nativeRes.status >= 300 || parsed?.success === false) {
+      throw new NodeSeekApiError(
+        parsed?.message || parsed?.msg || `头像上传失败 (${nativeRes.status})`,
+        nativeRes.status || 400,
+        nativeRes.status === 403 ? 'CHALLENGE_REQUIRED' : 'API_ERROR',
+      );
+    }
+    return;
+  }
+
   const form = new FormData();
   form.append('token', '123456798');
   form.append('name', 'avatar');

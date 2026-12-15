@@ -102,7 +102,7 @@ const HEADER_TITLE_SWITCH_HYSTERESIS = 16;
 const HEADER_BACKDROP_SHOW_OFFSET = 16;
 const HEADER_BACKDROP_HIDE_OFFSET = 8;
 const HEADER_BACKDROP_FEATHER_TAIL = 36;
-const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 40, minimumViewTime: 250 };
+const VIEWABILITY_CONFIG = { viewAreaCoveragePercentThreshold: 10, minimumViewTime: 0 };
 
 export interface TopicDetailContentProps {
   topicId: number;
@@ -669,6 +669,7 @@ export function TopicDetailContent({
   );
 
   // MARK: 跳到楼层 / 恢复阅读位置 / 只看楼主 / 帖内查找（逻辑在 topic-detail/ 下的 hooks 中）
+  const jumpTopOffset = embedded ? 12 : insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT + 8;
   const { requestJumpToFloor, handlePromptJumpToFloor, pendingJumpRef, settled, activeJump, cancelJump } = useFloorJump({
     topicId,
     listRef,
@@ -678,6 +679,7 @@ export function TopicDetailContent({
     repliesError,
     fetchNextPage,
     opOnly,
+    topOffset: jumpTopOffset,
     flashHighlightReply,
     promptFloor,
   });

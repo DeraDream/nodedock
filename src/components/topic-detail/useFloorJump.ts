@@ -20,6 +20,7 @@ interface FloorJumpOptions {
   repliesError: unknown;
   fetchNextPage: (options?: { cancelRefetch?: boolean }) => Promise<unknown>;
   opOnly: boolean;
+  topOffset?: number;
   flashHighlightReply: (replyId: number) => void;
   promptFloor: (options: { onSubmit: (floor: number) => void }) => void;
 }
@@ -42,6 +43,7 @@ export function useFloorJump({
   repliesError,
   fetchNextPage,
   opOnly,
+  topOffset = 12,
   flashHighlightReply,
   promptFloor,
 }: FloorJumpOptions) {
@@ -119,8 +121,9 @@ export function useFloorJump({
         settle('found');
         listRef.current?.scrollToIndex({
           index: step.index,
-          animated: pending.reason === 'user',
-          viewPosition: 0.08,
+          animated: pending.reason === 'user' || pending.reason === 'restore',
+          viewPosition: 0,
+          viewOffset: topOffset,
         });
         flashHighlightReply(target.reply.id);
         if (pending.reason === 'restore') {
@@ -190,6 +193,7 @@ export function useFloorJump({
     listRef,
     opOnly,
     repliesError,
+    topOffset,
   ]);
 
   useEffect(() => {

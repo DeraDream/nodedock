@@ -1,4 +1,5 @@
 import {
+  canNativePrepareAvatar,
   canNativeUploadNodeImage,
   canPresentNativeNodeImageAuth,
   clearBridgedCookies as rawClearBridgedCookies,
@@ -6,7 +7,9 @@ import {
   getNativeCookieHeader as rawGetNativeCookieHeader,
   getNativePrivacyLockState,
   isPrivacyLockSupported,
+  nativePrepareAvatarPngBase64,
   nativeUploadNodeImage,
+  nativeUploadNodeSeekAvatar,
   presentNativeNodeImageAuth,
   requestNativeStoreReview,
   setNativeBlurInAppSwitcher,
@@ -20,12 +23,15 @@ import {
 } from '../../modules/cookie-bridge';
 
 export {
+  canNativePrepareAvatar,
   canNativeUploadNodeImage,
   canPresentNativeNodeImageAuth,
   ensureCookieHeaderInWebView,
   getNativePrivacyLockState,
   isPrivacyLockSupported,
+  nativePrepareAvatarPngBase64,
   nativeUploadNodeImage,
+  nativeUploadNodeSeekAvatar,
   presentNativeNodeImageAuth,
   requestNativeStoreReview,
   setNativeBlurInAppSwitcher,

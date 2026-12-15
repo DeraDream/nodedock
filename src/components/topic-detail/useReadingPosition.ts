@@ -45,15 +45,17 @@ export function useReadingPosition({
   const restoreCheckedTopicRef = useRef<number | null>(null);
   const lastSavedFloorRef = useRef<number | null>(null);
   const currentTopicIdRef = useRef(topicId);
+  const jumpCooldownUntilRef = useRef(0);
 
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
     setRestoreFloor(null);
   }
 
-  // 恢复类跳转成功后收起提示
+  // 恢复类跳转成功后收起提示，并在滚动动画期间短暂冻结写盘覆盖
   if (settled && settled.seq !== seenSettledSeq) {
     setSeenSettledSeq(settled.seq);
+    jumpCooldownUntilRef.current = Date.now() + 750;
     if (settled.reason === 'restore' && settled.outcome === 'found') {
       setRestoreFloor(null);
     }
@@ -62,10 +64,13 @@ export function useReadingPosition({
   useEffect(() => {
     currentTopicIdRef.current = topicId;
     trackingTopicRef.current = null;
+    restoreCheckedTopicRef.current = null;
     lastSavedFloorRef.current = null;
+    jumpCooldownUntilRef.current = 0;
   }, [topicId]);
 
-  // 首次加载出回复后，检查是否有上次的阅读位置
+  // 首次加载出回复后，检查是否有上次的阅读位置：
+  // 无论该楼层已在内存缓存里还是在后续分页，统一弹出「上次读到 #N 楼，点此继续」提示条，由用户点击平滑跳回。
   useEffect(() => {
     if (!ready || !hasFirstReplies) return;
     if (restoreCheckedTopicRef.current === topicId) return;
@@ -80,17 +85,17 @@ export function useReadingPosition({
       if (currentTopicIdRef.current !== targetTopicId) return;
       trackingTopicRef.current = targetTopicId;
       const decision = decideRestore(floors, floor);
-      if (decision === 'jump' && floor) {
-        requestJumpToFloor(floor, 'restore');
-      } else if (decision === 'prompt' && floor) {
+      if ((decision === 'jump' || decision === 'prompt') && floor) {
         setRestoreFloor(floor);
       }
     });
-  }, [accountKey, floors, hasFirstReplies, ready, requestJumpToFloor, skipRestore, topicId]);
+  }, [accountKey, floors, hasFirstReplies, ready, skipRestore, topicId]);
 
-  /** 用户点提示：才开始往后加载（有页数上限和请求间隔，见 useFloorJump）。 */
+  /** 用户点提示：已加载楼层直接平滑滚过去，未加载楼层按节流自动往后拉取（见 useFloorJump）。 */
   const jumpToRestoreFloor = useCallback(() => {
-    if (restoreFloor) requestJumpToFloor(restoreFloor, 'restore');
+    if (!restoreFloor) return;
+    jumpCooldownUntilRef.current = Date.now() + 750;
+    requestJumpToFloor(restoreFloor, 'restore');
   }, [requestJumpToFloor, restoreFloor]);
 
   const dismissRestore = useCallback(() => setRestoreFloor(null), []);
@@ -99,6 +104,7 @@ export function useReadingPosition({
   const handleViewableItemsChanged = useCallback(
     ({ viewableItems }: OnViewableItemsChangedInfo<{ floor: number }>) => {
       if (trackingTopicRef.current !== topicId || pendingJumpRef.current) return;
+      if (Date.now() < jumpCooldownUntilRef.current) return;
       let topFloor: number | null = null;
       for (const token of viewableItems) {
         const row = token.item;

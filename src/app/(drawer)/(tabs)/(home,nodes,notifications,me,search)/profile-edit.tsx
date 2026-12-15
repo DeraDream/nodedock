@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { router, Stack } from 'expo-router';
 import React, { useState } from 'react';
@@ -14,6 +15,7 @@ import {
   View,
 } from 'react-native';
 
+import { useCurrentMember, type Member } from '@/api';
 import { memberAvatarUrl, saveIntroduction, uploadAvatar } from '@/api/account';
 import { accountKeys, useMyProfileDetail } from '@/api/accountHooks';
 import { queryKeys } from '@/api/queryKeys';
@@ -37,7 +39,8 @@ const BIO_MAX = 100;
 export default function ProfileEditScreen() {
   const { colors } = useAppTheme();
   const { hasWebSession, webSession, accountKey } = useAuth();
-  const uid = webSession?.uid;
+  const { data: currentMember } = useCurrentMember();
+  const uid = webSession?.uid || currentMember?.id;
   const queryClient = useQueryClient();
   const { data: detail, error, isLoading, refetch } = useMyProfileDetail(uid);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -90,9 +93,18 @@ export default function ProfileEditScreen() {
     setUploading(true);
     try {
       await uploadAvatar(asset.uri, asset.mimeType ?? 'image/png');
+      await Promise.allSettled([Image.clearMemoryCache(), Image.clearDiskCache()]);
+      const stamp = Date.now();
+      setAvatarVersion(stamp);
+      if (uid) {
+        const refreshedAvatar = `${memberAvatarUrl(uid)}?v=${stamp}`;
+        queryClient.setQueryData<Member | undefined>(queryKeys.me(), (prev) =>
+          prev ? { ...prev, avatar: refreshedAvatar } : prev,
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toastSuccess('头像已更新，其他页面可能稍后刷新');
-      setAvatarVersion((v) => v + 1);
+      toastSuccess('头像已更新');
     } catch (err) {
       toastError('头像上传失败', err instanceof Error ? err.message : undefined);
     } finally {

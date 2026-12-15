@@ -2,30 +2,25 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router, type Href } from 'expo-router';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { AppColors } from '@/theme/tokens';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 const SHORTCUTS: { label: string; icon: IconName; href: Href }[] = [
+  { label: '编辑资料', icon: 'create-outline', href: '/profile-edit' },
   { label: '签到统计', icon: 'bar-chart-outline', href: '/checkin-stats' },
   { label: '鸡腿明细', icon: 'receipt-outline', href: '/credit-history' },
   { label: '星辰账簿', icon: 'sparkles-outline', href: '/stardust-history' },
   { label: '关注', icon: 'people-outline', href: '/connections?kind=follow' },
   { label: '粉丝', icon: 'heart-outline', href: '/connections?kind=fans' },
-  { label: '编辑资料', icon: 'create-outline', href: '/profile-edit' },
 ];
 
-/** 自己主页上的账号入口：签到统计、资产明细、关注 / 粉丝、编辑资料。 */
+/** 自己主页上的账号入口：编辑资料、签到统计、资产明细、关注 / 粉丝（自动换行避免被折叠头部截断或拦截横向滑动）。 */
 export function AccountShortcuts({ colors }: { colors: AppColors }) {
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.row}
-      style={styles.scroll}
-    >
+    <View style={styles.row}>
       {SHORTCUTS.map((item) => (
         <Pressable
           key={item.label}
@@ -43,17 +38,17 @@ export function AccountShortcuts({ colors }: { colors: AppColors }) {
           <Text style={[styles.chipText, { color: colors.textPrimary }]}>{item.label}</Text>
         </Pressable>
       ))}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flexGrow: 0,
-  },
   row: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
-    paddingVertical: 2,
+    paddingTop: 4,
+    paddingBottom: 2,
   },
   chip: {
     flexDirection: 'row',

@@ -14,6 +14,8 @@ import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistoryActions, useIsTopicRead } from '@/store/BrowsingHistoryProvider';
 import { useDevicePrefs } from '@/store/devicePrefs';
 import { useReadLater } from '@/store/readLater';
+import { useAppTheme } from '@/theme/ThemeProvider';
+import { radius, spacing } from '@/theme/tokens';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 type TopicCardProps = React.ComponentProps<typeof TopicCard>;
@@ -44,6 +46,7 @@ export function SwipeableTopicCard(props: TopicCardProps) {
 
 function SwipeableTopicCardInner(props: TopicCardProps) {
   const { topic } = props;
+  const { viewMode } = useAppTheme();
   const swipeRef = useRef<SwipeableMethods | null>(null);
   const queryClient = useQueryClient();
   const { hasWebSession } = useAuth();
@@ -122,21 +125,27 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
   // 操作按钮只在开始左滑后才渲染：手势库会一直把它们铺在卡片下面，
   // 卡片有外边距和圆角，不这样处理时按钮颜色会从卡片缝隙里露出来。
   const [actionsMounted, setActionsMounted] = useState(false);
+  const isCardMode = viewMode === 'card';
 
   return (
     <ReanimatedSwipeable
       ref={swipeRef}
       onSwipeableOpenStartDrag={() => setActionsMounted(true)}
       onSwipeableClose={() => setActionsMounted(false)}
-      friction={1.6}
+      friction={1.35}
       rightThreshold={ACTION_WIDTH / 2}
       overshootRight={false}
-      // gesture-handler 3.x：向左滑的触发距离用负数表示（默认 -10），正数会让几乎任何轻微移动都触发左滑
-      dragOffsetFromRight={-24}
+      dragOffsetFromRight={-10}
       dragOffsetFromLeft={10000}
       onSwipeableWillOpen={() => void Haptics.selectionAsync()}
       renderRightActions={() => (
-        <View style={[styles.actions, { width: ACTION_WIDTH * actions.length }]}>
+        <View
+          style={[
+            styles.actions,
+            isCardMode ? styles.actionsCard : null,
+            { width: ACTION_WIDTH * actions.length },
+          ]}
+        >
           {actionsMounted
             ? actions.map((action) => (
                 <Pressable
@@ -171,6 +180,12 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
 const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
+    overflow: 'hidden',
+  },
+  actionsCard: {
+    marginVertical: spacing.xs,
+    marginRight: spacing.lg,
+    borderRadius: radius.card,
   },
   action: {
     width: ACTION_WIDTH,

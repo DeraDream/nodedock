@@ -1,5 +1,6 @@
 import { router, Stack } from 'expo-router';
 import React from 'react';
+import { Platform } from 'react-native';
 
 import { useCurrentMember } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
@@ -30,6 +31,16 @@ export default function MyProfileScreen() {
   return (
     <SafeScreen>
       <Stack.Screen options={{ title: member?.username || '个人主页' }} />
+      {Platform.OS === 'ios' ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon="square.and.pencil"
+            onPress={() => router.push('/profile-edit')}
+          >
+            编辑资料
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
       <MemberProfileSplit
         owner="profile"
         username={member?.username}
