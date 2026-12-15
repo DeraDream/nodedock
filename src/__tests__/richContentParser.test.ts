@@ -7,6 +7,7 @@ import {
   prepareMarkdownSource,
   reconcileRichContentSource,
 } from '@/components/rich-content/parser';
+import { getAnsiTerminalSource, isAnsiTerminalImageUrl } from '@/utils/ansiTerminal';
 
 // '@/api' 的入口会连带加载 Provider、通知等原生模块；这里只需要真实的解析函数和常量。
 jest.mock('@/api', () => ({
@@ -233,11 +234,11 @@ describe('parseNodeSeekContainerBlocks (NodeQuality tabs & details)', () => {
     }
   });
 
-  it('还原 HTML .nsk-magic-tabs、多层嵌套引用、表格、懒加载图片、iframe 与 ansi 终端转义码', () => {
+  it('还原 HTML .nsk-magic-tabs（含 data-ansicode 控制字符恢复）、多层嵌套引用、表格、懒加载图片与 iframe', () => {
     const html = [
       '<div class="nsk-magic-tabs">',
       '<div class="nsk-magic-tab-title">网络测试</div>',
-      '<div class="nsk-magic-tab-body"><pre><code class="language-ansi">[1;32m✓[0m CN2 GIA</code></pre></div>',
+      '<div class="nsk-magic-tab-body"><pre><code class="language-ansi"><span data-ansicode="27"></span>[1;32m✓<span data-ansicode="27"></span>[0m CN2 GIA</code></pre></div>',
       '<div class="nsk-magic-tab-title">在线终端</div>',
       '<div class="nsk-magic-tab-body"><div class="xterm-rows">raw</div></div>',
       '</div>',
@@ -253,8 +254,12 @@ describe('parseNodeSeekContainerBlocks (NodeQuality tabs & details)', () => {
     expect(blocks[0]?.type).toBe('tabs');
     if (blocks[0]?.type === 'tabs') {
       expect(blocks[0].items[0].title).toBe('网络测试');
-      expect(blocks[0].items[0].content).toContain('✓ CN2 GIA');
-      expect(blocks[0].items[0].content).not.toContain('[1;32m');
+      expect(blocks[0].items[0].content).toContain('\u001b[1;32m✓\u001b[0m CN2 GIA');
+      const preparedTab = prepareMarkdownSource(blocks[0].items[0].content);
+      const tabUris = extractMarkdownImageUris(preparedTab);
+      expect(tabUris).toHaveLength(1);
+      expect(isAnsiTerminalImageUrl(tabUris[0])).toBe(true);
+      expect(getAnsiTerminalSource(tabUris[0])).toContain('\u001b[1;32m✓\u001b[0m CN2 GIA');
       expect(blocks[0].items[1].content).toContain('暂不支持直接显示');
     }
 
@@ -265,11 +270,12 @@ describe('parseNodeSeekContainerBlocks (NodeQuality tabs & details)', () => {
     expect(restMd).toContain('player.bilibili.com');
   });
 
-  it('清洗 ```ansi 代码块并在代码块内含 report.check.place SVG 时自动补出可视化报告图', () => {
+  it('完整保留 ```ansi 彩色转义与退格序列，并转换为离线 xterm 彩色终端报告图片块', () => {
     const fence = '\u0060\u0060\u0060';
     const raw = [
       `${fence}ansi`,
-      '[1;36m报告链接:[0m https://report.check.place/ip/TEST999.svg',
+      '\u001b[1;36m硬件质量体检报告：\u001b[32m154.17.*.*\u001b[0m\u0008',
+      '报告链接: https://Report.Check.Place/hardware/JP50GDSNK.svg',
       fence,
       '',
       '| 节点 | 备注 |',
@@ -278,9 +284,15 @@ describe('parseNodeSeekContainerBlocks (NodeQuality tabs & details)', () => {
     ].join('\n');
 
     const cleaned = cleanNodeSeekMarkdown(raw);
-    expect(cleaned).not.toContain('[1;36m');
+    expect(cleaned).toContain('\u001b[1;36m硬件质量体检报告：');
+    expect(cleaned).toContain('\u0008');
+
     const prepared = prepareMarkdownSource(cleaned);
-    expect(prepared).toContain('![测评报告](https://report.check.place/ip/TEST999.svg)');
+    expect(prepared).not.toContain(`${fence}text`);
+    const uris = extractMarkdownImageUris(prepared);
+    expect(uris).toHaveLength(1);
+    expect(isAnsiTerminalImageUrl(uris[0])).toBe(true);
+    expect(getAnsiTerminalSource(uris[0])).toContain('\u001b[1;36m硬件质量体检报告：');
     expect(prepared).toContain('| HK | 移动直连 / 晚高峰稳定 |');
   });
 });

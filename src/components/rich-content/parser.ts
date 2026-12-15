@@ -4,14 +4,13 @@ import {
   replaceNodeSeekStickerTokens,
   stripHtml,
 } from '@/api';
+import { registerAnsiTerminalBlock } from '@/utils/ansiTerminal';
 import { isNodeSeekStickerUrl } from '@/utils/nodeseekImage';
 
 const HTML_IMG_TAG_REGEX = /<img\b[^>]*>/gi;
 const HTML_LINKED_IMG_TAG_REGEX = /<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>/gi;
 const HTML_ANCHOR_TAG_REGEX = /<a\b[^>]*>([\s\S]*?)<\/a>/gi;
 const HTML_IFRAME_TAG_REGEX = /<iframe\b[^>]*>(?:[\s\S]*?<\/iframe\s*>)?/gi;
-const CHECK_PLACE_REPORT_IN_CODE_REGEX =
-  /https?:\/\/report\.check\.place\/(?:ip|hardware|net|route)\/[A-Za-z0-9_-]+\.svg\b/gi;
 
 const IMAGE_EXT_REGEX = /\.(?:png|jpe?g|gif|webp|bmp|avif|heic|heif|svg)(?:[?#][^\s]*|![^\s]*)?$/i;
 
@@ -523,22 +522,33 @@ export function htmlToMarkdown(html: string): string {
 
   let working = expandHtmlMagicTabs(html)
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    // 1. Protect <pre><code>...</code></pre> code blocks first
+    // 1. Protect <pre><code>...</code></pre> code blocks first (restoring data-ansicode ESC/BS spans for ansi terminal reports)
     .replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, preInner: string) => {
       const langMatch = preInner.match(/\bclass=["'][^"']*\blanguage-([a-zA-Z0-9_+-]+)/i);
       const rawLang = (langMatch?.[1] ?? '').toLowerCase();
       const isAnsi = rawLang === 'ansi' || /data-ansicode/i.test(preInner);
-      const codeBody = decodeHtmlEntities(
-        preInner
+      const restored = isAnsi
+        ? preInner.replace(
+            /<span\b[^>]*\bdata-ansicode=["'](\d+)["'][^>]*>\s*<\/span>/gi,
+            (_sp, numStr: string) => {
+              const cp = Number(numStr);
+              return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : '';
+            },
+          )
+        : preInner;
+      let codeBody = decodeHtmlEntities(
+        restored
           .replace(/<(?:button|svg)\b[^>]*>[\s\S]*?<\/(?:button|svg)>/gi, '')
           .replace(/<br\s*\/?>/gi, '\n')
           .replace(/<[^>]+>/g, ''),
       )
         .replace(/\r\n?/g, '\n')
-        .replace(isAnsi ? /(?:\u001b\[|\[)\d{1,3}(?:;\d{1,3})*m/g : /\u001b\[[0-9;]*[A-Za-z]/g, '')
         .replace(/^\n+|\n+$/g, '');
+      if (!isAnsi) {
+        codeBody = codeBody.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
+      }
       if (!codeBody.trim()) return '';
-      const lang = isAnsi ? 'text' : rawLang;
+      const lang = isAnsi ? 'ansi' : rawLang;
       const fence = codeBody.includes('```') ? '~~~~' : '```';
       return stash(`\n\n${fence}${lang}\n${codeBody}\n${fence}\n\n`);
     })
@@ -898,18 +908,20 @@ function setLruValue<T>(cache: Map<string, T>, key: string, value: T): void {
  */
 function normalizeInlineHtmlAndCodeReports(source: string): string {
   const codeSegments: string[] = [];
-  const checkPlaceSvgsInCode: string[] = [];
 
-  const masked = source.replace(
+  // 1. 先把 ```ansi / ~~~ansi 终端报告代码块直接注册为彩色终端图片块（与 tyrad/nodeseek 一致：不渲染普通灰白代码块，也不重复附带底部图）
+  const withAnsiImages = source.replace(
+    /(```+|~~~+)ansi\b[^\n]*\n([\s\S]*?)\1/gi,
+    (_m, _fence: string, ansiBody: string) => {
+      if (!ansiBody.trim()) return '';
+      const ansiUri = registerAnsiTerminalBlock(ansiBody);
+      return `\n\n![终端报告](${ansiUri})\n\n`;
+    },
+  );
+
+  const masked = withAnsiImages.replace(
     /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g,
     (codeChunk) => {
-      if (codeChunk.startsWith('```') || codeChunk.startsWith('~~~')) {
-        CHECK_PLACE_REPORT_IN_CODE_REGEX.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = CHECK_PLACE_REPORT_IN_CODE_REGEX.exec(codeChunk)) !== null) {
-          checkPlaceSvgsInCode.push(m[0]);
-        }
-      }
       const idx = codeSegments.length;
       codeSegments.push(codeChunk);
       return `\u0000CODE_SEG_${idx}\u0000`;
@@ -917,7 +929,7 @@ function normalizeInlineHtmlAndCodeReports(source: string): string {
   );
 
   // Normalize raw HTML tags frequently written directly inside NodeSeek Markdown posts
-  let normalized = masked
+  const normalized = masked
     .replace(HTML_IFRAME_TAG_REGEX, (tag) => convertHtmlIframeTag(tag) || tag)
     .replace(/<hr\b[^>]*\/?>/gi, '\n\n---\n\n')
     .replace(/<kbd\b[^>]*>([^<\n]+)<\/kbd>/gi, '`$1`')
@@ -940,23 +952,6 @@ function normalizeInlineHtmlAndCodeReports(source: string): string {
       return line.replace(/<br\s*\/?>/gi, '\n');
     })
     .join('\n');
-
-  // 如果终端跑分代码块里贴了 report.check.place/*.svg 报告地址，而正文外部未单独贴图，则自动在末尾补出可视化报告图
-  if (checkPlaceSvgsInCode.length > 0) {
-    const seen = new Set<string>();
-    const toPromote: string[] = [];
-    for (const svgUrl of checkPlaceSvgsInCode) {
-      const key = svgUrl.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (!normalized.toLowerCase().includes(key)) {
-        toPromote.push(svgUrl);
-      }
-    }
-    if (toPromote.length > 0) {
-      normalized = `${normalized}\n\n${toPromote.map((u) => `![测评报告](${u})`).join('\n\n')}`;
-    }
-  }
 
   return normalized.replace(
     /\u0000CODE_SEG_(\d+)\u0000/g,

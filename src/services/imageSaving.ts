@@ -3,10 +3,13 @@ import { Image } from 'expo-image';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import { Platform, Share } from 'react-native';
 
+import { isAnsiTerminalImageUrl } from '@/utils/ansiTerminal';
 import {
   buildNodeSeekImageSource,
   ensureRasterizedSvgUri,
+  ensureRenderedAnsiTerminalUri,
   getCachedRasterizedSvg,
+  getCachedRenderedAnsiTerminal,
   isSvgImageUrl,
 } from '@/utils/nodeseekImage';
 
@@ -67,6 +70,16 @@ export async function prepareLocalImageFile(rawUri: string): Promise<File> {
   if (rawUri.startsWith('file://')) {
     const direct = new File(rawUri);
     if (direct.exists) return direct;
+  }
+
+  if (isAnsiTerminalImageUrl(rawUri)) {
+    const ansiRes =
+      getCachedRenderedAnsiTerminal(rawUri) ?? (await ensureRenderedAnsiTerminalUri(rawUri));
+    if (ansiRes?.uri?.startsWith('file://')) {
+      const pngFile = new File(ansiRes.uri);
+      if (pngFile.exists) return pngFile;
+    }
+    throw new Error('终端报告图片尚未生成完成');
   }
 
   if (isSvgImageUrl(rawUri)) {

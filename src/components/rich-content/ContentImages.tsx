@@ -24,13 +24,21 @@ import {
 import { useImageAutoLoadAllowed } from '@/hooks/useImageAutoLoad';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
+import {
+  extractReportUrlFromAnsi,
+  getAnsiTerminalSource,
+  isAnsiTerminalImageUrl,
+  stripAnsiControlSequences,
+} from '@/utils/ansiTerminal';
+import { canNativeRasterizeSvg, canNativeRenderAnsiTerminal } from '@/utils/cookieBridge';
 import { openExternalUrl } from '@/utils/externalLink';
-import { canNativeRasterizeSvg } from '@/utils/cookieBridge';
 import { showActionMenu } from '@/utils/moderationActions';
 import {
   buildNodeSeekImageSource,
   ensureRasterizedSvgUri,
+  ensureRenderedAnsiTerminalUri,
   getCachedRasterizedSvg,
+  getCachedRenderedAnsiTerminal,
   isNodeSeekStickerUrl,
   isSvgImageUrl,
   recoverSvgOrProtectedImageUri,
@@ -39,15 +47,15 @@ import {
 
 const STICKER_DEFAULT_SIZE = 42;
 const STICKER_MAX_SIZE = 52;
-const REPORT_URL_HINT_REGEX = /(?:^|\.)(?:check\.place|nodequality\.com)$/i;
+const REPORT_URL_HINT_REGEX = /(?:^|\.)(?:check\.place|nodequality\.com|tcpquality\.[a-z0-9.-]+)$/i;
 
-function isReportStyleImageUrl(rawUri: string, isSvg: boolean): boolean {
-  if (isSvg) return true;
+function isReportStyleImageUrl(rawUri: string, isSvg: boolean, isAnsiTerminal: boolean): boolean {
+  if (isSvg || isAnsiTerminal) return true;
   try {
     const host = new URL(rawUri).hostname.toLowerCase();
     return REPORT_URL_HINT_REGEX.test(host);
   } catch {
-    return /check\.place|nodequality\.com/i.test(rawUri);
+    return /check\.place|nodequality\.com|tcpquality\./i.test(rawUri);
   }
 }
 
@@ -76,11 +84,15 @@ export function BlockImage({
   const { colors, typography, contentImageMode } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
   const isSticker = isNodeSeekStickerUrl(uri);
-  const isSvg = !isSticker && isSvgImageUrl(uri);
+  const isAnsiTerminal = !isSticker && isAnsiTerminalImageUrl(uri);
+  const isSvg = !isSticker && !isAnsiTerminal && isSvgImageUrl(uri);
+  const useNativeAnsiRender = isAnsiTerminal && canNativeRenderAnsiTerminal();
   const useNativeSvgRaster = isSvg && canNativeRasterizeSvg();
+  const initialAnsiHit = useNativeAnsiRender ? getCachedRenderedAnsiTerminal(uri) : undefined;
   const initialSvgHit = useNativeSvgRaster ? getCachedRasterizedSvg(uri) : undefined;
+  const initialNativeHit = initialAnsiHit ?? initialSvgHit;
 
-  const [overrideUri, setOverrideUri] = useState<string | null>(initialSvgHit?.uri ?? null);
+  const [overrideUri, setOverrideUri] = useState<string | null>(initialNativeHit?.uri ?? null);
   const [svgRasterFallback, setSvgRasterFallback] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -92,7 +104,11 @@ export function BlockImage({
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
-    const hit = useNativeSvgRaster ? getCachedRasterizedSvg(uri) : undefined;
+    const hit = useNativeAnsiRender
+      ? getCachedRenderedAnsiTerminal(uri)
+      : useNativeSvgRaster
+        ? getCachedRasterizedSvg(uri)
+        : undefined;
     setOverrideUri(hit?.uri ?? null);
     setSvgRasterFallback(false);
     setRecovering(false);
@@ -107,9 +123,31 @@ export function BlockImage({
       onMeasure(uri, { width: hit.width, height: hit.height });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uri, cookieVersion, useNativeSvgRaster]);
+  }, [uri, cookieVersion, useNativeAnsiRender, useNativeSvgRaster]);
 
-  const shouldLoadImage = isSticker || (contentImageMode !== 'none' && (autoLoadAllowed || forceLoad));
+  const shouldLoadImage =
+    isSticker || isAnsiTerminal || (contentImageMode !== 'none' && (autoLoadAllowed || forceLoad));
+
+  useEffect(() => {
+    if (!useNativeAnsiRender || overrideUri || failed) {
+      return;
+    }
+    let cancelled = false;
+    void ensureRenderedAnsiTerminalUri(uri).then((res) => {
+      if (cancelled) return;
+      if (res && res.uri) {
+        setOverrideUri(res.uri);
+        if (res.width > 0 && res.height > 0) {
+          onMeasure(uri, { width: res.width, height: res.height });
+        }
+      } else {
+        setFailed(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [useNativeAnsiRender, overrideUri, failed, uri, retryCount, onMeasure]);
 
   useEffect(() => {
     if (!useNativeSvgRaster || !shouldLoadImage || overrideUri || svgRasterFallback) {
@@ -141,6 +179,10 @@ export function BlockImage({
   };
 
   const handleError = () => {
+    if (isAnsiTerminal) {
+      setFailed(true);
+      return;
+    }
     if (recovering || overrideUri) {
       setFailed(true);
       return;
@@ -194,10 +236,14 @@ export function BlockImage({
         </Pressable>
         <Pressable
           hitSlop={8}
-          onPress={() => {
-            void Haptics.selectionAsync();
-            void openExternalUrl(uri);
-          }}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              const ansiSrc = isAnsiTerminal ? getAnsiTerminalSource(uri) : undefined;
+              const externalTarget = ansiSrc ? extractReportUrlFromAnsi(ansiSrc) : uri;
+              if (externalTarget) {
+                void openExternalUrl(externalTarget);
+              }
+            }}
           accessibilityRole="button"
           accessibilityLabel="在浏览器中打开图片"
         >
@@ -207,8 +253,14 @@ export function BlockImage({
     );
   }
 
-  // 仅 Wi-Fi 加载：蜂窝网络下先显示占位，用户点「仍然加载」后再请求
-  if (!isSticker && contentImageMode !== 'none' && !autoLoadAllowed && !forceLoad) {
+  // 仅 Wi-Fi 加载：蜂窝网络下先显示占位，用户点「仍然加载」后再请求（本地离线渲染的 ANSI 终端报告无需网络，始终直接渲染）
+  if (
+    !isSticker &&
+    !isAnsiTerminal &&
+    contentImageMode !== 'none' &&
+    !autoLoadAllowed &&
+    !forceLoad
+  ) {
     return (
       <View
         style={[
@@ -244,7 +296,7 @@ export function BlockImage({
     );
   }
 
-  if (!isSticker && contentImageMode === 'none') {
+  if (!isSticker && !isAnsiTerminal && contentImageMode === 'none') {
     return (
       <Pressable
         onPress={() => {
@@ -273,6 +325,26 @@ export function BlockImage({
     );
   }
 
+  if (isAnsiTerminal && !canNativeRenderAnsiTerminal()) {
+    const plainAnsi = stripAnsiControlSequences(getAnsiTerminalSource(uri) ?? '');
+    return (
+      <View style={styles.ansiFallbackBox}>
+        <Text style={[typography.code, styles.ansiFallbackText]} selectable>
+          {plainAnsi}
+        </Text>
+      </View>
+    );
+  }
+
+  if (useNativeAnsiRender && !overrideUri) {
+    return (
+      <View style={styles.ansiLoadingBox}>
+        <ActivityIndicator size="small" color="#D3D7CF" />
+        <Text style={[typography.metadata, styles.ansiLoadingLabel]}>正在生成报告图片…</Text>
+      </View>
+    );
+  }
+
   if (useNativeSvgRaster && !overrideUri && !svgRasterFallback) {
     return (
       <View
@@ -289,8 +361,8 @@ export function BlockImage({
     );
   }
 
-  const effectiveSize = cachedSize ?? initialSvgHit;
-  const fullWidthReport = preferFullWidth || isReportStyleImageUrl(uri, isSvg);
+  const effectiveSize = cachedSize ?? initialNativeHit;
+  const fullWidthReport = preferFullWidth || isReportStyleImageUrl(uri, isSvg, isAnsiTerminal);
 
   let frameSize: ViewStyle = isSticker
     ? { width: STICKER_DEFAULT_SIZE, height: STICKER_DEFAULT_SIZE }
@@ -405,7 +477,7 @@ export function BlockImage({
           isSmall
             ? styles.smallImageWrap
             : {
-                backgroundColor: colors.surface2,
+                backgroundColor: isAnsiTerminal ? '#282c34' : colors.surface2,
                 borderColor: colors.divider,
               },
           styles.fillFrame,
@@ -488,5 +560,30 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  ansiLoadingBox: {
+    width: '100%',
+    height: 300,
+    backgroundColor: '#282c34',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+  },
+  ansiLoadingLabel: {
+    color: '#D3D7CF',
+  },
+  ansiFallbackBox: {
+    width: '100%',
+    backgroundColor: '#282c34',
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+  },
+  ansiFallbackText: {
+    color: '#EEEEEC',
+    fontSize: 12,
+    lineHeight: 17,
   },
 });

@@ -12,6 +12,12 @@ import {
   shareImage,
 } from '@/services/imageSaving';
 import {
+  extractReportUrlFromAnsi,
+  getAnsiTerminalSource,
+  isAnsiTerminalImageUrl,
+  stripAnsiControlSequences,
+} from '@/utils/ansiTerminal';
+import {
   nativeCopyImageToPasteboard,
   nativeDetectImageQRCode,
   NativeMediaContextMenuView,
@@ -148,10 +154,23 @@ export function runNativeMediaAction(params: {
         handleRecognizedQRCode(qrText);
       }
       break;
-    case 'openBrowser':
+    case 'openBrowser': {
+      if (isAnsiTerminalImageUrl(uri)) {
+        const ansiSrc = getAnsiTerminalSource(uri) ?? '';
+        const reportUrl = extractReportUrlFromAnsi(ansiSrc);
+        if (reportUrl) {
+          onBeforeOpenBrowser?.();
+          void openExternalUrl(reportUrl);
+        } else if (ansiSrc) {
+          void Clipboard.setStringAsync(stripAnsiControlSequences(ansiSrc));
+          toastSuccess('已复制终端报告文本');
+        }
+        break;
+      }
       onBeforeOpenBrowser?.();
       void openExternalUrl(uri);
       break;
+    }
   }
 }
 

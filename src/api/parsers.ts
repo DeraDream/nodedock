@@ -428,15 +428,16 @@ export function cleanNodeSeekMarkdown(
   renderedHtml?: string | null,
 ): string {
   if (!rawMd) return '';
-  const cleaned = rawMd
+  // 保护 ```ansi / ~~~ansi 终端代码块内的原始 ESC(\u001b) 与退格(\u0008)控制序列，供原生离线 xterm 渲染彩色终端报告图
+  const ansiBlocks: string[] = [];
+  const masked = rawMd.replace(/(```+|~~~+)ansi\b[^\n]*\n[\s\S]*?\1/gi, (block) => {
+    const idx = ansiBlocks.length;
+    ansiBlocks.push(block);
+    return `\u0000ANSI_BLOCK_${idx}\u0000`;
+  });
+
+  const cleaned = masked
     .replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
-    .replace(
-      /(```+|~~~+)ansi\b([^\n]*)\n([\s\S]*?)\1/gi,
-      (_m, fence: string, rest: string, body: string) => {
-        const strippedAnsi = body.replace(/(?:\u001b\[|\[)\d{1,3}(?:;\d{1,3})*m/g, '');
-        return `${fence}text${rest}\n${strippedAnsi}${fence}`;
-      },
-    )
     .replace(/\]\(\/jump\?to=([^)&]+)[^)]*\)/gi, (_m, encoded: string) => {
       try {
         return `](${decodeURIComponent(encoded)})`;
@@ -445,6 +446,7 @@ export function cleanNodeSeekMarkdown(
       }
     })
     .replace(/!\[([^\]]*)\]\((\/(?!\/)[^)]+)\)/g, `![$1](${DEFAULT_API_HOST}$2)`)
+    .replace(/\u0000ANSI_BLOCK_(\d+)\u0000/g, (_, idx: string) => ansiBlocks[Number(idx)] ?? '')
     .trim();
 
   return replaceNodeSeekStickerTokens(cleaned, renderedHtml);

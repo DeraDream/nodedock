@@ -37,12 +37,15 @@ import {
 import { imageSizeCache, type ImageSize } from '@/components/rich-content/types';
 import { detectMediaKind } from '@/services/imageSaving';
 import { radius, spacing } from '@/theme/tokens';
+import { isAnsiTerminalImageUrl } from '@/utils/ansiTerminal';
+import { canNativeRasterizeSvg, canNativeRenderAnsiTerminal } from '@/utils/cookieBridge';
 import { showActionMenu } from '@/utils/moderationActions';
-import { canNativeRasterizeSvg } from '@/utils/cookieBridge';
 import {
   buildNodeSeekImageSource,
   ensureRasterizedSvgUri,
+  ensureRenderedAnsiTerminalUri,
   getCachedRasterizedSvg,
+  getCachedRenderedAnsiTerminal,
   isSvgImageUrl,
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
@@ -81,19 +84,32 @@ export function ImageGalleryModal({
   const visible = initialIndex !== null && uris.length > 0;
   const activeUri = visible ? (uris[activeIndex] ?? null) : null;
 
-  // 预热画廊中尚未打开过的标签页 SVG 报告（例如 NodeQuality 多个 tab 下的 .svg）
+  // 预热画廊中尚未打开过的标签页 ANSI 终端报告与 SVG 报告（支持跨分栏左右翻页查看全部报告图）
   useEffect(() => {
-    if (!visible || !canNativeRasterizeSvg()) return;
+    if (!visible) return;
     let cancelled = false;
+    const canSvg = canNativeRasterizeSvg();
+    const canAnsi = canNativeRenderAnsiTerminal();
     for (const u of uris) {
-      if (!isSvgImageUrl(u) || getCachedRasterizedSvg(u)) continue;
-      void ensureRasterizedSvgUri(u).then((res) => {
-        if (cancelled || !res) return;
-        if (res.width > 0 && res.height > 0) {
-          onMeasureImage(u, { width: res.width, height: res.height });
-        }
-        setSvgRasterTick((n) => n + 1);
-      });
+      if (canAnsi && isAnsiTerminalImageUrl(u) && !getCachedRenderedAnsiTerminal(u)) {
+        void ensureRenderedAnsiTerminalUri(u).then((res) => {
+          if (cancelled || !res) return;
+          if (res.width > 0 && res.height > 0) {
+            onMeasureImage(u, { width: res.width, height: res.height });
+          }
+          setSvgRasterTick((n) => n + 1);
+        });
+        continue;
+      }
+      if (canSvg && isSvgImageUrl(u) && !getCachedRasterizedSvg(u)) {
+        void ensureRasterizedSvgUri(u).then((res) => {
+          if (cancelled || !res) return;
+          if (res.width > 0 && res.height > 0) {
+            onMeasureImage(u, { width: res.width, height: res.height });
+          }
+          setSvgRasterTick((n) => n + 1);
+        });
+      }
     }
     return () => {
       cancelled = true;

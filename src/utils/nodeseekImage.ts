@@ -3,16 +3,20 @@ import { Platform } from 'react-native';
 
 import { isCloudflareChallengeHtml, WEB_USER_AGENT } from '@/api/client';
 import { DEFAULT_API_HOST } from '@/api/config';
+import { getAnsiTerminalSource, isAnsiTerminalImageUrl } from '@/utils/ansiTerminal';
 import {
   canNativeRasterizeSvg,
+  canNativeRenderAnsiTerminal,
   getCachedNodeSeekCookieHeader,
   getNativeCookieHeader,
   getNodeSeekCookieVersion,
   nativeRasterizeSvgToPngFile,
+  nativeRenderAnsiTerminalToPngFile,
   setCachedNodeSeekCookieHeader,
   subscribeNodeSeekCookieHeader,
   syncWebViewCookies,
   type NativeRasterizedSvgResult,
+  type NativeRenderedAnsiTerminalResult,
 } from '@/utils/cookieBridge';
 
 export { getCachedNodeSeekCookieHeader, setCachedNodeSeekCookieHeader };
@@ -27,6 +31,46 @@ const recoveredUriCache = new Map<string, string>();
 const inflightRecoveryMap = new Map<string, Promise<string | null>>();
 const rasterizedSvgCache = new Map<string, NativeRasterizedSvgResult>();
 const inflightSvgRasterMap = new Map<string, Promise<NativeRasterizedSvgResult | null>>();
+const renderedAnsiCache = new Map<string, NativeRenderedAnsiTerminalResult>();
+const inflightAnsiRenderMap = new Map<string, Promise<NativeRenderedAnsiTerminalResult | null>>();
+
+export function getCachedRenderedAnsiTerminal(
+  rawUri: string,
+): NativeRenderedAnsiTerminalResult | undefined {
+  return renderedAnsiCache.get(rawUri);
+}
+
+export async function ensureRenderedAnsiTerminalUri(
+  rawUri: string,
+): Promise<NativeRenderedAnsiTerminalResult | null> {
+  if (!rawUri || !isAnsiTerminalImageUrl(rawUri) || !canNativeRenderAnsiTerminal()) {
+    return null;
+  }
+  const hit = renderedAnsiCache.get(rawUri);
+  if (hit) return hit;
+  const pending = inflightAnsiRenderMap.get(rawUri);
+  if (pending) return pending;
+
+  const ansi = getAnsiTerminalSource(rawUri);
+  if (!ansi) return null;
+
+  const task = (async () => {
+    try {
+      const res = await nativeRenderAnsiTerminalToPngFile(ansi);
+      if (res && res.uri && res.width > 0 && res.height > 0) {
+        renderedAnsiCache.set(rawUri, res);
+        recoveredUriCache.set(rawUri, res.uri);
+        return res;
+      }
+      return null;
+    } finally {
+      inflightAnsiRenderMap.delete(rawUri);
+    }
+  })();
+
+  inflightAnsiRenderMap.set(rawUri, task);
+  return task;
+}
 
 export function isSvgImageUrl(rawUri?: string | null): boolean {
   if (!rawUri) return false;
@@ -148,6 +192,10 @@ export function buildNodeSeekImageSource(rawUri: string): {
 } {
   if (!rawUri || rawUri.startsWith('data:') || rawUri.startsWith('file:')) {
     return { uri: rawUri };
+  }
+  const ansiRendered = renderedAnsiCache.get(rawUri);
+  if (ansiRendered?.uri) {
+    return { uri: ansiRendered.uri, cacheKey: `${rawUri}#ansi` };
   }
   const rasterized = rasterizedSvgCache.get(rawUri);
   if (rasterized?.uri) {

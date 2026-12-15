@@ -41,6 +41,13 @@ export interface NativeRasterizedSvgResult {
   height: number;
 }
 
+export interface NativeRenderedAnsiTerminalResult {
+  uri: string;
+  width: number;
+  height: number;
+  text: string;
+}
+
 interface CookieBridgeNativeModule {
   syncWebViewCookiesToNative(domain: string): Promise<number>;
   syncNativeCookiesToWebView(domain: string): Promise<number>;
@@ -66,6 +73,7 @@ interface CookieBridgeNativeModule {
   copyImageToPasteboard?(fileUri: string, isGif: boolean): Promise<boolean>;
   detectImageQRCode?(fileUri: string): Promise<string>;
   rasterizeSvgToPngFile?(svgUrl: string, userAgent: string): Promise<NativeRasterizedSvgResult>;
+  renderAnsiTerminalToPngFile?(ansi: string): Promise<NativeRenderedAnsiTerminalResult>;
   getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
   togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
   setPrivacyLockGracePeriod?(rawPeriod: PrivacyLockGracePeriod): Promise<NativePrivacyLockState>;
@@ -327,6 +335,23 @@ export async function nativeRasterizeSvgToPngFile(
   }
   try {
     return await nativeModule.rasterizeSvgToPngFile(svgUrl, userAgent);
+  } catch {
+    return null;
+  }
+}
+
+export function canNativeRenderAnsiTerminal(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.renderAnsiTerminalToPngFile === 'function';
+}
+
+export async function nativeRenderAnsiTerminalToPngFile(
+  ansi: string,
+): Promise<NativeRenderedAnsiTerminalResult | null> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.renderAnsiTerminalToPngFile !== 'function') {
+    return null;
+  }
+  try {
+    return await nativeModule.renderAnsiTerminalToPngFile(ansi);
   } catch {
     return null;
   }
