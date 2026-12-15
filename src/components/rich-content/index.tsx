@@ -1,7 +1,15 @@
+import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
-import React, { useCallback, useMemo, useState } from 'react';
-import { type LayoutChangeEvent, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {
   EnrichedMarkdownText,
   type MarkdownImageBlock,
@@ -15,6 +23,7 @@ import { openBase64Decode } from '@/components/Base64DecodeModal';
 import { BlockImage } from '@/components/rich-content/ContentImages';
 import { ImageGalleryModal } from '@/components/rich-content/ImageGalleryModal';
 import { openRichContentLink } from '@/components/rich-content/linkHandler';
+import { NativeMediaContextMenu } from '@/components/rich-content/NativeMediaContextMenu';
 import { VoteCard } from '@/components/rich-content/VoteCard';
 import { extractMarkdownImageUris, prepareMarkdownSource } from '@/components/rich-content/parser';
 import {
@@ -289,6 +298,82 @@ function getCachedMarkdownStyle(
   return built;
 }
 
+const DIRECT_VIDEO_URL_REGEX =
+  /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)|(?:<video\b[^>]*\bsrc=["']([^"']+)["'][^>]*>|https?:\/\/[^\s<>"{}|\\^`[\]，。；：、！？（）【】]+\.(?:mp4|mov|m4v)(?:\?[^\s<>"{}|\\^`[\]]*)?)/gi;
+
+function extractDirectVideoUris(content?: string | null, contentRendered?: string | null): string[] {
+  const combined = `${content ?? ''}\n${contentRendered ?? ''}`;
+  if (!combined.trim()) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  DIRECT_VIDEO_URL_REGEX.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = DIRECT_VIDEO_URL_REGEX.exec(combined)) !== null) {
+    if (m[1]) continue;
+    const raw = (m[2] || m[0] || '').trim();
+    if (!/^https?:\/\//i.test(raw) || seen.has(raw)) continue;
+    seen.add(raw);
+    out.push(raw);
+  }
+  return out;
+}
+
+function InlineVideoAttachmentCard({ uri }: { uri: string }) {
+  const { colors, typography } = useAppTheme();
+  const cooldownRef = useRef(0);
+  const fileName = useMemo(() => {
+    try {
+      const path = new URL(uri).pathname;
+      const base = path.split('/').filter(Boolean).pop();
+      return base ? decodeURIComponent(base) : '视频附件';
+    } catch {
+      return '视频附件';
+    }
+  }, [uri]);
+
+  return (
+    <NativeMediaContextMenu
+      uri={uri}
+      previewCornerRadius={radius.md}
+      onMenuActiveChange={(active) => {
+        cooldownRef.current = active ? Number.MAX_SAFE_INTEGER : Date.now() + 260;
+      }}
+      style={styles.videoCardWrap}
+    >
+      <Pressable
+        onPress={() => {
+          if (Date.now() < cooldownRef.current) return;
+          void Haptics.selectionAsync();
+          openRichContentLink(uri);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`播放视频 ${fileName}，长按可保存到相册`}
+        style={({ pressed }) => [
+          styles.videoCard,
+          {
+            backgroundColor: colors.surface2,
+            borderColor: colors.divider,
+            opacity: pressed ? 0.82 : 1,
+          },
+        ]}
+      >
+        <View style={[styles.videoPlayBadge, { backgroundColor: colors.brand }]}>
+          <Ionicons name="play" size={16} color="#FFFFFF" />
+        </View>
+        <View style={styles.videoMeta}>
+          <Text style={[typography.body, styles.videoTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+            {fileName}
+          </Text>
+          <Text style={[typography.metadata, { color: colors.textSecondary }]} numberOfLines={1}>
+            点击播放 · 按住可保存视频到相册
+          </Text>
+        </View>
+        <Ionicons name="film-outline" size={18} color={colors.textTertiary} />
+      </Pressable>
+    </NativeMediaContextMenu>
+  );
+}
+
 function MarkdownRichContent({ content, contentRendered, style }: RichContentProps) {
   const { colors, typography } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
@@ -313,6 +398,10 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
   );
 
   const allImageUris = useMemo(() => extractMarkdownImageUris(markdown), [markdown]);
+  const videoUris = useMemo(
+    () => extractDirectVideoUris(content, contentRendered),
+    [content, contentRendered],
+  );
   const hasBlockImages = useMemo(() => /!\[[^\]]*\]\(/.test(markdown), [markdown]);
   const hasGalleryImages = allImageUris.length > 0;
 
@@ -356,6 +445,7 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
           <View key={block.id} style={styles.imageSlot}>
             <BlockImage
               uri={block.url}
+              allUris={allImageUris}
               alt={block.altText || undefined}
               maxWidth={containerWidth}
               cachedSize={cached}
@@ -366,7 +456,7 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
         );
       },
     }),
-    [knownSizes, containerWidth, handleMeasureImage, handleOpenPreview],
+    [knownSizes, allImageUris, containerWidth, handleMeasureImage, handleOpenPreview],
   );
 
   if (!markdown) {
@@ -388,6 +478,10 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
         onImagePress={({ url }) => handleOpenPreview(url)}
         renderers={hasBlockImages ? renderers : undefined}
       />
+
+      {videoUris.map((vUri) => (
+        <InlineVideoAttachmentCard key={vUri} uri={vUri} />
+      ))}
 
       {hasGalleryImages ? (
         <ImageGalleryModal
@@ -413,5 +507,34 @@ const styles = StyleSheet.create({
   },
   imageSlot: {
     marginVertical: spacing.xs,
+  },
+  videoCardWrap: {
+    marginTop: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  videoCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  videoPlayBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  videoTitle: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

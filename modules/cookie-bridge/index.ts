@@ -1,5 +1,6 @@
-import { requireOptionalNativeModule } from 'expo';
-import { Platform } from 'react-native';
+import { requireNativeView, requireOptionalNativeModule } from 'expo';
+import type React from 'react';
+import { Platform, type ViewProps } from 'react-native';
 
 export interface NativeOdysseusToastOptions {
   title: string;
@@ -56,6 +57,8 @@ interface CookieBridgeNativeModule {
     userAgent: string,
     endpoint: string,
   ): Promise<NativeNodeImageUploadResponse>;
+  copyImageToPasteboard?(fileUri: string, isGif: boolean): Promise<boolean>;
+  detectImageQRCode?(fileUri: string): Promise<string>;
   getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
   togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
   setPrivacyLockGracePeriod?(rawPeriod: PrivacyLockGracePeriod): Promise<NativePrivacyLockState>;
@@ -262,6 +265,46 @@ export async function nativeUploadNodeSeekAvatar(params: {
     params.userAgent,
     params.endpoint,
   );
+}
+
+export type NativeMediaMenuActionType = 'save' | 'saveAll' | 'copy' | 'share' | 'qr' | 'openBrowser';
+
+export interface NativeMediaContextMenuViewProps extends ViewProps {
+  mediaKind?: 'image' | 'gif' | 'video';
+  totalCount?: number;
+  qrText?: string;
+  previewCornerRadius?: number;
+  menuEnabled?: boolean;
+  onMenuAction?: (event: {
+    nativeEvent: { action: NativeMediaMenuActionType; qrText?: string };
+  }) => void;
+  onMenuVisibilityChange?: (event: { nativeEvent: { visible: boolean } }) => void;
+}
+
+export const NativeMediaContextMenuView: React.ComponentType<NativeMediaContextMenuViewProps> | null =
+  Platform.OS === 'ios'
+    ? requireNativeView<NativeMediaContextMenuViewProps>('CookieBridge', 'MediaContextMenuView')
+    : null;
+
+export async function nativeCopyImageToPasteboard(
+  fileUri: string,
+  isGif = false,
+): Promise<boolean> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.copyImageToPasteboard !== 'function') {
+    return false;
+  }
+  return await nativeModule.copyImageToPasteboard(fileUri, isGif);
+}
+
+export async function nativeDetectImageQRCode(fileUri: string): Promise<string> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.detectImageQRCode !== 'function') {
+    return '';
+  }
+  try {
+    return (await nativeModule.detectImageQRCode(fileUri)) || '';
+  } catch {
+    return '';
+  }
 }
 
 export async function requestNativeStoreReview(): Promise<boolean> {

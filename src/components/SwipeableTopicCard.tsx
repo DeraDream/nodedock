@@ -64,26 +64,40 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
     toastSuccess(added ? '已加入稍后阅读' : '已移出稍后阅读');
   }, [close, toggle, topic]);
 
+  const actionStateKey = queryKeys.topicActionState(topic.id);
+  const cachedActionState = queryClient.getQueryData<TopicActionState>(actionStateKey);
+  const isCollected = cachedActionState?.isCollected ?? false;
+
   const handleFavorite = useCallback(async () => {
     close();
     if (!hasWebSession) {
       toastError('收藏需要先登录 NodeSeek');
       return;
     }
-    const key = queryKeys.topicActionState(topic.id);
-    const current = queryClient.getQueryData<TopicActionState>(key);
-    const currentlyCollected = current?.isCollected ?? false;
+    const currentlyCollected =
+      queryClient.getQueryData<TopicActionState>(actionStateKey)?.isCollected ?? false;
     try {
-      await topicsApi.toggleFavorite(topic.id, currentlyCollected);
+      const nextCollected = await topicsApi.toggleFavorite(topic.id, currentlyCollected);
+      queryClient.setQueryData<TopicActionState>(actionStateKey, (prev) => ({
+        isCollected: nextCollected,
+        isThanked: prev?.isThanked ?? false,
+        thankedReplyIds: prev?.thankedReplyIds ?? [],
+        replyThanksMap: prev?.replyThanksMap ?? {},
+        once: prev?.once,
+        mainCommentId: prev?.mainCommentId,
+      }));
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toastSuccess(currentlyCollected ? '已取消收藏' : '已收藏');
+      toastSuccess(nextCollected ? '已收藏主题' : '已取消收藏');
     } catch (err) {
-      toastError('收藏失败', err instanceof Error ? err.message : undefined);
+      toastError(
+        currentlyCollected ? '取消收藏失败' : '收藏失败',
+        err instanceof Error ? err.message : undefined,
+      );
     } finally {
-      void queryClient.invalidateQueries({ queryKey: key });
+      void queryClient.invalidateQueries({ queryKey: actionStateKey });
       void queryClient.invalidateQueries({ queryKey: queryKeys.favoriteTopics() });
     }
-  }, [close, hasWebSession, queryClient, topic.id]);
+  }, [actionStateKey, close, hasWebSession, queryClient, topic.id]);
 
   const handleMarkRead = useCallback(() => {
     close();
@@ -102,9 +116,9 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
     },
     {
       key: 'favorite',
-      label: '收藏',
-      symbol: 'star.fill',
-      icon: 'star',
+      label: isCollected ? '取消收藏' : '收藏',
+      symbol: isCollected ? 'star.slash.fill' : 'star.fill',
+      icon: isCollected ? 'star-outline' : 'star',
       color: '#FFCC00',
       onPress: () => void handleFavorite(),
     },

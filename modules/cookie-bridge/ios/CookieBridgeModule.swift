@@ -5,6 +5,8 @@ import LocalAuthentication
 import StoreKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+import Vision
 import WebKit
 
 public class CookieBridgeModule: Module {
@@ -328,6 +330,86 @@ public class CookieBridgeModule: Module {
         }
         nav.modalPresentationStyle = .pageSheet
         presenter.present(nav, animated: true)
+      }
+    }
+
+    AsyncFunction("copyImageToPasteboard") { (fileUri: String, isGif: Bool, promise: Promise) in
+      Task.detached(priority: .userInitiated) {
+        do {
+          let trimmedUri = fileUri.trimmingCharacters(in: .whitespacesAndNewlines)
+          let fileURL: URL
+          if let parsed = URL(string: trimmedUri), parsed.isFileURL {
+            fileURL = parsed
+          } else {
+            fileURL = URL(fileURLWithPath: trimmedUri)
+          }
+          let data = try Data(contentsOf: fileURL)
+          await MainActor.run {
+            if isGif {
+              UIPasteboard.general.setData(data, forPasteboardType: UTType.gif.identifier)
+              promise.resolve(true)
+            } else if let image = UIImage(data: data) {
+              UIPasteboard.general.image = image
+              promise.resolve(true)
+            } else {
+              promise.reject("PASTEBOARD_DECODE_ERROR", "无法解码图片内容")
+            }
+          }
+        } catch {
+          promise.reject("PASTEBOARD_COPY_ERROR", error.localizedDescription)
+        }
+      }
+    }
+
+    AsyncFunction("detectImageQRCode") { (fileUri: String, promise: Promise) in
+      Task.detached(priority: .utility) {
+        let trimmedUri = fileUri.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileURL: URL
+        if let parsed = URL(string: trimmedUri), parsed.isFileURL {
+          fileURL = parsed
+        } else {
+          fileURL = URL(fileURLWithPath: trimmedUri)
+        }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+          promise.resolve("")
+          return
+        }
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        let handler = VNImageRequestHandler(url: fileURL, options: [:])
+        do {
+          try handler.perform([request])
+          let payload = request.results?
+            .compactMap { $0.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+          promise.resolve(payload)
+        } catch {
+          promise.resolve("")
+        }
+      }
+    }
+
+    View(MediaContextMenuView.self) {
+      Events("onMenuAction", "onMenuVisibilityChange")
+
+      Prop("mediaKind") { (view: MediaContextMenuView, kind: String?) in
+        view.mediaKind = kind ?? "image"
+      }
+
+      Prop("totalCount") { (view: MediaContextMenuView, count: Int?) in
+        view.totalCount = max(1, count ?? 1)
+      }
+
+      Prop("qrText") { (view: MediaContextMenuView, qr: String?) in
+        view.qrText = qr ?? ""
+      }
+
+      Prop("previewCornerRadius") { (view: MediaContextMenuView, radius: CGFloat?) in
+        view.previewCornerRadius = max(0, radius ?? 10)
+      }
+
+      Prop("menuEnabled") { (view: MediaContextMenuView, enabled: Bool?) in
+        view.menuEnabled = enabled ?? true
       }
     }
   }
@@ -2008,5 +2090,173 @@ private enum NSAvatarNativeUploader {
       "status": http.statusCode,
       "body": bodyText,
     ]
+  }
+}
+
+// MARK: - 1:1 Qingbo Native iOS `UIContextMenuInteraction` Media Press-and-Hold View
+
+public final class MediaContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
+  let onMenuAction = EventDispatcher()
+  let onMenuVisibilityChange = EventDispatcher()
+
+  var mediaKind: String = "image"
+  var totalCount: Int = 1
+  var qrText: String = ""
+  var previewCornerRadius: CGFloat = 10
+  var menuEnabled: Bool = true
+
+  public required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    let interaction = UIContextMenuInteraction(delegate: self)
+    addInteraction(interaction)
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configurationForMenuAtLocation location: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    guard menuEnabled else { return nil }
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+      self?.buildNativeUIMenu()
+    }
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configuration: UIContextMenuConfiguration,
+    highlightPreviewForItemWithIdentifier identifier: any NSCopying
+  ) -> UITargetedPreview? {
+    guard bounds.width > 0, bounds.height > 0, window != nil else { return nil }
+    let params = UIPreviewParameters()
+    params.backgroundColor = .clear
+    if previewCornerRadius > 0 {
+      params.visiblePath = UIBezierPath(
+        roundedRect: bounds,
+        byRoundingCorners: .allCorners,
+        cornerRadii: CGSize(width: previewCornerRadius, height: previewCornerRadius)
+      )
+    }
+    return UITargetedPreview(view: self, parameters: params)
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willDisplayMenuFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    onMenuVisibilityChange(["visible": true])
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willEndFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    if let animator {
+      animator.addCompletion { [weak self] in
+        self?.onMenuVisibilityChange(["visible": false])
+      }
+    } else {
+      onMenuVisibilityChange(["visible": false])
+    }
+  }
+
+  private func buildNativeUIMenu() -> UIMenu {
+    var saveGroup: [UIMenuElement] = []
+
+    if mediaKind == "video" {
+      saveGroup.append(
+        UIAction(
+          title: "保存视频到相册",
+          image: UIImage(systemName: "film")
+        ) { [weak self] _ in
+          self?.onMenuAction(["action": "save"])
+        }
+      )
+    } else if mediaKind == "gif" {
+      saveGroup.append(
+        UIAction(
+          title: "保存动图到相册",
+          image: UIImage(systemName: "square.and.arrow.down")
+        ) { [weak self] _ in
+          self?.onMenuAction(["action": "save"])
+        }
+      )
+    } else {
+      saveGroup.append(
+        UIAction(
+          title: "保存图片到相册",
+          image: UIImage(systemName: "square.and.arrow.down")
+        ) { [weak self] _ in
+          self?.onMenuAction(["action": "save"])
+        }
+      )
+    }
+
+    if totalCount > 1 && mediaKind != "video" {
+      saveGroup.append(
+        UIAction(
+          title: "保存全部 \(totalCount) 张",
+          image: UIImage(systemName: "square.and.arrow.down.on.square")
+        ) { [weak self] _ in
+          self?.onMenuAction(["action": "saveAll"])
+        }
+      )
+    }
+
+    var shareAndToolsGroup: [UIMenuElement] = []
+
+    if mediaKind != "video" {
+      shareAndToolsGroup.append(
+        UIAction(
+          title: mediaKind == "gif" ? "复制动图" : "复制图片",
+          image: UIImage(systemName: "doc.on.doc")
+        ) { [weak self] _ in
+          self?.onMenuAction(["action": "copy"])
+        }
+      )
+    }
+
+    let shareTitle: String
+    if mediaKind == "video" {
+      shareTitle = "分享视频"
+    } else if mediaKind == "gif" {
+      shareTitle = "分享动图"
+    } else {
+      shareTitle = "分享图片"
+    }
+    shareAndToolsGroup.append(
+      UIAction(
+        title: shareTitle,
+        image: UIImage(systemName: "square.and.arrow.up")
+      ) { [weak self] _ in
+        self?.onMenuAction(["action": "share"])
+      }
+    )
+
+    let trimmedQR = qrText.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmedQR.isEmpty {
+      shareAndToolsGroup.append(
+        UIAction(
+          title: "识别图中二维码",
+          image: UIImage(systemName: "qrcode.viewfinder")
+        ) { [weak self] _ in
+          self?.onMenuAction(["action": "qr", "qrText": trimmedQR])
+        }
+      )
+    }
+
+    shareAndToolsGroup.append(
+      UIAction(
+        title: "在浏览器中打开",
+        image: UIImage(systemName: "safari")
+      ) { [weak self] _ in
+        self?.onMenuAction(["action": "openBrowser"])
+      }
+    )
+
+    let section1 = UIMenu(title: "", options: .displayInline, children: saveGroup)
+    let section2 = UIMenu(title: "", options: .displayInline, children: shareAndToolsGroup)
+    return UIMenu(title: "", children: [section1, section2])
   }
 }

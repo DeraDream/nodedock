@@ -6,33 +6,47 @@ import { Platform, Share } from 'react-native';
 import { buildNodeSeekImageSource } from '@/utils/nodeseekImage';
 
 /**
- * 大图预览里的「保存到相册」「分享」：
- * 先用 expo-image 已有的磁盘缓存（不重复下载），没有再带同样的请求头下载到临时目录。
- * 保存到相册需要原生模块 expo-media-library（需要重新打包）。
+ * 博文内图片/视频按住菜单 & 大图预览的「保存到相册 / 保存全部 / 分享」：
+ * 先复用 expo-image 已有的磁盘缓存（不重复下载），没有再带同样的请求头下载到临时目录。
  */
 
 const EXPORT_DIR_NAME = 'nodedock-image-export';
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'avif'];
+const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm'];
+
+export type MediaKind = 'image' | 'gif' | 'video';
+
+export function detectMediaKind(uri: string): MediaKind {
+  if (/^data:image\/gif;/i.test(uri)) return 'gif';
+  if (/^data:video\//i.test(uri)) return 'video';
+  const ext = guessImageExtension(uri);
+  if (ext === 'gif') return 'gif';
+  if (VIDEO_EXTENSIONS.includes(ext)) return 'video';
+  return 'image';
+}
 
 export function guessImageExtension(uri: string): string {
-  const dataMatch = uri.match(/^data:image\/([a-z0-9+.-]+);/i);
+  const dataMatch = uri.match(/^data:(?:image|video)\/([a-z0-9+.-]+);/i);
   if (dataMatch) {
     const sub = dataMatch[1].toLowerCase();
-    return sub === 'svg+xml' ? 'svg' : sub === 'jpeg' ? 'jpg' : sub;
+    return sub === 'svg+xml' ? 'svg' : sub === 'jpeg' ? 'jpg' : sub === 'quicktime' ? 'mov' : sub;
   }
   const path = uri.split(/[?#]/)[0] ?? '';
   const ext = path.split('.').pop()?.toLowerCase() ?? '';
   if (IMAGE_EXTENSIONS.includes(ext)) return ext === 'jpeg' ? 'jpg' : ext;
+  if (VIDEO_EXTENSIONS.includes(ext)) return ext;
   return 'jpg';
 }
 
-/** 简单稳定的文件名（djb2 哈希），同一张图重复保存不会堆积临时文件。 */
+/** 简单稳定的文件名（djb2 哈希），同一媒体重复保存不会堆积临时文件。 */
 export function exportFileName(uri: string): string {
   let hash = 5381;
   for (let i = 0; i < uri.length; i += 1) {
     hash = ((hash << 5) + hash + uri.charCodeAt(i)) >>> 0;
   }
-  return `img-${hash.toString(16)}.${guessImageExtension(uri)}`;
+  const kind = detectMediaKind(uri);
+  const prefix = kind === 'video' ? 'vid' : 'img';
+  return `${prefix}-${hash.toString(16)}.${guessImageExtension(uri)}`;
 }
 
 function exportDirectory(): Directory {
@@ -43,7 +57,7 @@ function exportDirectory(): Directory {
   return dir;
 }
 
-/** 把图片准备成本地文件，返回 file:// 地址。 */
+/** 把图片或视频准备成本地文件，返回 file:// 地址。 */
 export async function prepareLocalImageFile(rawUri: string): Promise<File> {
   const dir = exportDirectory();
   const target = new File(dir, exportFileName(rawUri));
@@ -57,7 +71,10 @@ export async function prepareLocalImageFile(rawUri: string): Promise<File> {
   }
 
   const source = buildNodeSeekImageSource(rawUri);
-  const cachedPath = source.cacheKey ? await Image.getCachePathAsync(source.cacheKey) : null;
+  const cachedPath =
+    detectMediaKind(rawUri) !== 'video' && source.cacheKey
+      ? await Image.getCachePathAsync(source.cacheKey)
+      : null;
   if (cachedPath) {
     const cached = new File(cachedPath.startsWith('file://') ? cachedPath : `file://${cachedPath}`);
     if (cached.exists) {
@@ -72,13 +89,39 @@ export async function prepareLocalImageFile(rawUri: string): Promise<File> {
   });
 }
 
-export async function saveImageToLibrary(rawUri: string): Promise<void> {
+async function ensureLibraryWritePermission(): Promise<void> {
   const permission = await requestPermissionsAsync(true);
   if (!permission.granted) {
     throw new Error('没有相册写入权限，请在系统设置中允许 NodeDock 添加照片');
   }
+}
+
+export async function saveImageToLibrary(rawUri: string): Promise<MediaKind> {
+  await ensureLibraryWritePermission();
   const file = await prepareLocalImageFile(rawUri);
   await Asset.create(file.uri);
+  return detectMediaKind(rawUri);
+}
+
+export async function saveAllImagesToLibrary(uris: readonly string[]): Promise<{
+  saved: number;
+  failed: number;
+}> {
+  const unique = Array.from(new Set(uris.filter(Boolean)));
+  if (unique.length === 0) return { saved: 0, failed: 0 };
+  await ensureLibraryWritePermission();
+  let saved = 0;
+  let failed = 0;
+  for (const uri of unique) {
+    try {
+      const file = await prepareLocalImageFile(uri);
+      await Asset.create(file.uri);
+      saved += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { saved, failed };
 }
 
 export async function shareImage(rawUri: string): Promise<void> {

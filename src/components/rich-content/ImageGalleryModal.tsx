@@ -1,10 +1,19 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
+import {
+  Button as SwiftButton,
+  Host as SwiftHost,
+  Image as SwiftSymbol,
+  Menu as SwiftMenu,
+  Section as SwiftSection,
+} from '@expo/ui/swift-ui';
+import { frame, menuIndicator } from '@expo/ui/swift-ui/modifiers';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlatList,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -20,12 +29,15 @@ import {
   type SwipeDirection,
 } from 'react-native-zoom-toolkit';
 
+import {
+  detectQRCodeInMedia,
+  NativeMediaContextMenu,
+  runNativeMediaAction,
+} from '@/components/rich-content/NativeMediaContextMenu';
 import { imageSizeCache, type ImageSize } from '@/components/rich-content/types';
+import { detectMediaKind } from '@/services/imageSaving';
 import { radius, spacing } from '@/theme/tokens';
-import { saveImageToLibrary, shareImage } from '@/services/imageSaving';
-import { openExternalUrl } from '@/utils/externalLink';
 import { showActionMenu } from '@/utils/moderationActions';
-import { toastError, toastSuccess } from '@/utils/toast';
 import { buildNodeSeekImageSource, useNodeSeekCookieVersion } from '@/utils/nodeseekImage';
 
 const THUMB_SIZE = 48;
@@ -55,9 +67,25 @@ export function ImageGalleryModal({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const galleryRef = useRef<GalleryRefType>(null);
   const thumbsRef = useRef<FlatList<string>>(null);
+  const menuCooldownUntilRef = useRef(0);
+  const [activeQrText, setActiveQrText] = useState('');
 
   const visible = initialIndex !== null && uris.length > 0;
   const activeUri = visible ? (uris[activeIndex] ?? null) : null;
+
+  useEffect(() => {
+    setActiveQrText('');
+    if (!visible || !activeUri || Platform.OS !== 'ios') return;
+    let cancelled = false;
+    void detectQRCodeInMedia(activeUri).then((found) => {
+      if (!cancelled && found) {
+        setActiveQrText(found);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUri, visible]);
 
   // Keep active thumbnail centered when user swipes the gallery
   useEffect(() => {
@@ -83,6 +111,11 @@ export function ImageGalleryModal({
     [onClose],
   );
 
+  const handleGalleryTap = useCallback(() => {
+    if (Date.now() < menuCooldownUntilRef.current) return;
+    onClose();
+  }, [onClose]);
+
   const handleSelectThumbnail = useCallback(
     (index: number) => {
       if (index === activeIndex) return;
@@ -104,22 +137,36 @@ export function ImageGalleryModal({
         : { width: windowWidth, height: Math.round(windowHeight * 0.82) };
 
       return (
-        <Image
-          source={buildNodeSeekImageSource(uri)}
-          style={{ width: size.width, height: size.height }}
-          contentFit="contain"
-          transition={150}
-          onLoad={(e) => {
-            const { width, height } = e.source;
-            if (width > 0 && height > 0) {
-              onMeasureImage(uri, { width, height });
-            }
+        <NativeMediaContextMenu
+          uri={uri}
+          allUris={uris}
+          previewCornerRadius={0}
+          detectQrReady
+          onBeforeOpenBrowser={onClose}
+          onMenuActiveChange={(active) => {
+            menuCooldownUntilRef.current = active ? Number.MAX_SAFE_INTEGER : Date.now() + 300;
           }}
-        />
+          style={{ width: size.width, height: size.height }}
+        >
+          <Image
+            source={buildNodeSeekImageSource(uri)}
+            style={{ width: size.width, height: size.height }}
+            contentFit="contain"
+            transition={150}
+            onLoad={(e) => {
+              const { width, height } = e.source;
+              if (width > 0 && height > 0) {
+                onMeasureImage(uri, { width, height });
+              }
+            }}
+          />
+        </NativeMediaContextMenu>
       );
     },
-    [knownSizes, windowWidth, windowHeight, onMeasureImage],
+    [knownSizes, windowWidth, windowHeight, onMeasureImage, uris, onClose],
   );
+
+  const activeKind = activeUri ? detectMediaKind(activeUri) : 'image';
 
   return (
     <Modal
@@ -139,12 +186,12 @@ export function ImageGalleryModal({
             gap={16}
             renderItem={renderGalleryItem}
             onIndexChange={onIndexChange}
-            onTap={onClose}
+            onTap={handleGalleryTap}
             onSwipe={handleGallerySwipe}
           />
         ) : null}
 
-        {/* Top bar: close, page counter, open in browser */}
+        {/* Top bar: close, page counter, native UIMenu / fallback menu */}
         <View
           pointerEvents="box-none"
           style={[styles.topBar, { top: Math.max(insets.top, 16) + 8 }]}
@@ -167,44 +214,132 @@ export function ImageGalleryModal({
           ) : null}
 
           {activeUri ? (
-            <Pressable
-              hitSlop={10}
-              onPress={() => {
-                const target = activeUri;
-                void Haptics.selectionAsync();
-                showActionMenu(undefined, undefined, [
-                  {
-                    label: '保存到相册',
-                    onPress: () => {
-                      saveImageToLibrary(target)
-                        .then(() => toastSuccess('已保存到相册'))
-                        .catch((err: unknown) =>
-                          toastError('保存失败', err instanceof Error ? err.message : undefined),
-                        );
+            Platform.OS === 'ios' ? (
+              <View style={styles.iconBtn}>
+                <SwiftHost matchContents colorScheme="dark">
+                  <SwiftMenu
+                    modifiers={[menuIndicator('hidden')]}
+                    label={
+                      <SwiftSymbol
+                        systemName="ellipsis"
+                        size={17}
+                        color="#FFFFFF"
+                        modifiers={[frame({ width: 38, height: 38 })]}
+                      />
+                    }
+                  >
+                    <SwiftSection>
+                      <SwiftButton
+                        label={activeKind === 'gif' ? '保存动图到相册' : '保存图片到相册'}
+                        systemImage="square.and.arrow.down"
+                        onPress={() =>
+                          runNativeMediaAction({
+                            action: 'save',
+                            uri: activeUri,
+                            allUris: uris,
+                          })
+                        }
+                      />
+                      {uris.length > 1 ? (
+                        <SwiftButton
+                          label={`保存全部 ${uris.length} 张`}
+                          systemImage="square.and.arrow.down.on.square"
+                          onPress={() =>
+                            runNativeMediaAction({
+                              action: 'saveAll',
+                              uri: activeUri,
+                              allUris: uris,
+                            })
+                          }
+                        />
+                      ) : null}
+                    </SwiftSection>
+
+                    <SwiftSection>
+                      <SwiftButton
+                        label={activeKind === 'gif' ? '复制动图' : '复制图片'}
+                        systemImage="doc.on.doc"
+                        onPress={() => runNativeMediaAction({ action: 'copy', uri: activeUri })}
+                      />
+                      <SwiftButton
+                        label={activeKind === 'gif' ? '分享动图' : '分享图片'}
+                        systemImage="square.and.arrow.up"
+                        onPress={() => runNativeMediaAction({ action: 'share', uri: activeUri })}
+                      />
+                      {activeQrText ? (
+                        <SwiftButton
+                          label="识别图中二维码"
+                          systemImage="qrcode.viewfinder"
+                          onPress={() =>
+                            runNativeMediaAction({
+                              action: 'qr',
+                              uri: activeUri,
+                              qrText: activeQrText,
+                            })
+                          }
+                        />
+                      ) : null}
+                      <SwiftButton
+                        label="在浏览器中打开"
+                        systemImage="safari"
+                        onPress={() =>
+                          runNativeMediaAction({
+                            action: 'openBrowser',
+                            uri: activeUri,
+                            onBeforeOpenBrowser: onClose,
+                          })
+                        }
+                      />
+                    </SwiftSection>
+                  </SwiftMenu>
+                </SwiftHost>
+              </View>
+            ) : (
+              <Pressable
+                hitSlop={10}
+                onPress={() => {
+                  const target = activeUri;
+                  void Haptics.selectionAsync();
+                  showActionMenu(undefined, undefined, [
+                    {
+                      label: '保存图片到相册',
+                      onPress: () =>
+                        runNativeMediaAction({ action: 'save', uri: target, allUris: uris }),
                     },
-                  },
-                  {
-                    label: '分享',
-                    onPress: () => {
-                      shareImage(target).catch((err: unknown) =>
-                        toastError('分享失败', err instanceof Error ? err.message : undefined),
-                      );
+                    ...(uris.length > 1
+                      ? [
+                          {
+                            label: `保存全部 ${uris.length} 张`,
+                            onPress: () =>
+                              runNativeMediaAction({
+                                action: 'saveAll',
+                                uri: target,
+                                allUris: uris,
+                              }),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: '分享',
+                      onPress: () => runNativeMediaAction({ action: 'share', uri: target }),
                     },
-                  },
-                  {
-                    label: '在浏览器中打开',
-                    onPress: () => {
-                      onClose();
-                      void openExternalUrl(target);
+                    {
+                      label: '在浏览器中打开',
+                      onPress: () =>
+                        runNativeMediaAction({
+                          action: 'openBrowser',
+                          uri: target,
+                          onBeforeOpenBrowser: onClose,
+                        }),
                     },
-                  },
-                ]);
-              }}
-              accessibilityLabel="图片操作：保存、分享"
-              style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.7 : 1 }]}
-            >
-              <Ionicons name="ellipsis-horizontal" size={20} color="#FFFFFF" />
-            </Pressable>
+                  ]);
+                }}
+                accessibilityLabel="图片操作：保存、分享"
+                style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.7 : 1 }]}
+              >
+                <Ionicons name="ellipsis-horizontal" size={20} color="#FFFFFF" />
+              </Pressable>
+            )
           ) : (
             <View style={styles.iconBtnPlaceholder} />
           )}
@@ -278,6 +413,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   iconBtnPlaceholder: {
     width: 38,

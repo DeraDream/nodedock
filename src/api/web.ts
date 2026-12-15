@@ -726,7 +726,7 @@ export const web = {
       onceOverride?: string,
     ): Promise<boolean> {
       const refererPath = `/post-${topicId}-1`;
-      const action = currentlyCollected ? 'del' : 'add';
+      const action = currentlyCollected ? 'remove' : 'add';
       const bodyPayload = {
         postId: Number(topicId),
         action,

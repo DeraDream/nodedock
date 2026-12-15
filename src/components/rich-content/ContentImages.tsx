@@ -1,9 +1,13 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image, type ImageLoadEventData } from 'expo-image';
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
+import {
+  NativeMediaContextMenu,
+  runNativeMediaAction,
+} from '@/components/rich-content/NativeMediaContextMenu';
 import {
   isSmallEmojiSize,
   MAX_IMAGE_HEIGHT,
@@ -13,6 +17,7 @@ import { useImageAutoLoadAllowed } from '@/hooks/useImageAutoLoad';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
+import { showActionMenu } from '@/utils/moderationActions';
 import {
   buildNodeSeekImageSource,
   isNodeSeekStickerUrl,
@@ -25,6 +30,7 @@ const STICKER_MAX_SIZE = 52;
 
 interface BlockImageProps {
   uri: string;
+  allUris?: readonly string[];
   alt?: string;
   maxWidth: number;
   cachedSize?: ImageSize;
@@ -34,6 +40,7 @@ interface BlockImageProps {
 
 export function BlockImage({
   uri,
+  allUris,
   alt,
   maxWidth,
   cachedSize,
@@ -45,6 +52,8 @@ export function BlockImage({
   const [overrideUri, setOverrideUri] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const menuCooldownUntilRef = useRef(0);
   const autoLoadAllowed = useImageAutoLoadAllowed();
   const [forceLoad, setForceLoad] = useState(false);
   // 每次「点击重试」加一，作为 Image 的 key 强制重新请求（失败结果本身不会进缓存）
@@ -56,9 +65,11 @@ export function BlockImage({
     setOverrideUri(null);
     setRecovering(false);
     setFailed(false);
+    setLoaded(false);
   }, [uri, cookieVersion]);
 
   const handleLoad = (event: ImageLoadEventData) => {
+    setLoaded(true);
     const { width, height } = event.source;
     if (width > 0 && height > 0 && (cachedSize?.width !== width || cachedSize.height !== height)) {
       onMeasure(uri, { width, height });
@@ -251,40 +262,88 @@ export function BlockImage({
     );
   }
 
-  return (
-    <Pressable
-      onPress={() => {
-        void Haptics.selectionAsync();
-        onPress(uri);
-      }}
-      accessibilityRole="imagebutton"
-      accessibilityLabel={alt || '查看图片'}
-      style={({ pressed }) => [
-        styles.blockImageWrap,
-        isSmall
-          ? styles.smallImageWrap
-          : {
-              backgroundColor: colors.surface2,
-              borderColor: colors.divider,
+  const effectiveUri = overrideUri ?? uri;
+
+  const handleFallbackLongPress = () => {
+    if (Platform.OS === 'ios' || isSmall) return;
+    void Haptics.selectionAsync();
+    showActionMenu(undefined, undefined, [
+      {
+        label: '保存图片到相册',
+        onPress: () => runNativeMediaAction({ action: 'save', uri: effectiveUri, allUris }),
+      },
+      ...(allUris && allUris.length > 1
+        ? [
+            {
+              label: `保存全部 ${allUris.length} 张`,
+              onPress: () =>
+                runNativeMediaAction({ action: 'saveAll', uri: effectiveUri, allUris }),
             },
-        frameSize,
-        { opacity: pressed ? 0.9 : 1 },
-      ]}
+          ]
+        : []),
+      {
+        label: '分享图片',
+        onPress: () => runNativeMediaAction({ action: 'share', uri: effectiveUri }),
+      },
+      {
+        label: '在浏览器中打开',
+        onPress: () => runNativeMediaAction({ action: 'openBrowser', uri: effectiveUri }),
+      },
+    ]);
+  };
+
+  return (
+    <NativeMediaContextMenu
+      uri={effectiveUri}
+      allUris={allUris}
+      previewCornerRadius={isSmall ? radius.soft : radius.md}
+      enabled={!isSmall}
+      detectQrReady={loaded}
+      onMenuActiveChange={(active) => {
+        menuCooldownUntilRef.current = active ? Number.MAX_SAFE_INTEGER : Date.now() + 260;
+      }}
+      style={frameSize}
     >
-      <Image
-        key={retryCount}
-        source={source}
-        style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
-        contentFit="contain"
-        transition={180}
-        onLoad={handleLoad}
-        onError={handleError}
-      />
-    </Pressable>
+      <Pressable
+        onPress={() => {
+          if (Date.now() < menuCooldownUntilRef.current) return;
+          void Haptics.selectionAsync();
+          onPress(uri);
+        }}
+        onLongPress={Platform.OS === 'ios' ? undefined : handleFallbackLongPress}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={alt || '查看图片'}
+        style={({ pressed }) => [
+          styles.blockImageWrap,
+          isSmall
+            ? styles.smallImageWrap
+            : {
+                backgroundColor: colors.surface2,
+                borderColor: colors.divider,
+              },
+          styles.fillFrame,
+          { opacity: pressed ? 0.92 : 1 },
+        ]}
+      >
+        <Image
+          key={retryCount}
+          source={source}
+          style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
+          contentFit="contain"
+          transition={180}
+          onLoad={handleLoad}
+          onError={handleError}
+        />
+      </Pressable>
+    </NativeMediaContextMenu>
   );
 }
 
 const styles = StyleSheet.create({
+  fillFrame: {
+    width: '100%',
+    height: '100%',
+  },
   blockImageWrap: {
     alignSelf: 'flex-start',
     alignItems: 'center',
