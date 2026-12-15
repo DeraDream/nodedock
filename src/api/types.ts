@@ -74,6 +74,8 @@ export interface TopicSummary {
   contentRendered?: string;
   url?: string;
   replies: number;
+  /** 数据源没有提供回复数（例如个人主页的主题列表接口），此时 replies 只是占位的 0，界面不显示回复数。 */
+  repliesUnknown?: boolean;
   views?: number;
   created: number;
   lastModified?: number;

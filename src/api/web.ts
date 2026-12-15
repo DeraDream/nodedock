@@ -900,7 +900,10 @@ export const web = {
           id: Number(d.post_id),
           title: d.title,
           url: `${DEFAULT_API_HOST}/post-${d.post_id}-1`,
+          // 这个接口目前只返回 post_id、title、rank，没有回复数和时间；
+          // 没有回复数时标记为未知，界面不显示「0 回复」
           replies: typeof d.comments === 'number' ? d.comments : 0,
+          repliesUnknown: typeof d.comments !== 'number',
           created: d.created_at ? parseIsoOrDateToUnixSeconds(d.created_at) : 0,
           requiredReadingLevel: d.rank ? Number(d.rank) : undefined,
           member: {

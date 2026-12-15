@@ -47,6 +47,8 @@ export function TopicCard({
   const previewText = showPreview
     ? (topic.content || stripHtml(topic.contentRendered)).replace(/\s+/g, ' ').trim()
     : '';
+  // 没有时间（例如个人主页主题列表接口不返回时间）时，连同前面的「•」一起不显示
+  const timeLabel = timestampLabel ?? formatRelativeTime(topic.lastTouched || topic.created);
 
   return (
     <Pressable
@@ -110,17 +112,24 @@ export function TopicCard({
           {topic.member?.isPro ? <ProBadge /> : null}
         </Pressable>
 
-        <Text style={[styles.dot, { color: colors.textSecondary }]} maxFontSizeMultiplier={1.35}>
-          •
-        </Text>
+        {timeLabel ? (
+          <>
+            <Text
+              style={[styles.dot, { color: colors.textSecondary }]}
+              maxFontSizeMultiplier={1.35}
+            >
+              •
+            </Text>
 
-        <Text
-          style={[typography.metadata, { color: colors.textSecondary }]}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.35}
-        >
-          {timestampLabel ?? formatRelativeTime(topic.lastTouched || topic.created)}
-        </Text>
+            <Text
+              style={[typography.metadata, { color: colors.textSecondary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.35}
+            >
+              {timeLabel}
+            </Text>
+          </>
+        ) : null}
 
         <View style={styles.spacer} />
 
@@ -211,15 +220,17 @@ export function TopicCard({
 
       {/* Footer Actions */}
       <View style={styles.footer}>
-        <View style={styles.footerItem}>
-          <Ionicons name="chatbubble-outline" size={15} color={colors.iconInactive} />
-          <Text
-            style={[typography.metadata, { color: colors.textSecondary }]}
-            maxFontSizeMultiplier={1.35}
-          >
-            {formatCount(topic.replies)} 回复
-          </Text>
-        </View>
+        {topic.repliesUnknown ? null : (
+          <View style={styles.footerItem}>
+            <Ionicons name="chatbubble-outline" size={15} color={colors.iconInactive} />
+            <Text
+              style={[typography.metadata, { color: colors.textSecondary }]}
+              maxFontSizeMultiplier={1.35}
+            >
+              {formatCount(topic.replies)} 回复
+            </Text>
+          </View>
+        )}
 
         {topic.lastReplyBy ? (
           <Text
