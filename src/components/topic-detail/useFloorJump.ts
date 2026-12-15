@@ -1,0 +1,197 @@
+import type { LegendListRef } from '@legendapp/list/react-native';
+import * as Haptics from 'expo-haptics';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+
+import type {
+  DisplayRow,
+  JumpReason,
+  JumpSettled,
+  PendingJump,
+} from '@/components/topic-detail/types';
+import { planJumpStep } from '@/utils/floorJump';
+import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
+
+interface FloorJumpOptions {
+  topicId: number;
+  listRef: RefObject<LegendListRef | null>;
+  displayRows: readonly DisplayRow[];
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  repliesError: unknown;
+  fetchNextPage: (options?: { cancelRefetch?: boolean }) => Promise<unknown>;
+  opOnly: boolean;
+  flashHighlightReply: (replyId: number) => void;
+  promptFloor: (options: { onSubmit: (floor: number) => void }) => void;
+}
+
+/**
+ * 跳到楼层（包括从「上次读到」提示跳转）。
+ * 目标楼层可能在还没加载的页里：记下待跳转目标，每次列表数据变化后再尝试一次；
+ * 找不到就加载下一页，但有两道限制（见 utils/floorJump）：
+ * 一次跳转最多连续加载 MAX_JUMP_PAGE_FETCHES 页，且相邻两次请求至少间隔 JUMP_FETCH_SPACING_MS。
+ * 到上限后停下并提示，用户再次跳转会继续加载。
+ */
+export function useFloorJump({
+  topicId,
+  listRef,
+  displayRows,
+  hasNextPage,
+  isFetchingNextPage,
+  repliesError,
+  fetchNextPage,
+  opOnly,
+  flashHighlightReply,
+  promptFloor,
+}: FloorJumpOptions) {
+  const pendingJumpRef = useRef<PendingJump | null>(null);
+  const lastFetchAtRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settledSeqRef = useRef(0);
+  const [settled, setSettled] = useState<JumpSettled | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
+
+  useEffect(() => {
+    pendingJumpRef.current = null;
+    lastFetchAtRef.current = 0;
+    return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    };
+  }, [topicId]);
+
+  const resolvePendingJump = useCallback(() => {
+    const pending = pendingJumpRef.current;
+    if (!pending) return;
+    const settle = (outcome: JumpSettled['outcome']) => {
+      pendingJumpRef.current = null;
+      settledSeqRef.current += 1;
+      setSettled({
+        seq: settledSeqRef.current,
+        floor: pending.floor,
+        reason: pending.reason,
+        outcome,
+      });
+    };
+
+    const step = planJumpStep({
+      floors: displayRows.map((row) => row.floor),
+      targetFloor: pending.floor,
+      hasNextPage: Boolean(hasNextPage),
+      isFetching: isFetchingNextPage,
+      hasError: Boolean(repliesError),
+      fetches: pending.fetches,
+      now: Date.now(),
+      lastFetchAt: lastFetchAtRef.current,
+    });
+
+    switch (step.type) {
+      case 'idle':
+        return;
+      case 'wait':
+        if (!retryTimerRef.current) {
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
+            setRetryTick((tick) => tick + 1);
+          }, step.ms);
+        }
+        return;
+      case 'fetch':
+        pending.fetches += 1;
+        lastFetchAtRef.current = Date.now();
+        void fetchNextPage({ cancelRefetch: false });
+        return;
+      case 'scroll-top':
+        settle('found');
+        listRef.current?.scrollToOffset({ offset: 0, animated: pending.reason === 'user' });
+        return;
+      case 'scroll': {
+        const target = displayRows[step.index];
+        settle('found');
+        listRef.current?.scrollToIndex({
+          index: step.index,
+          animated: pending.reason === 'user',
+          viewPosition: 0.08,
+        });
+        flashHighlightReply(target.reply.id);
+        if (pending.reason === 'restore') {
+          toastSuccess(`已回到上次读到的 #${target.floor}`, { iosIcon: 'bookmark.fill' });
+        } else if (target.floor !== pending.floor) {
+          toastSuccess(
+            opOnly
+              ? `已跳到楼主的 #${target.floor}`
+              : `#${pending.floor} 不可见，已跳到 #${target.floor}`,
+          );
+        }
+        return;
+      }
+      case 'give-up': {
+        settle(step.reason === 'cap' ? 'capped' : 'end');
+        const last = displayRows[displayRows.length - 1];
+        if (step.reason === 'cap') {
+          const message = `已加载到 #${last?.floor ?? 0}，还没到 #${pending.floor}`;
+          if (pending.reason === 'user') {
+            if (last) {
+              listRef.current?.scrollToIndex({
+                index: displayRows.length - 1,
+                animated: true,
+                viewPosition: 0.08,
+              });
+            }
+            toastInfo(message, '再次跳转会继续往后加载');
+          } else {
+            toastInfo(message, '再点一次上方提示会继续加载');
+          }
+          return;
+        }
+        if (pending.reason === 'user') {
+          if (last) {
+            listRef.current?.scrollToIndex({
+              index: displayRows.length - 1,
+              animated: true,
+              viewPosition: 0.08,
+            });
+          }
+          toastError(
+            `没有找到 #${pending.floor}`,
+            opOnly ? '楼主没有更后面的回复' : '已跳到最后一楼',
+          );
+        } else {
+          toastInfo(`#${pending.floor} 超出了已有的回复`);
+        }
+        return;
+      }
+    }
+  }, [
+    displayRows,
+    fetchNextPage,
+    flashHighlightReply,
+    hasNextPage,
+    isFetchingNextPage,
+    listRef,
+    opOnly,
+    repliesError,
+  ]);
+
+  useEffect(() => {
+    if (!pendingJumpRef.current) return;
+    const frame = requestAnimationFrame(resolvePendingJump);
+    return () => cancelAnimationFrame(frame);
+  }, [resolvePendingJump, retryTick]);
+
+  const requestJumpToFloor = useCallback(
+    (floor: number, reason: JumpReason) => {
+      pendingJumpRef.current = { floor, reason, fetches: 0 };
+      requestAnimationFrame(resolvePendingJump);
+    },
+    [resolvePendingJump],
+  );
+
+  const handlePromptJumpToFloor = useCallback(() => {
+    void Haptics.selectionAsync();
+    promptFloor({
+      onSubmit: (floor) => requestJumpToFloor(floor, 'user'),
+    });
+  }, [promptFloor, requestJumpToFloor]);
+
+  return { requestJumpToFloor, handlePromptJumpToFloor, pendingJumpRef, settled };
+}

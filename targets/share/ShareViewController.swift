@@ -30,16 +30,21 @@ final class ShareViewController: UIViewController {
       presentNotice(message: "没有找到可以打开的链接。")
       return
     }
-    guard let deepLink = Self.makeDeepLink(from: candidate) else {
+    guard let url = Self.extractNodeSeekURL(from: candidate),
+          let deepLink = Self.makeDeepLink(for: url) else {
       presentNotice(message: "这不是 NodeSeek 的帖子链接。")
       return
     }
-    if openContainingApp(deepLink) {
-      extensionContext?.completeRequest(returningItems: nil)
-    } else {
-      // 打不开主 App 时退回复制链接，App 回到前台后会提示打开
-      UIPasteboard.general.string = candidate
-      presentNotice(message: "已复制链接，请打开 NodeDock 查看。")
+    // 打开主 App 的唯一入口见 HostAppOpener.swift（有审核和系统版本风险，必须处理失败）
+    HostAppOpener.open(deepLink, from: self) { [weak self] opened in
+      guard let self else { return }
+      if opened {
+        self.extensionContext?.completeRequest(returningItems: nil)
+      } else {
+        // 退路：复制链接。回到 NodeDock 前台时，App 会提示「剪贴板中有链接，打开帖子？」
+        UIPasteboard.general.string = url.absoluteString
+        self.presentNotice(message: "已复制链接，请打开 NodeDock，按提示打开帖子。")
+      }
     }
   }
 
@@ -66,7 +71,7 @@ final class ShareViewController: UIViewController {
   }
 
   /// 只放行 nodeseek.com 的链接；具体帖子号由 App 端解析。
-  static func makeDeepLink(from text: String) -> URL? {
+  static func extractNodeSeekURL(from text: String) -> URL? {
     let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     let range = NSRange(text.startIndex..<text.endIndex, in: text)
     let detected = detector?.firstMatch(in: text, options: [], range: range)?.url
@@ -75,25 +80,15 @@ final class ShareViewController: UIViewController {
           host == "nodeseek.com" || host.hasSuffix(".nodeseek.com") else {
       return nil
     }
+    return url
+  }
+
+  static func makeDeepLink(for url: URL) -> URL? {
     var components = URLComponents()
     components.scheme = "nodedock"
     components.host = "open"
     components.queryItems = [URLQueryItem(name: "url", value: url.absoluteString)]
     return components.url
-  }
-
-  /// 扩展不能直接用 UIApplication.shared，沿响应链找到宿主的 UIApplication 再打开。
-  @discardableResult
-  private func openContainingApp(_ url: URL) -> Bool {
-    var responder: UIResponder? = self
-    while let current = responder {
-      if let application = current as? UIApplication {
-        application.open(url, options: [:], completionHandler: nil)
-        return true
-      }
-      responder = current.next
-    }
-    return false
   }
 
   private func presentNotice(message: String) {

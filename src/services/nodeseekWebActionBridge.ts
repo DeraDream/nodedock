@@ -98,8 +98,15 @@ function throwForBridgeFailure(
 }
 
 /**
- * 构造页面合规环境预检片段：
- * 绝不尝试自动点击、绕过或等待 Cloudflare Turnstile / 人机验证；一旦检测到验证页立即中止并提示用户。
+ * 构造页面合规环境预检片段。
+ * 这里的脚本（发帖、评论、收藏等写操作所在的页面）：不点击、不填写、不绕过 Cloudflare
+ * Turnstile / 人机验证，也不在这个页面里等待验证；一旦检测到验证页就立即中止并提示用户。
+ *
+ * 读取类（GET）请求遇到验证时，由 services/cloudflareSilentVerify.ts + CloudflareSilentVerifier.tsx
+ * 另外处理：在一个独立的隐藏 WebView 里打开站点首页，只读取页面状态，等 Cloudflare 自己放行
+ * （最多约 15 秒），全程不点击、不输入，成功后同步 Cookie 并重试原请求一次。它可以在
+ * 设置 →「网络」里关闭，并有限频（两次尝试至少间隔 3 分钟、每小时最多 3 次，只在前台运行）；
+ * 失败就回到手动验证流程。写操作（POST 等）从不自动重试。
  */
 const PAGE_GUARD_JS_SNIPPET = `
   const checkPageGuard = () => {

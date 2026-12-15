@@ -1,8 +1,4 @@
-import {
-  LegendList,
-  type LegendListRef,
-  type OnViewableItemsChangedInfo,
-} from '@legendapp/list/react-native';
+import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
@@ -51,10 +47,16 @@ import { TopicHeaderBackdrop } from '@/components/TopicHeaderBackdrop';
 import { createHeaderTitleModeStore, TopicHeaderTitle } from '@/components/TopicHeaderTitle';
 import { TopicComposerBar } from '@/components/topic-detail/TopicComposerBar';
 import { TopicEmbeddedHeader } from '@/components/topic-detail/TopicEmbeddedHeader';
+import { RestorePositionBanner } from '@/components/topic-detail/RestorePositionBanner';
 import { TopicFindBar } from '@/components/topic-detail/TopicFindBar';
 import { TopicHeader } from '@/components/topic-detail/TopicHeader';
 import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
 import { styles } from '@/components/topic-detail/styles';
+import type { DisplayRow } from '@/components/topic-detail/types';
+import { useFloorJump } from '@/components/topic-detail/useFloorJump';
+import { useInTopicFind } from '@/components/topic-detail/useInTopicFind';
+import { useOpOnlyAutoLoad, useOpOnlyFilter } from '@/components/topic-detail/useOpOnlyFilter';
+import { useReadingPosition } from '@/components/topic-detail/useReadingPosition';
 import {
   promptWebLoginForAction,
   useTopicActions,
@@ -73,20 +75,17 @@ import {
   useDebouncedDraftSave,
 } from '@/store/drafts';
 import { useModeration } from '@/store/ModerationProvider';
-import { getReadingPosition, saveReadingPosition } from '@/store/readingPosition';
 import { useAppTheme, type ReplyDisplayMode } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
-import { extractOutline, formatOutlineLabel } from '@/utils/markdownOutline';
-import { promptEulaConsent, showActionMenu } from '@/utils/moderationActions';
+import { promptEulaConsent } from '@/utils/moderationActions';
 import {
   insertNodeSeekStickerToken,
   type NodeSeekStickerItem,
   type TextSelectionRange,
 } from '@/utils/nodeseekStickers';
 import { buildReplyQuotesMap, type QuotedReply } from '@/utils/replyQuotes';
-import { buildReplyThreadRows, type ReplyThreadRow } from '@/utils/replyThreading';
-import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
-import { findInFloors, toPlainText, type SearchableFloor } from '@/utils/topicSearch';
+import { buildReplyThreadRows } from '@/utils/replyThreading';
+import { toastError, toastSuccess } from '@/utils/toast';
 
 const HEADER_HIDE_OFFSET = 36;
 const HEADER_SHOW_TOP_OFFSET = 24;
@@ -99,24 +98,7 @@ const HEADER_TITLE_SWITCH_HYSTERESIS = 16;
 const HEADER_BACKDROP_SHOW_OFFSET = 16;
 const HEADER_BACKDROP_HIDE_OFFSET = 8;
 const HEADER_BACKDROP_FEATHER_TAIL = 36;
-/** 跳楼层 / 恢复阅读位置时最多连续加载的回复页数。 */
-const MAX_JUMP_PAGE_FETCHES = 40;
-/** 只看楼主时，筛选结果少于该数量会自动继续加载下一页。 */
-const OP_ONLY_MIN_ROWS = 20;
-const OP_ONLY_MAX_AUTO_FETCHES = 20;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 40, minimumViewTime: 250 };
-
-interface DisplayRow {
-  reply: Reply;
-  floor: number;
-  threadRow?: ReplyThreadRow;
-}
-
-interface PendingJump {
-  floor: number;
-  reason: 'user' | 'restore';
-  fetches: number;
-}
 
 export interface TopicDetailContentProps {
   topicId: number;
@@ -186,10 +168,8 @@ export function TopicDetailContent({
   const [editTarget, setEditTarget] = useState<EditContentModalTarget | null>(null);
   const [highlightedReplyId, setHighlightedReplyId] = useState<number | null>(null);
   const [collapsedThreadIds, setCollapsedThreadIds] = useState<Set<number>>(() => new Set());
-  const [opOnly, setOpOnly] = useState(false);
   const [replyDraftReadyKey, setReplyDraftReadyKey] = useState<string | null>(null);
   const { promptFloor, promptText, floorPromptElement } = useFloorPrompt();
-  const [findState, setFindState] = useState<{ query: string; index: number } | null>(null);
 
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
@@ -199,12 +179,11 @@ export function TopicDetailContent({
     setEditTarget(null);
     setHighlightedReplyId(null);
     setCollapsedThreadIds(new Set());
-    setOpOnly(false);
-    setFindState(null);
   }
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const replySelectionRef = useRef<TextSelectionRange | null>(null);
   const listRef = useRef<LegendListRef>(null);
+  const { opOnly, toggleOpOnly } = useOpOnlyFilter(topicId, listRef);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittingReplyRef = useRef(false);
   const recordedTopicIdRef = useRef<number | null>(null);
@@ -707,23 +686,6 @@ export function TopicDetailContent({
     }, 1400);
   }, []);
 
-  // MARK: 跳到楼层 / 恢复阅读位置
-  // 目标楼层可能在还没加载的页里：记下待跳转目标，每次列表数据变化后再尝试一次，
-  // 找不到就继续加载下一页，直到找到或没有更多页。
-  const pendingJumpRef = useRef<PendingJump | null>(null);
-  const positionTrackingTopicRef = useRef<number | null>(null);
-  const restoreCheckedTopicRef = useRef<number | null>(null);
-  const lastSavedFloorRef = useRef<number | null>(null);
-  const currentTopicIdRef = useRef(topicId);
-  const opOnlyAutoFetchesRef = useRef(0);
-
-  useEffect(() => {
-    currentTopicIdRef.current = topicId;
-    pendingJumpRef.current = null;
-    positionTrackingTopicRef.current = null;
-    lastSavedFloorRef.current = null;
-  }, [topicId]);
-
   const flashHighlightReply = useCallback((replyId: number) => {
     setHighlightedReplyId(replyId);
     if (highlightTimerRef.current) {
@@ -734,259 +696,68 @@ export function TopicDetailContent({
     }, 1400);
   }, []);
 
-  const resolvePendingJump = useCallback(() => {
-    const pending = pendingJumpRef.current;
-    if (!pending) return;
-    const finish = () => {
-      pendingJumpRef.current = null;
-      if (pending.reason === 'restore') {
-        positionTrackingTopicRef.current = topicId;
-      }
-    };
-
-    if (pending.floor <= 0) {
-      finish();
-      listRef.current?.scrollToOffset({ offset: 0, animated: pending.reason === 'user' });
-      return;
-    }
-
-    const index = displayRows.findIndex((row) => row.floor >= pending.floor);
-    if (index >= 0) {
-      const target = displayRows[index];
-      finish();
-      listRef.current?.scrollToIndex({
-        index,
-        animated: pending.reason === 'user',
-        viewPosition: 0.08,
-      });
-      flashHighlightReply(target.reply.id);
-      if (pending.reason === 'restore') {
-        toastSuccess(`已回到上次读到的 #${target.floor}`, { iosIcon: 'bookmark.fill' });
-      } else if (target.floor !== pending.floor) {
-        toastSuccess(
-          opOnly ? `已跳到楼主的 #${target.floor}` : `#${pending.floor} 不可见，已跳到 #${target.floor}`,
-        );
-      }
-      return;
-    }
-
-    if (hasNextPage && !repliesError) {
-      if (isFetchingNextPage) return;
-      if (pending.fetches < MAX_JUMP_PAGE_FETCHES) {
-        pending.fetches += 1;
-        void fetchNextPage({ cancelRefetch: false });
-        return;
-      }
-    }
-
-    finish();
-    if (pending.reason === 'user') {
-      if (displayRows.length > 0) {
-        listRef.current?.scrollToIndex({
-          index: displayRows.length - 1,
-          animated: true,
-          viewPosition: 0.08,
-        });
-      }
-      toastError(`没有找到 #${pending.floor}`, opOnly ? '楼主没有更后面的回复' : '已跳到最后一楼');
-    }
-  }, [
+  // MARK: 跳到楼层 / 恢复阅读位置 / 只看楼主 / 帖内查找（逻辑在 topic-detail/ 下的 hooks 中）
+  const { requestJumpToFloor, handlePromptJumpToFloor, pendingJumpRef, settled } = useFloorJump({
+    topicId,
+    listRef,
     displayRows,
-    fetchNextPage,
-    flashHighlightReply,
-    hasNextPage,
+    hasNextPage: Boolean(hasNextPage),
     isFetchingNextPage,
-    opOnly,
     repliesError,
+    fetchNextPage,
+    opOnly,
+    flashHighlightReply,
+    promptFloor,
+  });
+
+  const { capped: opOnlyCapped, loadMore: loadMoreOpOnly } = useOpOnlyAutoLoad({
     topicId,
-  ]);
+    opOnly,
+    rowCount: displayRows.length,
+    hasNextPage: Boolean(hasNextPage),
+    isFetchingNextPage,
+    hasError: Boolean(repliesError),
+    fetchNextPage,
+  });
 
-  useEffect(() => {
-    if (!pendingJumpRef.current) return;
-    const frame = requestAnimationFrame(resolvePendingJump);
-    return () => cancelAnimationFrame(frame);
-  }, [resolvePendingJump]);
-
-  const requestJumpToFloor = useCallback(
-    (floor: number, reason: PendingJump['reason']) => {
-      pendingJumpRef.current = { floor, reason, fetches: 0 };
-      requestAnimationFrame(resolvePendingJump);
-    },
-    [resolvePendingJump],
-  );
-
-  const handlePromptJumpToFloor = useCallback(() => {
-    void Haptics.selectionAsync();
-    promptFloor({
-      onSubmit: (floor) => requestJumpToFloor(floor, 'user'),
+  const displayFloors = useMemo(() => displayRows.map((row) => row.floor), [displayRows]);
+  const { restoreFloor, jumpToRestoreFloor, dismissRestore, handleViewableItemsChanged } =
+    useReadingPosition({
+      accountKey,
+      topicId,
+      ready: Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated,
+      hasFirstReplies: replies.length > 0,
+      floors: displayFloors,
+      pendingJumpRef,
+      requestJumpToFloor,
+      settled,
     });
-  }, [promptFloor, requestJumpToFloor]);
 
-  const handleToggleOpOnly = useCallback(() => {
-    void Haptics.selectionAsync();
-    opOnlyAutoFetchesRef.current = 0;
-    const next = !opOnly;
-    setOpOnly(next);
-    toastSuccess(next ? '只看楼主' : '已显示全部回复', {
-      iosIcon: next ? 'person.fill' : 'person.2.fill',
-    });
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [opOnly]);
-
-  // 只看楼主：筛选后太少时自动往后加载，直到够一屏或已到最后一页
-  useEffect(() => {
-    if (!opOnly || !hasNextPage || isFetchingNextPage || repliesError) return;
-    if (displayRows.length >= OP_ONLY_MIN_ROWS) return;
-    if (opOnlyAutoFetchesRef.current >= OP_ONLY_MAX_AUTO_FETCHES) return;
-    opOnlyAutoFetchesRef.current += 1;
-    void fetchNextPage({ cancelRefetch: false });
-  }, [opOnly, hasNextPage, isFetchingNextPage, repliesError, displayRows.length, fetchNextPage]);
-
-  // 首次加载出回复后，检查是否有上次的阅读位置
-  const hasFirstReplies = replies.length > 0;
-  useEffect(() => {
-    if (!topic || isTopicPreview || topic.id !== topicId || isTopicModerated) return;
-    if (!hasFirstReplies) return;
-    if (restoreCheckedTopicRef.current === topicId) return;
-    restoreCheckedTopicRef.current = topicId;
-    const targetTopicId = topicId;
-    void getReadingPosition(accountKey, targetTopicId).then((floor) => {
-      if (currentTopicIdRef.current !== targetTopicId) return;
-      if (floor && floor > 1) {
-        requestJumpToFloor(floor, 'restore');
-      } else {
-        positionTrackingTopicRef.current = targetTopicId;
-      }
-    });
-  }, [
-    accountKey,
-    hasFirstReplies,
-    isTopicModerated,
-    isTopicPreview,
-    requestJumpToFloor,
+  const {
+    findState,
+    findMatches,
+    activeFindMatch,
+    goToFindMatch,
+    handleOpenFind,
+    closeFind,
+    handleShowOutline,
+  } = useInTopicFind({
+    topicId,
     topic,
-    topicId,
-  ]);
-
-  // 记录当前屏幕顶部的楼层；回到前两楼视为从头读，清除记录
-  const handleViewableItemsChanged = useCallback(
-    ({ viewableItems }: OnViewableItemsChangedInfo<DisplayRow>) => {
-      if (positionTrackingTopicRef.current !== topicId || pendingJumpRef.current) return;
-      let topFloor: number | null = null;
-      for (const token of viewableItems) {
-        const row = token.item;
-        if (!token.isViewable || !row) continue;
-        if (topFloor === null || row.floor < topFloor) {
-          topFloor = row.floor;
-        }
-      }
-      if (topFloor === null) return;
-      const floorToSave = topFloor <= 1 ? 0 : topFloor;
-      if (lastSavedFloorRef.current === floorToSave) return;
-      lastSavedFloorRef.current = floorToSave;
-      saveReadingPosition(accountKey, topicId, floorToSave);
-    },
-    [accountKey, topicId],
-  );
-
-  // MARK: 帖内查找 / 目录
-  const buildSearchableFloors = useCallback((): SearchableFloor[] => {
-    const floors: SearchableFloor[] = [];
-    if (topic) {
-      floors.push({
-        floor: 0,
-        text: `${topic.title ?? ''}\n${topic.content || topic.contentRendered || ''}`,
-        author: topic.member?.username,
-      });
-    }
-    for (const row of displayRows) {
-      floors.push({
-        floor: row.floor,
-        text: row.reply.rawMarkdown || row.reply.content || row.reply.contentRendered || '',
-        author: row.reply.member.username,
-      });
-    }
-    return floors;
-  }, [displayRows, topic]);
-
-  const findMatches = useMemo(
-    () => (findState ? findInFloors(buildSearchableFloors(), findState.query) : []),
-    [buildSearchableFloors, findState],
-  );
-  const activeFindMatch = findState ? findMatches[findState.index] : undefined;
-
-  const goToFindMatch = useCallback(
-    (nextIndex: number) => {
-      if (!findState || findMatches.length === 0) return;
-      const index = (nextIndex + findMatches.length) % findMatches.length;
-      setFindState({ query: findState.query, index });
-      requestJumpToFloor(findMatches[index].floor, 'user');
-    },
-    [findMatches, findState, requestJumpToFloor],
-  );
-
-  const handleOpenFind = useCallback(() => {
-    void Haptics.selectionAsync();
-    promptText({
-      title: '帖内查找',
-      message: hasNextPage ? '在已加载的楼层中查找' : undefined,
-      placeholder: '关键词或用户名',
-      defaultValue: findState?.query,
-      confirmLabel: '查找',
-      onSubmit: (query) => {
-        const matches = findInFloors(buildSearchableFloors(), query);
-        setFindState({ query, index: 0 });
-        if (matches.length > 0) {
-          requestJumpToFloor(matches[0].floor, 'user');
-        }
-      },
-    });
-  }, [buildSearchableFloors, findState?.query, hasNextPage, promptText, requestJumpToFloor]);
-
-  const handleShowOutline = useCallback(() => {
-    void Haptics.selectionAsync();
-    const headings = extractOutline(topic?.content, topic?.contentRendered);
-    const minLevel = headings.reduce((min, h) => Math.min(min, h.level), 6);
-    const opLower = opUsername?.toLowerCase();
-    const opRows = displayRows
-      .filter(
-        (row) =>
-          row.reply.isPoster ||
-          Boolean(opLower && row.reply.member.username.toLowerCase() === opLower),
-      )
-      .slice(0, 15);
-    const options = [
-      ...headings.map((heading) => ({
-        label: formatOutlineLabel(heading, minLevel),
-        onPress: () => requestJumpToFloor(0, 'user'),
-      })),
-      ...opRows.map((row) => {
-        const excerpt = toPlainText(row.reply.rawMarkdown || row.reply.content || '').slice(0, 18);
-        return {
-          label: `#${row.floor} 楼主补充：${excerpt || '（图片或附件）'}`,
-          onPress: () => requestJumpToFloor(row.floor, 'user'),
-        };
-      }),
-    ];
-    if (options.length === 0) {
-      toastInfo('没有可用的目录', '主楼没有标题，已加载的回复里也没有楼主补充');
-      return;
-    }
-    showActionMenu(
-      '目录',
-      headings.length > 0 ? '主楼标题会跳到主楼开头' : undefined,
-      options,
-    );
-  }, [displayRows, opUsername, requestJumpToFloor, topic?.content, topic?.contentRendered]);
+    displayRows,
+    hasNextPage: Boolean(hasNextPage),
+    promptText,
+    requestJumpToFloor,
+  });
 
   const readingMenuOptions = useMemo(
     () => [
       { label: '跳到楼层…', onPress: handlePromptJumpToFloor },
       { label: '帖内查找…', onPress: handleOpenFind },
       { label: '目录', onPress: handleShowOutline },
-      { label: opOnly ? '显示全部回复' : '只看楼主', onPress: handleToggleOpOnly },
+      { label: opOnly ? '显示全部回复' : '只看楼主', onPress: toggleOpOnly },
     ],
-    [handleOpenFind, handlePromptJumpToFloor, handleShowOutline, handleToggleOpOnly, opOnly],
+    [handleOpenFind, handlePromptJumpToFloor, handleShowOutline, toggleOpOnly, opOnly],
   );
 
   const hasBody = Boolean(topic?.content?.trim() || topic?.contentRendered?.trim());
@@ -1261,6 +1032,7 @@ export function TopicDetailContent({
             />
           )}
           onEndReached={() => {
+            if (opOnlyCapped) return; // 只看楼主：自动加载额度用完，等用户点「加载更多」
             if (hasNextPage && !isFetchingNextPage && !isRefetchingReplies && !repliesError) {
               void fetchNextPage({ cancelRefetch: false });
             }
@@ -1278,14 +1050,22 @@ export function TopicDetailContent({
                 onAction={() => void refetchReplies()}
               />
             ) : opOnly && replies.length > 0 ? (
-              hasNextPage ? (
+              opOnlyCapped ? (
+                <EmptyState
+                  icon="person-outline"
+                  title="已加载的回复里还没有楼主的"
+                  description="后面还有更多回复"
+                  actionLabel="加载更多"
+                  onAction={loadMoreOpOnly}
+                />
+              ) : hasNextPage ? (
                 <EmptyState loading title="正在查找楼主的回复..." />
               ) : (
                 <EmptyState
                   icon="person-outline"
                   title="楼主没有回复"
                   actionLabel="显示全部回复"
-                  onAction={handleToggleOpOnly}
+                  onAction={toggleOpOnly}
                 />
               )
             ) : (
@@ -1298,10 +1078,22 @@ export function TopicDetailContent({
               hasMore={Boolean(hasNextPage)}
               hasItems={displayRows.length > 0}
               endLabel={opOnly ? '已加载楼主的全部回复' : '已加载全部回复'}
+              actionLabel={opOnlyCapped ? '加载更多' : undefined}
+              onAction={opOnlyCapped ? loadMoreOpOnly : undefined}
             />
           }
         />
       )}
+
+      {restoreFloor !== null && !findState ? (
+        <RestorePositionBanner
+          colors={colors}
+          floor={restoreFloor}
+          topOffset={embedded ? spacing.sm : insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT + spacing.sm}
+          onPress={jumpToRestoreFloor}
+          onDismiss={dismissRestore}
+        />
+      ) : null}
 
       {findState && !composerOpen ? (
         <TopicFindBar
@@ -1318,7 +1110,7 @@ export function TopicDetailContent({
           onNext={() => goToFindMatch(findState.index + 1)}
           onEdit={handleOpenFind}
           onLoadMore={() => void fetchNextPage({ cancelRefetch: false })}
-          onClose={() => setFindState(null)}
+          onClose={closeFind}
         />
       ) : null}
 
@@ -1437,7 +1229,7 @@ export function TopicDetailContent({
         isOpOnly={opOnly}
         hasReplyDraft={Boolean(replyText.trim())}
         onJumpToFloor={handlePromptJumpToFloor}
-        onToggleOpOnly={handleToggleOpOnly}
+        onToggleOpOnly={toggleOpOnly}
         onFind={handleOpenFind}
         onShowOutline={handleShowOutline}
       />
