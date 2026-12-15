@@ -165,6 +165,26 @@ export function selectKeywordMatches<T extends KeywordTopic>(
   return { isBaseline: false, newMaxId: maxId, matches };
 }
 
+/** 一次检查最多额外补拉的页数（发现和上次之间有空档时）。 */
+export const KEYWORD_GAP_FILL_MAX_EXTRA_PAGES = 2;
+/** 补拉相邻两页之间的最小间隔。 */
+export const KEYWORD_GAP_FILL_SPACING_MS = 700;
+
+/**
+ * 已拉到的新帖里是否还没接上上次检查的位置（例如免打扰时段较长，新帖超过一页）。
+ * 第一次运行、列表为空、或已经出现 ID 不大于 lastMaxId 的帖子（接上了）时返回 false。
+ * 置顶帖不算：置顶帖可能很旧也可能很新，不能用来判断是否接上。
+ */
+export function needsKeywordGapFill(
+  topics: readonly KeywordTopic[],
+  lastMaxId: number | null,
+): boolean {
+  if (lastMaxId === null) return false;
+  const regular = topics.filter((t) => !t.isPinned);
+  if (regular.length === 0) return false;
+  return regular.every((t) => t.id > lastMaxId);
+}
+
 export interface KeywordNotificationContent {
   title: string;
   body: string;

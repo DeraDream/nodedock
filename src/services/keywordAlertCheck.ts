@@ -14,7 +14,10 @@ import {
 } from '@/store/storage';
 import {
   buildKeywordNotification,
+  KEYWORD_GAP_FILL_MAX_EXTRA_PAGES,
+  KEYWORD_GAP_FILL_SPACING_MS,
   mergeNotifiedIds,
+  needsKeywordGapFill,
   sanitizeIdList,
   selectKeywordMatches,
   shouldRunKeywordCheck,
@@ -100,23 +103,48 @@ async function runCheck(options: KeywordAlertCheckOptions, force: boolean): Prom
     accountKey = accountKeyOf(await options.hydrate());
   }
 
-  // 每次只请求「新帖子」第一页（按发帖时间排序），不翻页；
-  // 失败、遇到验证或限流都静默跳过，也不触发静默 Cloudflare 验证
+  const lastMaxIdRaw = await getPrefItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID);
+  const lastMaxIdNumber = lastMaxIdRaw ? Number(lastMaxIdRaw) : NaN;
+  const lastMaxId =
+    Number.isSafeInteger(lastMaxIdNumber) && lastMaxIdNumber > 0 ? lastMaxIdNumber : null;
+
+  // 先请求「新帖子」第一页（按发帖时间排序）；失败、遇到验证或限流都静默跳过，
+  // 也不触发静默 Cloudflare 验证
   let topics: TopicSummary[];
+  let fromRss = false;
   try {
     const result = await withoutSilentVerify(() => web.topics.list(null, 1, 'postTime'));
-    // RSS 兜底的列表缺少版块等信息，不拿来做检查
-    if (result.source === 'rss') return false;
+    if (result.source === 'rss') {
+      // RSS 兜底的列表没有版块信息：只有「全部版块」时才能用它做关键词检查
+      if (settings.nodeScope.length > 0) return false;
+      fromRss = true;
+    }
     topics = result.items;
   } catch (err) {
     logger.info('[KeywordAlert] fetch skipped:', err);
     return false;
   }
 
-  const lastMaxIdRaw = await getPrefItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID);
-  const lastMaxIdNumber = lastMaxIdRaw ? Number(lastMaxIdRaw) : NaN;
-  const lastMaxId =
-    Number.isSafeInteger(lastMaxIdNumber) && lastMaxIdNumber > 0 ? lastMaxIdNumber : null;
+  // 和上次检查之间有空档（新帖超过一页，例如免打扰时段较长）时，最多再补拉两页；
+  // RSS 不能翻页，不补。补拉失败就用已拿到的部分，不影响本次检查。
+  for (
+    let page = 2;
+    !fromRss &&
+    page <= 1 + KEYWORD_GAP_FILL_MAX_EXTRA_PAGES &&
+    needsKeywordGapFill(topics, lastMaxId);
+    page += 1
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, KEYWORD_GAP_FILL_SPACING_MS));
+    try {
+      const more = await withoutSilentVerify(() => web.topics.list(null, page, 'postTime'));
+      if (more.source === 'rss' || more.items.length === 0) break;
+      topics = [...topics, ...more.items];
+    } catch (err) {
+      logger.info('[KeywordAlert] gap fill stopped:', err);
+      break;
+    }
+  }
+
   const notifiedIds = await readIdList(STORAGE_KEYS.KEYWORD_ALERT_NOTIFIED_IDS);
 
   const result = selectKeywordMatches({

@@ -6,6 +6,7 @@ import {
   MAX_KEYWORD_LENGTH,
   MAX_KEYWORDS,
   mergeNotifiedIds,
+  needsKeywordGapFill,
   sanitizeIdList,
   sanitizeKeywords,
   sanitizeNodeScope,
@@ -267,5 +268,24 @@ describe('splitTitleByKeywords', () => {
       { text: '价格', hit: false },
       { text: '(1)', hit: true },
     ]);
+  });
+});
+
+describe('needsKeywordGapFill', () => {
+  const t = (id: number, isPinned = false) => ({ id, title: 't', isPinned });
+
+  it('第一次运行或列表为空时不补拉', () => {
+    expect(needsKeywordGapFill([t(5)], null)).toBe(false);
+    expect(needsKeywordGapFill([], 3)).toBe(false);
+  });
+
+  it('全部比上次新（没接上）时补拉，出现旧帖就不补', () => {
+    expect(needsKeywordGapFill([t(6), t(5)], 3)).toBe(true);
+    expect(needsKeywordGapFill([t(6), t(3)], 3)).toBe(false);
+  });
+
+  it('置顶帖不参与判断', () => {
+    expect(needsKeywordGapFill([t(1, true), t(6)], 3)).toBe(true);
+    expect(needsKeywordGapFill([t(9, true)], 3)).toBe(false);
   });
 });

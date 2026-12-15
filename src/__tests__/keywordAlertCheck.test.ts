@@ -81,7 +81,12 @@ describe('runKeywordAlertCheck', () => {
   it('屏蔽用户的帖子不通知', async () => {
     await seedSettings();
     await AsyncStorage.setItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID, '10');
-    mockList.mockResolvedValueOnce(page([{ id: 11, title: '出 NAS', user: 'Blocked' }]));
+    mockList.mockResolvedValueOnce(
+      page([
+        { id: 11, title: '出 NAS', user: 'Blocked' },
+        { id: 10, title: '旧帖' },
+      ]),
+    );
     await expect(runKeywordAlertCheck(options, true)).resolves.toBe(false);
     expect(mockSchedule).not.toHaveBeenCalled();
   });
@@ -93,21 +98,57 @@ describe('runKeywordAlertCheck', () => {
     expect(mockList).not.toHaveBeenCalled();
   });
 
-  it('请求失败或只拿到 RSS 兜底时静默跳过，不推进记录', async () => {
+  it('请求失败时静默跳过，不推进记录', async () => {
     await seedSettings();
     await AsyncStorage.setItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID, '10');
     mockList.mockRejectedValueOnce(new Error('RATE_LIMITED'));
     await expect(runKeywordAlertCheck(options, true)).resolves.toBe(false);
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID)).toBe('10');
+  });
+
+  it('RSS 兜底：版块范围为全部时照常检查，且不翻页补拉', async () => {
+    await seedSettings();
+    await AsyncStorage.setItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID, '10');
+    mockList.mockResolvedValueOnce(page([{ id: 99, title: 'NAS' }], 'rss'));
+    await expect(runKeywordAlertCheck(options, true)).resolves.toBe(true);
+    expect(mockList).toHaveBeenCalledTimes(1);
+    expect(mockSchedule.mock.calls[0][0].content.data.route).toBe('/topic/99');
+  });
+
+  it('RSS 兜底：指定了版块范围时跳过（RSS 没有版块信息），不推进记录', async () => {
+    await seedSettings();
+    await AsyncStorage.setItem(STORAGE_KEYS.KEYWORD_ALERT_NODES, JSON.stringify(['daily']));
+    await AsyncStorage.setItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID, '10');
     mockList.mockResolvedValueOnce(page([{ id: 99, title: 'NAS' }], 'rss'));
     await expect(runKeywordAlertCheck(options, true)).resolves.toBe(false);
     expect(mockSchedule).not.toHaveBeenCalled();
     expect(await AsyncStorage.getItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID)).toBe('10');
   });
 
+  it('第一页没接上上次的位置时补拉后面的页（最多两页）', async () => {
+    await seedSettings();
+    await AsyncStorage.setItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID, '10');
+    mockList
+      .mockResolvedValueOnce(page([{ id: 14, title: '无关' }, { id: 13, title: '无关' }]))
+      .mockResolvedValueOnce(page([{ id: 12, title: '无关' }, { id: 11, title: '出 NAS' }]))
+      .mockResolvedValueOnce(page([{ id: 10, title: '旧帖' }]));
+    await expect(runKeywordAlertCheck(options, true)).resolves.toBe(true);
+    expect(mockList).toHaveBeenCalledTimes(3);
+    expect(mockList.mock.calls.map((c) => c[1])).toEqual([1, 2, 3]);
+    expect(mockSchedule.mock.calls[0][0].content.data.route).toBe('/topic/11');
+    expect(await AsyncStorage.getItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID)).toBe('14');
+  });
+
   it('免打扰时段内不通知，也不推进记录，时段结束后再通知', async () => {
     await seedSettings();
     await AsyncStorage.setItem(STORAGE_KEYS.KEYWORD_ALERT_LAST_TOPIC_ID, '10');
-    mockList.mockResolvedValue(page([{ id: 11, title: '出 NAS' }]));
+    mockList.mockResolvedValue(
+      page([
+        { id: 11, title: '出 NAS' },
+        { id: 10, title: '旧帖' },
+      ]),
+    );
     await expect(
       runKeywordAlertCheck({ ...options, isQuietHours: async () => true }, true),
     ).resolves.toBe(false);
