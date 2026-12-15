@@ -6,7 +6,7 @@ import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import type { AppColors } from '@/theme/tokens';
 import { radius, spacing } from '@/theme/tokens';
 
-/** 帖子底部上方的「有 N 条新回复」提示，点一下跳到分界线。 */
+/** 帖子底部上方的「有 N 条未读回复」提示，点一下跳到分界线。 */
 export function NewRepliesBanner({
   colors,
   count,
@@ -31,12 +31,12 @@ export function NewRepliesBanner({
         <Pressable
           onPress={onPress}
           accessibilityRole="button"
-          accessibilityLabel={'有 ' + count + ' 条新回复，点按跳转'}
+          accessibilityLabel={'有 ' + count + ' 条未读回复，点按跳转'}
           style={styles.main}
         >
           <Ionicons name="arrow-down-circle" size={15} color={colors.brand} />
           <Text style={[styles.text, { color: colors.textPrimary }]} numberOfLines={1}>
-            有 {count} 条新回复
+            有 {count} 条未读回复
           </Text>
         </Pressable>
         <Pressable
