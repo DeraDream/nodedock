@@ -9,7 +9,9 @@ import { isNodeSeekStickerUrl } from '@/utils/nodeseekImage';
 const HTML_IMG_TAG_REGEX = /<img\b[^>]*>/gi;
 const HTML_LINKED_IMG_TAG_REGEX = /<a\b[^>]*>\s*<img\b[^>]*>\s*<\/a>/gi;
 const HTML_ANCHOR_TAG_REGEX = /<a\b[^>]*>([\s\S]*?)<\/a>/gi;
-const HTML_ANCHOR_HREF_TEST_REGEX = /<a\b[^>]*\bhref\s*=/i;
+const HTML_IFRAME_TAG_REGEX = /<iframe\b[^>]*>(?:[\s\S]*?<\/iframe\s*>)?/gi;
+const CHECK_PLACE_REPORT_IN_CODE_REGEX =
+  /https?:\/\/report\.check\.place\/(?:ip|hardware|net|route)\/[A-Za-z0-9_-]+\.svg\b/gi;
 
 const IMAGE_EXT_REGEX = /\.(?:png|jpe?g|gif|webp|bmp|avif|heic|heif|svg)(?:[?#][^\s]*|![^\s]*)?$/i;
 
@@ -299,8 +301,30 @@ function formatMarkdownLink(label: string, url: string): string {
   return `[${safeLabel}](<${safeUrl}>)`;
 }
 
+function extractPreferredImgSrc(tag: string): string {
+  const direct =
+    extractHtmlAttr(tag, 'src') ||
+    extractHtmlAttr(tag, 'data-src') ||
+    extractHtmlAttr(tag, 'data-original');
+  if (direct) {
+    return resolveUrl(direct);
+  }
+  const srcset = extractHtmlAttr(tag, 'srcset');
+  if (srcset) {
+    const candidates = srcset
+      .split(',')
+      .map((part) => part.trim().split(/\s+/)[0])
+      .filter(Boolean);
+    const preferred = candidates[candidates.length - 1];
+    if (preferred) {
+      return resolveUrl(preferred);
+    }
+  }
+  return '';
+}
+
 function convertHtmlImgTag(tag: string): string {
-  const src = resolveUrl(extractHtmlAttr(tag, 'src'));
+  const src = extractPreferredImgSrc(tag);
   if (!src || !/^https?:\/\//i.test(src)) return '';
   const alt = decodeHtmlEntities(extractHtmlAttr(tag, 'alt'));
   return formatMarkdownImage(alt, src);
@@ -312,7 +336,7 @@ function convertHtmlLinkedImgTag(tag: string): string {
   if (!mdImage) return '';
 
   const href = resolveUrl(extractHtmlAttr(tag, 'href'));
-  const imgSrc = imgTagMatch ? resolveUrl(extractHtmlAttr(imgTagMatch[0], 'src')) : '';
+  const imgSrc = imgTagMatch ? extractPreferredImgSrc(imgTagMatch[0]) : '';
   if (!href || !isValidAutolinkUrl(href) || isRedundantImageLink(imgSrc, href)) {
     return mdImage;
   }
@@ -326,7 +350,169 @@ function convertHtmlAnchorTag(tag: string, innerHtml: string): string | null {
   return formatMarkdownLink(label, href);
 }
 
-function htmlToMarkdown(html: string): string {
+function convertHtmlIframeTag(tag: string): string {
+  const src = resolveUrl(extractHtmlAttr(tag, 'src') || extractHtmlAttr(tag, 'data-src'));
+  if (!src || !isValidAutolinkUrl(src)) return '';
+  let domain = src;
+  try {
+    domain = new URL(src).hostname || src;
+  } catch {
+    // keep raw url
+  }
+  return `\n\n[🎬 查看嵌入内容（${domain}）](<${sanitizeAutolinkUrl(src)}>)\n\n`;
+}
+
+function findBalancedDivChildren(
+  html: string,
+  classFilter?: RegExp,
+): { start: number; end: number; innerStart: number; innerEnd: number; attrs: string }[] {
+  const results: {
+    start: number;
+    end: number;
+    innerStart: number;
+    innerEnd: number;
+    attrs: string;
+  }[] = [];
+  const divTagRegex = /<(\/)?div\b([^>]*)>/gi;
+  let searchFrom = 0;
+
+  while (searchFrom < html.length) {
+    divTagRegex.lastIndex = searchFrom;
+    const openMatch = divTagRegex.exec(html);
+    if (!openMatch) break;
+    const isClosing = Boolean(openMatch[1]);
+    const attrs = openMatch[2] ?? '';
+    if (isClosing || (classFilter && !classFilter.test(attrs))) {
+      searchFrom = divTagRegex.lastIndex;
+      continue;
+    }
+
+    const start = openMatch.index;
+    const innerStart = divTagRegex.lastIndex;
+    let depth = 1;
+    let innerEnd = -1;
+    let end = -1;
+
+    while (depth > 0) {
+      const next = divTagRegex.exec(html);
+      if (!next) break;
+      const selfClosing = /\/\s*$/.test(next[2] ?? '');
+      if (next[1]) {
+        depth -= 1;
+        if (depth === 0) {
+          innerEnd = next.index;
+          end = divTagRegex.lastIndex;
+        }
+      } else if (!selfClosing) {
+        depth += 1;
+      }
+    }
+
+    if (innerEnd >= innerStart && end > start) {
+      results.push({ start, end, innerStart, innerEnd, attrs });
+      searchFrom = end;
+    } else {
+      break;
+    }
+  }
+
+  return results;
+}
+
+function expandHtmlMagicTabs(html: string): string {
+  if (!/nsk-magic-tabs/i.test(html)) return html;
+  const containers = findBalancedDivChildren(
+    html,
+    /\bclass=["'][^"']*\bnsk-magic-tabs\b[^"']*["']/i,
+  );
+  if (containers.length === 0) return html;
+
+  let out = '';
+  let cursor = 0;
+  for (const box of containers) {
+    out += html.slice(cursor, box.start);
+    const inner = html.slice(box.innerStart, box.innerEnd);
+    const titleDivs = findBalancedDivChildren(
+      inner,
+      /\bclass=["'][^"']*\bnsk-magic-tab-title\b[^"']*["']/i,
+    );
+    const bodyDivs = findBalancedDivChildren(
+      inner,
+      /\bclass=["'][^"']*\bnsk-magic-tab-body\b[^"']*["']/i,
+    );
+
+    const count = Math.min(titleDivs.length, bodyDivs.length);
+    if (count === 0) {
+      out += html.slice(box.start, box.end);
+    } else {
+      const tabBlocks: string[] = ['\n:::: tabs'];
+      for (let idx = 0; idx < count; idx += 1) {
+        const rawTitle = inner.slice(titleDivs[idx].innerStart, titleDivs[idx].innerEnd);
+        const title = stripHtml(rawTitle).trim() || `标签 ${idx + 1}`;
+        const rawBody = inner.slice(bodyDivs[idx].innerStart, bodyDivs[idx].innerEnd);
+        const isXterm =
+          /xterm-rows/i.test(rawBody) ||
+          (/terminal-container/i.test(rawBody) && /embedMode/i.test(rawBody));
+        const bodyMd = isXterm
+          ? '> 此终端交互内容暂不支持直接显示，请前往网页查看。'
+          : htmlToMarkdown(rawBody);
+        tabBlocks.push(`::: tab-item ${title}\n${bodyMd}\n:::`);
+      }
+      tabBlocks.push('::::\n');
+      out += tabBlocks.join('\n');
+    }
+    cursor = box.end;
+  }
+  out += html.slice(cursor);
+  return out;
+}
+
+function convertHtmlTableToMarkdown(tableHtml: string): string {
+  const rowMatches = tableHtml.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi);
+  if (!rowMatches || rowMatches.length === 0) return stripHtml(tableHtml);
+
+  const parsedRows: { cells: string[]; isHeader: boolean }[] = [];
+  for (const rowHtml of rowMatches) {
+    const cellRegex = /<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+    const cells: string[] = [];
+    let isHeader = false;
+    let m: RegExpExecArray | null;
+    while ((m = cellRegex.exec(rowHtml)) !== null) {
+      if (m[1].toLowerCase() === 'th') isHeader = true;
+      const cellInner = m[2]
+        .replace(/<br\s*\/?>/gi, ' / ')
+        .replace(HTML_LINKED_IMG_TAG_REGEX, (t) => convertHtmlLinkedImgTag(t))
+        .replace(HTML_IMG_TAG_REGEX, (t) => convertHtmlImgTag(t))
+        .replace(HTML_ANCHOR_TAG_REGEX, (t, inner: string) => convertHtmlAnchorTag(t, inner) ?? inner);
+      const cellText = stripHtml(cellInner)
+        .replace(/\s+/g, ' ')
+        .replace(/\|/g, '\\|')
+        .trim();
+      cells.push(cellText || ' ');
+    }
+    if (cells.length > 0) {
+      parsedRows.push({ cells, isHeader });
+    }
+  }
+
+  if (parsedRows.length === 0) return '';
+  const colCount = Math.max(...parsedRows.map((r) => r.cells.length));
+  const padCells = (cells: string[]) => {
+    const copy = [...cells];
+    while (copy.length < colCount) copy.push(' ');
+    return `| ${copy.join(' | ')} |`;
+  };
+
+  const lines: string[] = [padCells(parsedRows[0].cells)];
+  lines.push(`| ${Array.from({ length: colCount }, () => '---').join(' | ')} |`);
+  for (let i = 1; i < parsedRows.length; i += 1) {
+    lines.push(padCells(parsedRows[i].cells));
+  }
+  return `\n\n${lines.join('\n')}\n\n`;
+}
+
+export function htmlToMarkdown(html: string): string {
+  if (!html) return '';
   const tokens: string[] = [];
   const stash = (md: string): string => {
     if (!md) return '';
@@ -335,18 +521,115 @@ function htmlToMarkdown(html: string): string {
     return `\u0000MD_TOKEN_${idx}\u0000`;
   };
 
-  const withTokens = html
+  let working = expandHtmlMagicTabs(html)
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    // 1. Protect <pre><code>...</code></pre> code blocks first
+    .replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, preInner: string) => {
+      const langMatch = preInner.match(/\bclass=["'][^"']*\blanguage-([a-zA-Z0-9_+-]+)/i);
+      const rawLang = (langMatch?.[1] ?? '').toLowerCase();
+      const isAnsi = rawLang === 'ansi' || /data-ansicode/i.test(preInner);
+      const codeBody = decodeHtmlEntities(
+        preInner
+          .replace(/<(?:button|svg)\b[^>]*>[\s\S]*?<\/(?:button|svg)>/gi, '')
+          .replace(/<br\s*\/?>/gi, '\n')
+          .replace(/<[^>]+>/g, ''),
+      )
+        .replace(/\r\n?/g, '\n')
+        .replace(isAnsi ? /(?:\u001b\[|\[)\d{1,3}(?:;\d{1,3})*m/g : /\u001b\[[0-9;]*[A-Za-z]/g, '')
+        .replace(/^\n+|\n+$/g, '');
+      if (!codeBody.trim()) return '';
+      const lang = isAnsi ? 'text' : rawLang;
+      const fence = codeBody.includes('```') ? '~~~~' : '```';
+      return stash(`\n\n${fence}${lang}\n${codeBody}\n${fence}\n\n`);
+    })
+    // 2. <details><summary>...</summary>...</details>
+    .replace(
+      /<details\b[^>]*>\s*(?:<summary\b[^>]*>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/gi,
+      (_m, summaryHtml?: string, bodyHtml?: string) => {
+        const title = stripHtml(summaryHtml ?? '').trim() || '点击展开详情';
+        const innerMd = htmlToMarkdown(bodyHtml ?? '').trim();
+        return stash(`\n\n:::details ${title}\n${innerMd}\n:::\n\n`);
+      },
+    )
+    // 3. Tables
+    .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (tableHtml) =>
+      stash(convertHtmlTableToMarkdown(tableHtml)),
+    )
+    // 4. Iframes
+    .replace(HTML_IFRAME_TAG_REGEX, (tag) => stash(convertHtmlIframeTag(tag)));
+
+  // 5. Nested blockquotes (innermost first, up to 6 nesting levels — handles post-720543-1)
+  for (let depth = 0; depth < 6 && /<blockquote\b/i.test(working); depth += 1) {
+    working = working.replace(
+      /<blockquote\b[^>]*>((?:(?!<blockquote\b)[\s\S])*?)<\/blockquote>/gi,
+      (_m, inner: string) => {
+        const innerMd = htmlToMarkdown(inner).trim();
+        if (!innerMd) return '';
+        const quoted = innerMd
+          .split('\n')
+          .map((line) => (line.startsWith('>') ? `>${line}` : `> ${line}`))
+          .join('\n');
+        return `\n\n${quoted}\n\n`;
+      },
+    );
+  }
+
+  // 6. Media & anchors
+  working = working
     .replace(HTML_LINKED_IMG_TAG_REGEX, (tag) => stash(convertHtmlLinkedImgTag(tag)))
     .replace(HTML_IMG_TAG_REGEX, (tag) => stash(convertHtmlImgTag(tag)))
     .replace(HTML_ANCHOR_TAG_REGEX, (tag, inner: string) => {
       const converted = convertHtmlAnchorTag(tag, inner);
       return converted ? stash(converted) : inner;
-    });
+    })
+    // 7. Inline code
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner: string) => {
+      const text = decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')).replace(/\r?\n/g, ' ');
+      if (!text) return '';
+      const tick = text.includes('`') ? '``' : '`';
+      const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+      return stash(`${tick}${pad}${text}${pad}${tick}`);
+    })
+    // 8. Headings, lists, inline emphasis, horizontal rules & breaks
+    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl: string, inner: string) => {
+      const hashes = '#'.repeat(Number(lvl));
+      return `\n\n${hashes} ${inner.replace(/\r?\n/g, ' ').trim()}\n\n`;
+    })
+    .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_m, listInner: string) => {
+      let idx = 0;
+      const items = listInner.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_li, itemInner: string) => {
+        idx += 1;
+        return `\n${idx}. ${itemInner.trim()}`;
+      });
+      return `\n\n${items}\n\n`;
+    })
+    .replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_m, listInner: string) => {
+      const items = listInner.replace(
+        /<li\b[^>]*>([\s\S]*?)<\/li>/gi,
+        (_li, itemInner: string) => `\n- ${itemInner.trim()}`,
+      );
+      return `\n\n${items}\n\n`;
+    })
+    .replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_m, inner: string) => `\n- ${inner.trim()}`)
+    .replace(/<(?:strong|b)\b[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi, '**$1**')
+    .replace(/<(?:em|i)\b[^>]*>([\s\S]*?)<\/(?:em|i)>/gi, '*$1*')
+    .replace(/<(?:del|s|strike)\b[^>]*>([\s\S]*?)<\/(?:del|s|strike)>/gi, '~~$1~~')
+    .replace(/<mark\b[^>]*>([\s\S]*?)<\/mark>/gi, '==$1==')
+    .replace(/<kbd\b[^>]*>([\s\S]*?)<\/kbd>/gi, '`$1`')
+    .replace(
+      /<span\b[^>]*\bclass=["'][^"']*\bspoiler\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/gi,
+      '||$1||',
+    )
+    .replace(/<hr\b[^>]*\/?>/gi, '\n\n---\n\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|section|article|header|footer)>/gi, '\n\n');
 
-  return stripHtml(withTokens).replace(
-    /\u0000MD_TOKEN_(\d+)\u0000/g,
-    (_, idx: string) => tokens[Number(idx)] ?? '',
-  );
+  const stripped = decodeHtmlEntities(working.replace(/<[^>]+>/g, ''));
+  return stripped
+    .replace(/\u0000MD_TOKEN_(\d+)\u0000/g, (_, idx: string) => tokens[Number(idx)] ?? '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function extractHtmlImageUris(html: string): string[] {
@@ -356,7 +639,7 @@ function extractHtmlImageUris(html: string): string[] {
 
   let match: RegExpExecArray | null;
   while ((match = HTML_IMG_TAG_REGEX.exec(html)) !== null) {
-    const resolved = resolveUrl(extractHtmlAttr(match[0], 'src'));
+    const resolved = extractPreferredImgSrc(match[0]);
     if (resolved && /^https?:\/\//i.test(resolved) && !seen.has(resolved)) {
       seen.add(resolved);
       uris.push(resolved);
@@ -613,27 +896,88 @@ function setLruValue<T>(cache: Map<string, T>, key: string, value: T): void {
  * 对齐 Markdown 源文本与服务端渲染 HTML（替换 NodeSeek 表情代码、空 Markdown 回退为 HTML 转 Markdown、补齐仅存在于 HTML 的外链图片）。
  * 必须在按 `:::: tabs` / `:::details` 拆分容器块之前对整篇内容执行一次，避免把其他标签页的图片重复追加到每个子块末尾。
  */
+function normalizeInlineHtmlAndCodeReports(source: string): string {
+  const codeSegments: string[] = [];
+  const checkPlaceSvgsInCode: string[] = [];
+
+  const masked = source.replace(
+    /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g,
+    (codeChunk) => {
+      if (codeChunk.startsWith('```') || codeChunk.startsWith('~~~')) {
+        CHECK_PLACE_REPORT_IN_CODE_REGEX.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = CHECK_PLACE_REPORT_IN_CODE_REGEX.exec(codeChunk)) !== null) {
+          checkPlaceSvgsInCode.push(m[0]);
+        }
+      }
+      const idx = codeSegments.length;
+      codeSegments.push(codeChunk);
+      return `\u0000CODE_SEG_${idx}\u0000`;
+    },
+  );
+
+  // Normalize raw HTML tags frequently written directly inside NodeSeek Markdown posts
+  let normalized = masked
+    .replace(HTML_IFRAME_TAG_REGEX, (tag) => convertHtmlIframeTag(tag) || tag)
+    .replace(/<hr\b[^>]*\/?>/gi, '\n\n---\n\n')
+    .replace(/<kbd\b[^>]*>([^<\n]+)<\/kbd>/gi, '`$1`')
+    .replace(/<mark\b[^>]*>([^<\n]+)<\/mark>/gi, '==$1==')
+    .replace(/<(?:del|s|strike)\b[^>]*>([^<\n]+)<\/(?:del|s|strike)>/gi, '~~$1~~')
+    .replace(/<(?:strong|b)\b[^>]*>([^<\n]+)<\/(?:strong|b)>/gi, '**$1**')
+    .replace(/<(?:em|i)\b[^>]*>([^<\n]+)<\/(?:em|i)>/gi, '*$1*')
+    .replace(
+      /<span\b[^>]*\bclass=["'][^"']*\bspoiler\b[^"']*["'][^>]*>([^<\n]+)<\/span>/gi,
+      '||$1||',
+    )
+    .replace(/<\/?center\b[^>]*>/gi, '')
+    .split('\n')
+    .map((line) => {
+      if (!/<br\s*\/?>/i.test(line)) return line;
+      // GFM 表格行内的 <br> 转为斜杠分隔，避免直接换行打断表格结构
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        return line.replace(/<br\s*\/?>/gi, ' / ');
+      }
+      return line.replace(/<br\s*\/?>/gi, '\n');
+    })
+    .join('\n');
+
+  // 如果终端跑分代码块里贴了 report.check.place/*.svg 报告地址，而正文外部未单独贴图，则自动在末尾补出可视化报告图
+  if (checkPlaceSvgsInCode.length > 0) {
+    const seen = new Set<string>();
+    const toPromote: string[] = [];
+    for (const svgUrl of checkPlaceSvgsInCode) {
+      const key = svgUrl.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!normalized.toLowerCase().includes(key)) {
+        toPromote.push(svgUrl);
+      }
+    }
+    if (toPromote.length > 0) {
+      normalized = `${normalized}\n\n${toPromote.map((u) => `![测评报告](${u})`).join('\n\n')}`;
+    }
+  }
+
+  return normalized.replace(
+    /\u0000CODE_SEG_(\d+)\u0000/g,
+    (_, idx: string) => codeSegments[Number(idx)] ?? '',
+  );
+}
+
 export function reconcileRichContentSource(
   content?: string | null,
   contentRendered?: string | null,
 ): string {
   const renderedImages = contentRendered ? extractHtmlImageUris(contentRendered) : [];
-  const hasRenderedAnchors = contentRendered
-    ? HTML_ANCHOR_HREF_TEST_REGEX.test(contentRendered)
-    : false;
-
   let source = replaceNodeSeekStickerTokens(content?.trim() ?? '', contentRendered);
+
   if (contentRendered) {
-    if (!source) {
-      source = htmlToMarkdown(contentRendered);
-    } else if (renderedImages.length > 0 || hasRenderedAnchors) {
-      if (source === stripHtml(contentRendered)) {
-        source = htmlToMarkdown(contentRendered);
-      } else if (renderedImages.length > 0) {
-        const missingImages = renderedImages.filter((uri) => !sourceContainsImageUri(source, uri));
-        if (missingImages.length > 0) {
-          source = `${source}\n\n${missingImages.map((uri) => `![](${uri})`).join('\n\n')}`;
-        }
+    if (!source || source === stripHtml(contentRendered)) {
+      source = replaceNodeSeekStickerTokens(htmlToMarkdown(contentRendered), contentRendered);
+    } else if (renderedImages.length > 0) {
+      const missingImages = renderedImages.filter((uri) => !sourceContainsImageUri(source, uri));
+      if (missingImages.length > 0) {
+        source = `${source}\n\n${missingImages.map((uri) => `![](${uri})`).join('\n\n')}`;
       }
     }
   }
@@ -660,7 +1004,7 @@ export function prepareMarkdownSource(
     return '';
   }
 
-  const normalized = source.replace(/\r\n/g, '\n');
+  const normalized = normalizeInlineHtmlAndCodeReports(source.replace(/\r\n/g, '\n'));
 
   const withMarkdownImages = normalized.replace(
     PREPROCESS_REGEX,

@@ -2,6 +2,7 @@ import { cleanNodeSeekMarkdown } from '@/api/parsers';
 import { parseNodeSeekContainerBlocks } from '@/components/rich-content/containerBlocks';
 import {
   extractMarkdownImageUris,
+  htmlToMarkdown,
   isImageUrl,
   prepareMarkdownSource,
   reconcileRichContentSource,
@@ -199,5 +200,87 @@ describe('parseNodeSeekContainerBlocks (NodeQuality tabs & details)', () => {
       expect(blocks[1].title).toBe('展开查看完整跑分日志');
       expect(blocks[1].content).toContain('Geekbench 6');
     }
+  });
+
+  it('解析 ::: info / tip / warning / danger 提示框、::: spoiler 剧透块与 ::: center', () => {
+    const raw = [
+      '::: warning 交易安全提示',
+      '请优先走中介担保交易',
+      ':::',
+      '',
+      '::: spoiler 点击查看抽奖口令',
+      'NodeDock-2026',
+      ':::',
+      '',
+      '::: center',
+      '居中文本保留内容且不残留冒号',
+      ':::',
+    ].join('\n');
+
+    const blocks = parseNodeSeekContainerBlocks(raw);
+    expect(blocks.map((b) => b.type)).toEqual(['callout', 'spoiler', 'markdown']);
+    if (blocks[0]?.type === 'callout') {
+      expect(blocks[0].variant).toBe('warning');
+      expect(blocks[0].title).toBe('交易安全提示');
+      expect(blocks[0].content).toContain('中介担保交易');
+    }
+    if (blocks[1]?.type === 'spoiler') {
+      expect(blocks[1].title).toBe('点击查看抽奖口令');
+      expect(blocks[1].content).toBe('NodeDock-2026');
+    }
+    if (blocks[2]?.type === 'markdown') {
+      expect(blocks[2].content).toBe('居中文本保留内容且不残留冒号');
+    }
+  });
+
+  it('还原 HTML .nsk-magic-tabs、多层嵌套引用、表格、懒加载图片、iframe 与 ansi 终端转义码', () => {
+    const html = [
+      '<div class="nsk-magic-tabs">',
+      '<div class="nsk-magic-tab-title">网络测试</div>',
+      '<div class="nsk-magic-tab-body"><pre><code class="language-ansi">[1;32m✓[0m CN2 GIA</code></pre></div>',
+      '<div class="nsk-magic-tab-title">在线终端</div>',
+      '<div class="nsk-magic-tab-body"><div class="xterm-rows">raw</div></div>',
+      '</div>',
+      '<blockquote><p>#1 一层引用</p><blockquote><p>二层嵌套引用</p></blockquote></blockquote>',
+      '<table><tr><th>项目</th><th>参数</th></tr><tr><td>线路</td><td>三网直连<br>低延迟</td></tr></table>',
+      '<p><img data-src="//cdn.nodeimage.com/lazy.webp" alt="懒加载图"></p>',
+      '<iframe src="https://player.bilibili.com/player.html?bvid=BV1xx"></iframe>',
+    ].join('');
+
+    const reconciled = reconcileRichContentSource('', html);
+    const blocks = parseNodeSeekContainerBlocks(reconciled);
+
+    expect(blocks[0]?.type).toBe('tabs');
+    if (blocks[0]?.type === 'tabs') {
+      expect(blocks[0].items[0].title).toBe('网络测试');
+      expect(blocks[0].items[0].content).toContain('✓ CN2 GIA');
+      expect(blocks[0].items[0].content).not.toContain('[1;32m');
+      expect(blocks[0].items[1].content).toContain('暂不支持直接显示');
+    }
+
+    const restMd = htmlToMarkdown(html);
+    expect(restMd).toContain('>> 二层嵌套引用');
+    expect(restMd).toContain('| 线路 | 三网直连 / 低延迟 |');
+    expect(restMd).toContain('https://cdn.nodeimage.com/lazy.webp');
+    expect(restMd).toContain('player.bilibili.com');
+  });
+
+  it('清洗 ```ansi 代码块并在代码块内含 report.check.place SVG 时自动补出可视化报告图', () => {
+    const fence = '\u0060\u0060\u0060';
+    const raw = [
+      `${fence}ansi`,
+      '[1;36m报告链接:[0m https://report.check.place/ip/TEST999.svg',
+      fence,
+      '',
+      '| 节点 | 备注 |',
+      '| --- | --- |',
+      '| HK | 移动直连<br>晚高峰稳定 |',
+    ].join('\n');
+
+    const cleaned = cleanNodeSeekMarkdown(raw);
+    expect(cleaned).not.toContain('[1;36m');
+    const prepared = prepareMarkdownSource(cleaned);
+    expect(prepared).toContain('![测评报告](https://report.check.place/ip/TEST999.svg)');
+    expect(prepared).toContain('| HK | 移动直连 / 晚高峰稳定 |');
   });
 });

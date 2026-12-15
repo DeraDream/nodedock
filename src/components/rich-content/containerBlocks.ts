@@ -3,19 +3,48 @@ export interface RichTabItem {
   content: string;
 }
 
+export type RichCalloutVariant = 'info' | 'tip' | 'warning' | 'danger';
+
 export type RichContainerBlock =
   | { type: 'markdown'; id: string; content: string }
   | { type: 'tabs'; id: string; items: RichTabItem[] }
-  | { type: 'details'; id: string; title: string; content: string };
+  | { type: 'details'; id: string; title: string; content: string }
+  | {
+      type: 'callout';
+      id: string;
+      variant: RichCalloutVariant;
+      title: string;
+      content: string;
+    }
+  | { type: 'spoiler'; id: string; title: string; content: string };
 
 const FENCE_LINE_REGEX = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
 const TABS_OPEN_REGEX = /^\s*(:{3,})\s*tabs(?:\s+.*)?$/i;
 const TAB_ITEM_OPEN_REGEX = /^\s*(:{3,})\s*tab(?:-item)?\s+(.+?)\s*$/i;
 const DETAILS_OPEN_REGEX = /^\s*(:{3,})\s*details(?:\s+(.*?))?\s*$/i;
+const SPOILER_OPEN_REGEX = /^\s*(:{3,})\s*spoiler(?:\s+(.*?))?\s*$/i;
+const CALLOUT_OPEN_REGEX =
+  /^\s*(:{3,})\s*(info|note|tip|success|warning|warn|important|danger|error|caution)(?:\s+(.*?))?\s*$/i;
+const TRANSPARENT_CONTAINER_OPEN_REGEX = /^\s*(:{3,})\s*(center|quote)(?:\s+.*)?$/i;
 const COLON_CLOSE_REGEX = /^\s*(:{3,})\s*$/;
 const HTML_DETAILS_OPEN_REGEX = /^\s*<details\b[^>]*>\s*$/i;
 const HTML_DETAILS_CLOSE_REGEX = /^\s*<\/details>\s*$/i;
 const HTML_SUMMARY_LINE_REGEX = /^\s*<summary\b[^>]*>([\s\S]*?)<\/summary>\s*$/i;
+
+const DEFAULT_CALLOUT_TITLES: Record<RichCalloutVariant, string> = {
+  info: '提示说明',
+  tip: '实用技巧',
+  warning: '注意事项',
+  danger: '风险警示',
+};
+
+function resolveCalloutVariant(rawKind: string): RichCalloutVariant {
+  const lower = rawKind.toLowerCase();
+  if (lower === 'tip' || lower === 'success') return 'tip';
+  if (lower === 'warning' || lower === 'warn' || lower === 'important') return 'warning';
+  if (lower === 'danger' || lower === 'error' || lower === 'caution') return 'danger';
+  return 'info';
+}
 
 function unquoteTitle(raw: string): string {
   const trimmed = raw.trim();
@@ -35,10 +64,62 @@ function nextNonEmptyLine(lines: readonly string[], fromIndex: number): string |
   return null;
 }
 
+function readColonContainerBody(
+  lines: readonly string[],
+  startIndex: number,
+  outerColons: number,
+): { body: string; nextIndex: number } {
+  const bodyLines: string[] = [];
+  let innerFenceChar: '`' | '~' | null = null;
+  let innerFenceLen = 0;
+  let i = startIndex;
+
+  while (i < lines.length) {
+    const inner = lines[i];
+    if (innerFenceChar) {
+      bodyLines.push(inner);
+      const closeFence = inner.match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
+      if (
+        closeFence &&
+        closeFence[1][0] === innerFenceChar &&
+        closeFence[1].length >= innerFenceLen
+      ) {
+        innerFenceChar = null;
+        innerFenceLen = 0;
+      }
+      i += 1;
+      continue;
+    }
+    const openFence = inner.match(FENCE_LINE_REGEX);
+    if (openFence && !(openFence[1][0] === '`' && openFence[2].includes('`'))) {
+      innerFenceChar = openFence[1][0] as '`' | '~';
+      innerFenceLen = openFence[1].length;
+      bodyLines.push(inner);
+      i += 1;
+      continue;
+    }
+    const closeMatch = inner.match(COLON_CLOSE_REGEX);
+    if (closeMatch && closeMatch[1].length >= outerColons) {
+      i += 1;
+      break;
+    }
+    bodyLines.push(inner);
+    i += 1;
+  }
+
+  return {
+    body: bodyLines.join('\n').trim(),
+    nextIndex: i,
+  };
+}
+
 /**
  * 解析 NodeSeek 的 `markdown-it-container` 扩展块：
  * - `:::: tabs` + `::: tab-item 标题`（NodeQuality / VPS 测评常用多标签页切换）
  * - `:::details 标题` / `<details><summary>标题</summary>...</details>`（折叠详情块）
+ * - `::: info | note | tip | success | warning | warn | important | danger | error | caution [标题]`（提示/警告框）
+ * - `::: spoiler [标题]`（防剧透遮罩块）
+ * - `::: center`（透明拆包保留内部 Markdown，不裸露 `:::`）
  * 代码围栏（``` / ~~~）内部的冒号原样保留，绝不误拆。
  */
 export function parseNodeSeekContainerBlocks(rawSource: string): RichContainerBlock[] {
@@ -159,12 +240,10 @@ export function parseNodeSeekContainerBlocks(rawSource: string): RichContainerBl
               i += 1;
               break;
             }
-            // 内层 ::: 闭合当前 tab-item
             pushCurrentTab();
             i += 1;
             continue;
           } else {
-            // 外层只写了 3 个冒号 ::: tabs 时，偷看下一个非空行是否仍是 ::: tab-item
             pushCurrentTab();
             i += 1;
             const peek = nextNonEmptyLine(lines, i);
@@ -178,7 +257,6 @@ export function parseNodeSeekContainerBlocks(rawSource: string): RichContainerBl
         if (currentTitle !== null) {
           currentLines.push(inner);
         } else if (inner.trim()) {
-          // 容错：tabs 内部在第一个 tab-item 之前出现散落文字，归入默认标签
           currentTitle = '概览';
           currentLines.push(inner);
         }
@@ -198,55 +276,79 @@ export function parseNodeSeekContainerBlocks(rawSource: string): RichContainerBl
       const outerColons = detailsOpen[1].length;
       const title = unquoteTitle(detailsOpen[2] ?? '') || '点击展开详情';
       flushMarkdown();
-      i += 1;
-
-      const bodyLines: string[] = [];
-      let innerFenceChar: '`' | '~' | null = null;
-      let innerFenceLen = 0;
-
-      while (i < lines.length) {
-        const inner = lines[i];
-        if (innerFenceChar) {
-          bodyLines.push(inner);
-          const closeFence = inner.match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
-          if (
-            closeFence &&
-            closeFence[1][0] === innerFenceChar &&
-            closeFence[1].length >= innerFenceLen
-          ) {
-            innerFenceChar = null;
-            innerFenceLen = 0;
-          }
-          i += 1;
-          continue;
-        }
-        const openFence = inner.match(FENCE_LINE_REGEX);
-        if (openFence && !(openFence[1][0] === '`' && openFence[2].includes('`'))) {
-          innerFenceChar = openFence[1][0] as '`' | '~';
-          innerFenceLen = openFence[1].length;
-          bodyLines.push(inner);
-          i += 1;
-          continue;
-        }
-        const closeMatch = inner.match(COLON_CLOSE_REGEX);
-        if (closeMatch && closeMatch[1].length >= outerColons) {
-          i += 1;
-          break;
-        }
-        bodyLines.push(inner);
-        i += 1;
-      }
-
+      const { body, nextIndex } = readColonContainerBody(lines, i + 1, outerColons);
+      i = nextIndex;
       blocks.push({
         type: 'details',
         id: `details-${blocks.length}`,
         title,
-        content: bodyLines.join('\n').trim(),
+        content: body,
       });
       continue;
     }
 
-    // 3. HTML <details><summary>...</summary>...</details>
+    // 3. ::: spoiler 剧透隐藏块
+    const spoilerOpen = line.match(SPOILER_OPEN_REGEX);
+    if (spoilerOpen) {
+      const outerColons = spoilerOpen[1].length;
+      const title = unquoteTitle(spoilerOpen[2] ?? '') || '隐藏内容（点击查看）';
+      flushMarkdown();
+      const { body, nextIndex } = readColonContainerBody(lines, i + 1, outerColons);
+      i = nextIndex;
+      blocks.push({
+        type: 'spoiler',
+        id: `spoiler-${blocks.length}`,
+        title,
+        content: body,
+      });
+      continue;
+    }
+
+    // 4. ::: info / tip / warning / danger 提示告警块
+    const calloutOpen = line.match(CALLOUT_OPEN_REGEX);
+    if (calloutOpen) {
+      const outerColons = calloutOpen[1].length;
+      const variant = resolveCalloutVariant(calloutOpen[2]);
+      const customTitle = unquoteTitle(calloutOpen[3] ?? '');
+      const title = customTitle || DEFAULT_CALLOUT_TITLES[variant];
+      flushMarkdown();
+      const { body, nextIndex } = readColonContainerBody(lines, i + 1, outerColons);
+      i = nextIndex;
+      if (body || customTitle) {
+        blocks.push({
+          type: 'callout',
+          id: `callout-${blocks.length}`,
+          variant,
+          title,
+          content: body,
+        });
+      }
+      continue;
+    }
+
+    // 5. ::: center / ::: quote 透明容器（剥离外层冒号，保留正文）
+    const transparentOpen = line.match(TRANSPARENT_CONTAINER_OPEN_REGEX);
+    if (transparentOpen) {
+      const outerColons = transparentOpen[1].length;
+      const kind = transparentOpen[2].toLowerCase();
+      const { body, nextIndex } = readColonContainerBody(lines, i + 1, outerColons);
+      i = nextIndex;
+      if (body) {
+        if (kind === 'quote') {
+          mdBuffer.push(
+            body
+              .split('\n')
+              .map((l) => `> ${l}`)
+              .join('\n'),
+          );
+        } else {
+          mdBuffer.push(body);
+        }
+      }
+      continue;
+    }
+
+    // 6. HTML <details><summary>...</summary>...</details>
     if (HTML_DETAILS_OPEN_REGEX.test(line)) {
       flushMarkdown();
       i += 1;

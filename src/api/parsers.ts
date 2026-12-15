@@ -430,6 +430,13 @@ export function cleanNodeSeekMarkdown(
   if (!rawMd) return '';
   const cleaned = rawMd
     .replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
+    .replace(
+      /(```+|~~~+)ansi\b([^\n]*)\n([\s\S]*?)\1/gi,
+      (_m, fence: string, rest: string, body: string) => {
+        const strippedAnsi = body.replace(/(?:\u001b\[|\[)\d{1,3}(?:;\d{1,3})*m/g, '');
+        return `${fence}text${rest}\n${strippedAnsi}${fence}`;
+      },
+    )
     .replace(/\]\(\/jump\?to=([^)&]+)[^)]*\)/gi, (_m, encoded: string) => {
       try {
         return `](${decodeURIComponent(encoded)})`;

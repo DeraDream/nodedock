@@ -54,7 +54,6 @@ const styles = StyleSheet.create({
   wrap: {
     gap: 6,
     width: '100%',
-    maxWidth: 360,
   },
   labelRow: {
     flexDirection: 'row',

@@ -17,6 +17,7 @@ import {
   type MarkdownRenderers,
   type MarkdownStyle,
   type TextContextMenuItem,
+  type TextSelectionMenuConfig,
 } from 'react-native-enriched-markdown';
 
 import { DEFAULT_API_HOST } from '@/api';
@@ -24,6 +25,7 @@ import { openBase64Decode } from '@/components/Base64DecodeModal';
 import { BlockImage } from '@/components/rich-content/ContentImages';
 import {
   parseNodeSeekContainerBlocks,
+  type RichCalloutVariant,
   type RichContainerBlock,
 } from '@/components/rich-content/containerBlocks';
 import { ImageGalleryModal } from '@/components/rich-content/ImageGalleryModal';
@@ -175,6 +177,26 @@ const RICH_CONTENT_CONTEXT_MENU_ITEMS: TextContextMenuItem[] = [
   },
 ];
 
+const RICH_SELECTION_MENU_CONFIG: TextSelectionMenuConfig = {
+  copy: { label: '复制' },
+  copyAsMarkdown: { enabled: true, label: '复制为 Markdown' },
+  copyImageUrl: {
+    enabled: true,
+    label: '复制图片链接',
+    pluralLabels: {
+      one: '复制图片链接',
+      other: '复制 {count} 个图片链接',
+    },
+  },
+};
+
+const MD4C_FLAGS = {
+  hardSoftBreaks: true,
+  latexMath: false,
+  highlight: true,
+  admonitions: true,
+} as const;
+
 type ThemeValue = ReturnType<typeof useAppTheme>;
 const markdownStyleCache = new WeakMap<object, WeakMap<object, MarkdownStyle>>();
 
@@ -307,22 +329,62 @@ function getCachedMarkdownStyle(
   return built;
 }
 
+const HTML_VIDEO_BLOCK_REGEX = /<video\b([^>]*)>([\s\S]*?)<\/video>/gi;
+const HTML_VIDEO_SOURCE_SRC_REGEX = /<source\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi;
 const DIRECT_VIDEO_URL_REGEX =
   /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)|(?:<video\b[^>]*\bsrc=["']([^"']+)["'][^>]*>|https?:\/\/[^\s<>"{}|\\^`[\]，。；：、！？（）【】]+\.(?:mp4|mov|m4v)(?:\?[^\s<>"{}|\\^`[\]]*)?)/gi;
+
+function resolveVideoCandidate(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  if (trimmed.startsWith('/')) return `${DEFAULT_API_HOST}${trimmed}`;
+  return trimmed;
+}
 
 function extractDirectVideoUris(content?: string | null, contentRendered?: string | null): string[] {
   const combined = `${content ?? ''}\n${contentRendered ?? ''}`;
   if (!combined.trim()) return [];
   const out: string[] = [];
   const seen = new Set<string>();
+  const pushUri = (raw: string) => {
+    const resolved = resolveVideoCandidate(raw);
+    if (!/^https?:\/\//i.test(resolved) || isNodeSeekStickerUrl(resolved) || seen.has(resolved)) {
+      return;
+    }
+    seen.add(resolved);
+    out.push(resolved);
+  };
+
+  HTML_VIDEO_BLOCK_REGEX.lastIndex = 0;
+  let vm: RegExpExecArray | null;
+  while ((vm = HTML_VIDEO_BLOCK_REGEX.exec(combined)) !== null) {
+    const attrs = vm[1] ?? '';
+    if (/\bclass=["'][^"']*\bsticker\b/i.test(attrs)) continue;
+    const directSrc = attrs.match(/\bsrc=["']([^"']+)["']/i)?.[1];
+    if (directSrc) {
+      pushUri(directSrc);
+      continue;
+    }
+    const inner = vm[2] ?? '';
+    HTML_VIDEO_SOURCE_SRC_REGEX.lastIndex = 0;
+    const sources: string[] = [];
+    let sm: RegExpExecArray | null;
+    while ((sm = HTML_VIDEO_SOURCE_SRC_REGEX.exec(inner)) !== null) {
+      if (sm[1]) sources.push(sm[1]);
+    }
+    const preferred =
+      sources.find((u) => /\.(?:mp4|mov|m4v)(?:[?#]|$)/i.test(u)) ?? sources[0];
+    if (preferred) {
+      pushUri(preferred);
+    }
+  }
+
   DIRECT_VIDEO_URL_REGEX.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = DIRECT_VIDEO_URL_REGEX.exec(combined)) !== null) {
     if (m[1]) continue;
-    const raw = (m[2] || m[0] || '').trim();
-    if (!/^https?:\/\//i.test(raw) || seen.has(raw)) continue;
-    seen.add(raw);
-    out.push(raw);
+    pushUri(m[2] || m[0] || '');
   }
   return out;
 }
@@ -390,7 +452,16 @@ type PreparedRichBlock =
       id: string;
       items: { title: string; markdown: string; hasImages: boolean }[];
     }
-  | { type: 'details'; id: string; title: string; markdown: string; hasImages: boolean };
+  | { type: 'details'; id: string; title: string; markdown: string; hasImages: boolean }
+  | {
+      type: 'callout';
+      id: string;
+      variant: RichCalloutVariant;
+      title: string;
+      markdown: string;
+      hasImages: boolean;
+    }
+  | { type: 'spoiler'; id: string; title: string; markdown: string; hasImages: boolean };
 
 function prepareContainerBlocks(blocks: readonly RichContainerBlock[]): PreparedRichBlock[] {
   const out: PreparedRichBlock[] = [];
@@ -426,6 +497,25 @@ function prepareContainerBlocks(blocks: readonly RichContainerBlock[]): Prepared
         markdown: md,
         hasImages: /!\[[^\]]*\]\(/.test(md),
       });
+    } else if (block.type === 'callout') {
+      const md = prepareMarkdownSource(block.content);
+      out.push({
+        type: 'callout',
+        id: block.id,
+        variant: block.variant,
+        title: block.title,
+        markdown: md,
+        hasImages: /!\[[^\]]*\]\(/.test(md),
+      });
+    } else if (block.type === 'spoiler') {
+      const md = prepareMarkdownSource(block.content);
+      out.push({
+        type: 'spoiler',
+        id: block.id,
+        title: block.title,
+        markdown: md,
+        hasImages: /!\[[^\]]*\]\(/.test(md),
+      });
     }
   }
   return out;
@@ -444,12 +534,12 @@ function collectBlockImageUris(blocks: readonly PreparedRichBlock[]): string[] {
     }
   };
   for (const b of blocks) {
-    if (b.type === 'markdown' || b.type === 'details') {
-      pushFromMarkdown(b.markdown);
-    } else {
+    if (b.type === 'tabs') {
       for (const item of b.items) {
         pushFromMarkdown(item.markdown);
       }
+    } else {
+      pushFromMarkdown(b.markdown);
     }
   }
   return uris;
@@ -481,8 +571,9 @@ function MarkdownSegment({
       imageRequestHeaders={inlineImageHeaders}
       selectable
       contextMenuItems={RICH_CONTENT_CONTEXT_MENU_ITEMS}
+      selectionMenuConfig={RICH_SELECTION_MENU_CONFIG}
       allowTrailingMargin={false}
-      md4cFlags={{ hardSoftBreaks: true, latexMath: false }}
+      md4cFlags={MD4C_FLAGS}
       onLinkPress={({ url }) => openRichContentLink(url)}
       onImagePress={({ url }) => onImagePress(url)}
       renderers={hasImages ? renderers : undefined}
@@ -628,6 +719,141 @@ function RichDetailsCard({
       </Pressable>
 
       {expanded && markdown ? (
+        <View style={[styles.detailsBody, { borderTopColor: colors.divider }]}>
+          <MarkdownSegment
+            markdown={markdown}
+            hasImages={hasImages}
+            markdownStyle={markdownStyle}
+            inlineImageHeaders={inlineImageHeaders}
+            renderers={fullWidthRenderers}
+            onImagePress={onImagePress}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const CALLOUT_VISUALS: Record<
+  RichCalloutVariant,
+  {
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    accent: string;
+    bgAlpha: string;
+  }
+> = {
+  info: { icon: 'information-circle', accent: '#0A84FF', bgAlpha: 'rgba(10,132,255,0.10)' },
+  tip: { icon: 'bulb', accent: '#30D158', bgAlpha: 'rgba(48,209,88,0.11)' },
+  warning: { icon: 'warning', accent: '#FF9F0A', bgAlpha: 'rgba(255,159,10,0.12)' },
+  danger: { icon: 'alert-circle', accent: '#FF453A', bgAlpha: 'rgba(255,69,58,0.11)' },
+};
+
+function RichCalloutCard({
+  variant,
+  title,
+  markdown,
+  hasImages,
+  markdownStyle,
+  inlineImageHeaders,
+  fullWidthRenderers,
+  onImagePress,
+}: {
+  variant: RichCalloutVariant;
+  title: string;
+  markdown: string;
+  hasImages: boolean;
+  markdownStyle: MarkdownStyle;
+  inlineImageHeaders: Record<string, string>;
+  fullWidthRenderers: MarkdownRenderers;
+  onImagePress: (uri: string) => void;
+}) {
+  const { typography } = useAppTheme();
+  const visual = CALLOUT_VISUALS[variant];
+
+  return (
+    <View
+      style={[
+        styles.calloutCard,
+        {
+          backgroundColor: visual.bgAlpha,
+          borderLeftColor: visual.accent,
+        },
+      ]}
+    >
+      <View style={styles.calloutHeader}>
+        <Ionicons name={visual.icon} size={17} color={visual.accent} />
+        <Text style={[typography.body, styles.calloutTitle, { color: visual.accent }]}>
+          {title}
+        </Text>
+      </View>
+      {markdown ? (
+        <View style={styles.calloutBody}>
+          <MarkdownSegment
+            markdown={markdown}
+            hasImages={hasImages}
+            markdownStyle={markdownStyle}
+            inlineImageHeaders={inlineImageHeaders}
+            renderers={fullWidthRenderers}
+            onImagePress={onImagePress}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function RichSpoilerCard({
+  title,
+  markdown,
+  hasImages,
+  markdownStyle,
+  inlineImageHeaders,
+  fullWidthRenderers,
+  onImagePress,
+}: {
+  title: string;
+  markdown: string;
+  hasImages: boolean;
+  markdownStyle: MarkdownStyle;
+  inlineImageHeaders: Record<string, string>;
+  fullWidthRenderers: MarkdownRenderers;
+  onImagePress: (uri: string) => void;
+}) {
+  const { colors, typography } = useAppTheme();
+  const [revealed, setRevealed] = useState(false);
+
+  return (
+    <View
+      style={[
+        styles.detailsCard,
+        {
+          backgroundColor: colors.surface2,
+          borderColor: colors.divider,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={() => {
+          void Haptics.selectionAsync();
+          setRevealed((prev) => !prev);
+        }}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: revealed }}
+        style={({ pressed }) => [styles.detailsHeader, { opacity: pressed ? 0.72 : 1 }]}
+      >
+        <Ionicons
+          name={revealed ? 'eye-off-outline' : 'eye-outline'}
+          size={16}
+          color={colors.textSecondary}
+        />
+        <Text
+          style={[typography.body, styles.detailsTitle, { color: colors.textSecondary }]}
+          numberOfLines={2}
+        >
+          {title}
+        </Text>
+      </Pressable>
+      {revealed && markdown ? (
         <View style={[styles.detailsBody, { borderTopColor: colors.divider }]}>
           <MarkdownSegment
             markdown={markdown}
@@ -792,6 +1018,35 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
             />
           );
         }
+        if (block.type === 'callout') {
+          return (
+            <RichCalloutCard
+              key={block.id}
+              variant={block.variant}
+              title={block.title}
+              markdown={block.markdown}
+              hasImages={block.hasImages}
+              markdownStyle={markdownStyle}
+              inlineImageHeaders={inlineImageHeaders}
+              fullWidthRenderers={fullWidthRenderers}
+              onImagePress={handleOpenPreview}
+            />
+          );
+        }
+        if (block.type === 'spoiler') {
+          return (
+            <RichSpoilerCard
+              key={block.id}
+              title={block.title}
+              markdown={block.markdown}
+              hasImages={block.hasImages}
+              markdownStyle={markdownStyle}
+              inlineImageHeaders={inlineImageHeaders}
+              fullWidthRenderers={fullWidthRenderers}
+              onImagePress={handleOpenPreview}
+            />
+          );
+        }
         return (
           <View key={block.id} style={preparedBlocks.length > 1 ? styles.markdownBlockWrap : undefined}>
             <MarkdownSegment
@@ -889,6 +1144,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  calloutCard: {
+    marginVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderLeftWidth: 3.5,
+  },
+  calloutHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  calloutTitle: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  calloutBody: {
+    marginTop: 6,
   },
   videoCardWrap: {
     marginTop: spacing.xs,

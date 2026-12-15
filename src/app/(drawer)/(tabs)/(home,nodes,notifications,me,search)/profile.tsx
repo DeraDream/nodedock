@@ -35,10 +35,9 @@ export default function MyProfileScreen() {
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
             icon="square.and.pencil"
+            accessibilityLabel="编辑资料"
             onPress={() => router.push('/profile-edit')}
-          >
-            编辑资料
-          </Stack.Toolbar.Button>
+          />
         </Stack.Toolbar>
       ) : null}
       <MemberProfileSplit
