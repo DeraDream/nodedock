@@ -13,7 +13,7 @@ import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { TopicCard } from '@/components/TopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
-import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
+import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { useBrowsingHistory, type BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -34,7 +34,7 @@ export default function BrowsingHistoryScreen() {
     [items, isTopicHidden, isUserBlocked],
   );
 
-  const splitPane = useSplitTopicPane('history');
+  const splitPane = useSplitTopicPane(useSplitOwnerKey('history'));
   const { openTopic: handleOpenTopic, selectedTopicId } = splitPane;
 
   const handleOpenNode = useCallback((nodeName: string) => {

@@ -6,7 +6,7 @@ import {
 } from '@/components/MemberProfileContent';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
-import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
+import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 
 interface MemberProfileSplitProps extends Omit<
@@ -22,7 +22,7 @@ interface MemberProfileSplitProps extends Omit<
  * 双栏时左栏是个人主页（主题、回复、收藏、历史列表），点帖子在右栏打开；单栏时照旧推入帖子页。
  */
 export function MemberProfileSplit({ owner, ...props }: MemberProfileSplitProps) {
-  const splitPane = useSplitTopicPane(owner);
+  const splitPane = useSplitTopicPane(useSplitOwnerKey(owner));
   const content = (
     <MemberProfileContent
       {...props}

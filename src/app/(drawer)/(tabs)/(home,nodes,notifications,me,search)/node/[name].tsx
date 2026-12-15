@@ -5,13 +5,13 @@ import { NodeDetailContent } from '@/components/NodeDetailContent';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
-import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
+import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 
 export default function NodeDetailScreen() {
   const { name, widgetSync } = useLocalSearchParams<{ name: string; widgetSync?: string }>();
   const nodeName = name ?? '';
-  const splitPane = useSplitTopicPane(`node:${nodeName}`);
+  const splitPane = useSplitTopicPane(useSplitOwnerKey(`node:${nodeName}`));
 
   if (!splitPane.isSplitMode) {
     return (

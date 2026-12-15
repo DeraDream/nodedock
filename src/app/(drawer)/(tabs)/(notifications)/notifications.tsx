@@ -22,7 +22,7 @@ import { SafeScreen } from '@/components/SafeScreen';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
-import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
+import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { syncAppBadgeCount } from '@/services/backgroundNotifications';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
@@ -54,7 +54,7 @@ export default function NotificationsScreen() {
   const { isAuthenticated, hasWebSession } = useAuth();
   const { isUserBlocked, isTopicHidden } = useModeration();
   const insets = useSafeAreaInsets();
-  const splitPane = useSplitTopicPane('notifications');
+  const splitPane = useSplitTopicPane(useSplitOwnerKey('notifications'));
   const { openTopic, selectedTopicId } = splitPane;
 
   const {

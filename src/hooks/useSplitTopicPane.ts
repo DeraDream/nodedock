@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 
 import { prefetchTopic } from '@/api/readingQueries';
 import type { TopicSummary } from '@/api/types';
@@ -25,11 +25,22 @@ export interface OpenTopicOptions {
 }
 
 /**
+ * 双栏选中状态的键：页面名 + 本页面实例的唯一 id。
+ * 同一种页面（例如浏览历史、节点详情）可能同时在多个标签页的栈里打开，
+ * 只用页面名做键会让它们共用选中状态，折叠时还可能被另一个实例先清掉。
+ */
+export function useSplitOwnerKey(page: string): string {
+  // useId 的值带 «» 或 : 等符号，会作为路由参数传给帖子页，这里只保留安全字符
+  const instanceId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  return `${page}~${instanceId}`;
+}
+
+/**
  * 列表页的双栏接入：
  * - 双栏时，openTopic 在右栏打开帖子（记录选中状态用来高亮）；单栏时照旧推入 /topic/[id]；
  * - 窗口从双栏折叠成单栏时，右栏正打开的帖子自动进入单栏帖子页；
  * - 反方向（单栏展开成双栏）由帖子页的 useReturnToSplitOwner 处理。
- * owner 是页面标识，例如 search、history、node:daily。
+ * owner 用 useSplitOwnerKey 生成（页面名 + 实例 id），例如 useSplitOwnerKey('history')。
  */
 export function useSplitTopicPane(owner: string) {
   const { isSplitMode, width } = useDuoSplitLayout();

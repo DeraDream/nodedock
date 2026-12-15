@@ -14,7 +14,7 @@ import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { TopicCard } from '@/components/TopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useDuoSplitLayout } from '@/hooks/useDuo';
-import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
+import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { getSplitSelection } from '@/store/splitSelection';
 import { useReadLater } from '@/store/readLater';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -31,15 +31,16 @@ export default function ReadLaterScreen() {
   const { items, isLoaded, remove, clear } = useReadLater();
   const insets = useSafeAreaInsets();
   const { isSplitMode } = useDuoSplitLayout();
+  const splitOwner = useSplitOwnerKey(READ_LATER_OWNER);
 
   // 双栏里打开的主题要留在列表里才能高亮选中：打开时先不移出，
   // 换成别的主题、折叠成单栏、离开页面时再移出（单栏仍然是打开即移出）。
   // 这两个 effect 必须写在 useSplitTopicPane 之前：它的清理会先清掉选择。
   useEffect(() => {
     if (isSplitMode) return;
-    const pending = getSplitSelection(READ_LATER_OWNER);
+    const pending = getSplitSelection(splitOwner);
     if (pending) remove(pending.topicId);
-  }, [isSplitMode, remove]);
+  }, [isSplitMode, remove, splitOwner]);
   // remove 会随列表变化而变，离开页面时用最新的那个
   const latestRemove = useRef(remove);
   useEffect(() => {
@@ -48,12 +49,12 @@ export default function ReadLaterScreen() {
   useEffect(() => {
     const holder = latestRemove;
     return () => {
-      const pending = getSplitSelection(READ_LATER_OWNER);
+      const pending = getSplitSelection(splitOwner);
       if (pending) holder.current(pending.topicId);
     };
-  }, []);
+  }, [splitOwner]);
 
-  const splitPane = useSplitTopicPane(READ_LATER_OWNER);
+  const splitPane = useSplitTopicPane(splitOwner);
   const { openTopic, selectedTopicId } = splitPane;
 
   // 打开后自动移出待读列表

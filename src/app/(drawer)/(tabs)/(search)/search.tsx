@@ -36,7 +36,7 @@ import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { TopicCard } from '@/components/TopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
-import { useSplitTopicPane } from '@/hooks/useSplitTopicPane';
+import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
@@ -75,7 +75,7 @@ export default function SearchScreen() {
   const { colors, viewMode } = useAppTheme();
   const { accountKey, isHydrated } = useAuth();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
-  const splitPane = useSplitTopicPane('search');
+  const splitPane = useSplitTopicPane(useSplitOwnerKey('search'));
   const searchBarRef = useRef<SearchBarCommands | null>(null);
   const [inputText, setInputText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
