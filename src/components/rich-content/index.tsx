@@ -96,7 +96,10 @@ function StickerInlineContent({
                       style={{ width: size, height: size }}
                       contentFit="contain"
                       autoplay
-                      cachePolicy="memory-disk"
+                      // 不用内存缓存：同一张动图如果同时挂在两个视图上（例如 Duo 展开时，单栏帖子页正在关闭、
+                      // 右栏又打开了同一个帖子），会共用内存里同一份动图，关闭的那个会把动画帧带走，
+                      // 新视图回调显示成功但画面是空的。只用磁盘缓存，每个视图各自解码（不会重新下载）。
+                      cachePolicy="disk"
                       accessibilityLabel={token.alt || '表情'}
                     />
                   );
