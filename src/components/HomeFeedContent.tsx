@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCurrentMember, type TopicSummary } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { FeedTabPanel } from '@/components/FeedTabPanel';
+import { OfflineBanner } from '@/components/OfflineBanner';
 import { HotTopicsHeader } from '@/components/HotTopicsHeader';
 import { SafeScreen } from '@/components/SafeScreen';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
@@ -288,6 +289,7 @@ export function HomeFeedContent({
         }}
       />
       <View style={{ height: insets.top, backgroundColor: colors.card }} />
+      <OfflineBanner />
       {feedBody}
     </SafeScreen>
   );

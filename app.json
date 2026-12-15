@@ -222,6 +222,18 @@
       ],
       "expo-notifications",
       "expo-background-task",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "允许 NodeDock 访问您的相册，用于发帖和回复时上传图片。",
+          "savePhotosPermission": "允许 NodeDock 把你在大图预览中选择的图片保存到相册。",
+          "isAccessMediaLocationEnabled": false,
+          "granularPermissions": [
+            "photo"
+          ]
+        }
+      ],
+      "@bacons/apple-targets",
       "./plugins/withProductionCompliance"
     ],
     "experiments": {

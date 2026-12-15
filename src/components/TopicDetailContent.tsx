@@ -51,6 +51,7 @@ import { TopicHeaderBackdrop } from '@/components/TopicHeaderBackdrop';
 import { createHeaderTitleModeStore, TopicHeaderTitle } from '@/components/TopicHeaderTitle';
 import { TopicComposerBar } from '@/components/topic-detail/TopicComposerBar';
 import { TopicEmbeddedHeader } from '@/components/topic-detail/TopicEmbeddedHeader';
+import { TopicFindBar } from '@/components/topic-detail/TopicFindBar';
 import { TopicHeader } from '@/components/topic-detail/TopicHeader';
 import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
 import { styles } from '@/components/topic-detail/styles';
@@ -75,7 +76,8 @@ import { useModeration } from '@/store/ModerationProvider';
 import { getReadingPosition, saveReadingPosition } from '@/store/readingPosition';
 import { useAppTheme, type ReplyDisplayMode } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
-import { promptEulaConsent } from '@/utils/moderationActions';
+import { extractOutline, formatOutlineLabel } from '@/utils/markdownOutline';
+import { promptEulaConsent, showActionMenu } from '@/utils/moderationActions';
 import {
   insertNodeSeekStickerToken,
   type NodeSeekStickerItem,
@@ -83,7 +85,8 @@ import {
 } from '@/utils/nodeseekStickers';
 import { buildReplyQuotesMap, type QuotedReply } from '@/utils/replyQuotes';
 import { buildReplyThreadRows, type ReplyThreadRow } from '@/utils/replyThreading';
-import { toastError, toastSuccess } from '@/utils/toast';
+import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
+import { findInFloors, toPlainText, type SearchableFloor } from '@/utils/topicSearch';
 
 const HEADER_HIDE_OFFSET = 36;
 const HEADER_SHOW_TOP_OFFSET = 24;
@@ -185,7 +188,8 @@ export function TopicDetailContent({
   const [collapsedThreadIds, setCollapsedThreadIds] = useState<Set<number>>(() => new Set());
   const [opOnly, setOpOnly] = useState(false);
   const [replyDraftReadyKey, setReplyDraftReadyKey] = useState<string | null>(null);
-  const { promptFloor, floorPromptElement } = useFloorPrompt();
+  const { promptFloor, promptText, floorPromptElement } = useFloorPrompt();
+  const [findState, setFindState] = useState<{ query: string; index: number } | null>(null);
 
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
@@ -196,6 +200,7 @@ export function TopicDetailContent({
     setHighlightedReplyId(null);
     setCollapsedThreadIds(new Set());
     setOpOnly(false);
+    setFindState(null);
   }
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const replySelectionRef = useRef<TextSelectionRange | null>(null);
@@ -884,12 +889,104 @@ export function TopicDetailContent({
     [accountKey, topicId],
   );
 
+  // MARK: 帖内查找 / 目录
+  const buildSearchableFloors = useCallback((): SearchableFloor[] => {
+    const floors: SearchableFloor[] = [];
+    if (topic) {
+      floors.push({
+        floor: 0,
+        text: `${topic.title ?? ''}\n${topic.content || topic.contentRendered || ''}`,
+        author: topic.member?.username,
+      });
+    }
+    for (const row of displayRows) {
+      floors.push({
+        floor: row.floor,
+        text: row.reply.rawMarkdown || row.reply.content || row.reply.contentRendered || '',
+        author: row.reply.member.username,
+      });
+    }
+    return floors;
+  }, [displayRows, topic]);
+
+  const findMatches = useMemo(
+    () => (findState ? findInFloors(buildSearchableFloors(), findState.query) : []),
+    [buildSearchableFloors, findState],
+  );
+  const activeFindMatch = findState ? findMatches[findState.index] : undefined;
+
+  const goToFindMatch = useCallback(
+    (nextIndex: number) => {
+      if (!findState || findMatches.length === 0) return;
+      const index = (nextIndex + findMatches.length) % findMatches.length;
+      setFindState({ query: findState.query, index });
+      requestJumpToFloor(findMatches[index].floor, 'user');
+    },
+    [findMatches, findState, requestJumpToFloor],
+  );
+
+  const handleOpenFind = useCallback(() => {
+    void Haptics.selectionAsync();
+    promptText({
+      title: '帖内查找',
+      message: hasNextPage ? '在已加载的楼层中查找' : undefined,
+      placeholder: '关键词或用户名',
+      defaultValue: findState?.query,
+      confirmLabel: '查找',
+      onSubmit: (query) => {
+        const matches = findInFloors(buildSearchableFloors(), query);
+        setFindState({ query, index: 0 });
+        if (matches.length > 0) {
+          requestJumpToFloor(matches[0].floor, 'user');
+        }
+      },
+    });
+  }, [buildSearchableFloors, findState?.query, hasNextPage, promptText, requestJumpToFloor]);
+
+  const handleShowOutline = useCallback(() => {
+    void Haptics.selectionAsync();
+    const headings = extractOutline(topic?.content, topic?.contentRendered);
+    const minLevel = headings.reduce((min, h) => Math.min(min, h.level), 6);
+    const opLower = opUsername?.toLowerCase();
+    const opRows = displayRows
+      .filter(
+        (row) =>
+          row.reply.isPoster ||
+          Boolean(opLower && row.reply.member.username.toLowerCase() === opLower),
+      )
+      .slice(0, 15);
+    const options = [
+      ...headings.map((heading) => ({
+        label: formatOutlineLabel(heading, minLevel),
+        onPress: () => requestJumpToFloor(0, 'user'),
+      })),
+      ...opRows.map((row) => {
+        const excerpt = toPlainText(row.reply.rawMarkdown || row.reply.content || '').slice(0, 18);
+        return {
+          label: `#${row.floor} 楼主补充：${excerpt || '（图片或附件）'}`,
+          onPress: () => requestJumpToFloor(row.floor, 'user'),
+        };
+      }),
+    ];
+    if (options.length === 0) {
+      toastInfo('没有可用的目录', '主楼没有标题，已加载的回复里也没有楼主补充');
+      return;
+    }
+    showActionMenu(
+      '目录',
+      headings.length > 0 ? '主楼标题会跳到主楼开头' : undefined,
+      options,
+    );
+  }, [displayRows, opUsername, requestJumpToFloor, topic?.content, topic?.contentRendered]);
+
   const readingMenuOptions = useMemo(
     () => [
       { label: '跳到楼层…', onPress: handlePromptJumpToFloor },
+      { label: '帖内查找…', onPress: handleOpenFind },
+      { label: '目录', onPress: handleShowOutline },
       { label: opOnly ? '显示全部回复' : '只看楼主', onPress: handleToggleOpOnly },
     ],
-    [handlePromptJumpToFloor, handleToggleOpOnly, opOnly],
+    [handleOpenFind, handlePromptJumpToFloor, handleShowOutline, handleToggleOpOnly, opOnly],
   );
 
   const hasBody = Boolean(topic?.content?.trim() || topic?.contentRendered?.trim());
@@ -1206,6 +1303,25 @@ export function TopicDetailContent({
         />
       )}
 
+      {findState && !composerOpen ? (
+        <TopicFindBar
+          colors={colors}
+          query={findState.query}
+          index={findState.index}
+          total={findMatches.length}
+          floor={activeFindMatch?.floor}
+          excerpt={activeFindMatch?.excerpt}
+          hasMorePages={Boolean(hasNextPage)}
+          isLoadingMore={isFetchingNextPage}
+          bottomOffset={bottomSafeInset + 72}
+          onPrev={() => goToFindMatch(findState.index - 1)}
+          onNext={() => goToFindMatch(findState.index + 1)}
+          onEdit={handleOpenFind}
+          onLoadMore={() => void fetchNextPage({ cancelRefetch: false })}
+          onClose={() => setFindState(null)}
+        />
+      ) : null}
+
       {/* Bottom action / reply bar: shows compact Reply + Favorite + Thank until user taps Reply */}
       {showInlineBottomBar ? (
         <TopicComposerBar
@@ -1322,6 +1438,8 @@ export function TopicDetailContent({
         hasReplyDraft={Boolean(replyText.trim())}
         onJumpToFloor={handlePromptJumpToFloor}
         onToggleOpOnly={handleToggleOpOnly}
+        onFind={handleOpenFind}
+        onShowOutline={handleShowOutline}
       />
       {mainBody}
       {useFrostedIosHeader ? (

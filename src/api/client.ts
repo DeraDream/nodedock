@@ -7,6 +7,7 @@ import {
   getNativeCookieHeader,
   syncWebViewCookies,
 } from '@/utils/cookieBridge';
+import { trySilentCloudflareVerify } from '@/services/cloudflareSilentVerify';
 import { logger } from '@/utils/logger';
 
 interface NativeNetworkingModule {
@@ -458,7 +459,41 @@ export interface WebRequestResult {
   finalOrigin: string;
 }
 
+/**
+ * GET 请求遇到 Cloudflare 验证时，先尝试后台静默验证一次，通过后自动重试原请求；
+ * POST 等写操作不自动重放，失败仍按原流程提示。
+ */
+async function withSilentChallengeRetry<T>(
+  method: string,
+  label: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (
+      method !== 'GET' ||
+      !(err instanceof NodeSeekApiError) ||
+      err.code !== 'CHALLENGE_REQUIRED'
+    ) {
+      throw err;
+    }
+    const passed = await trySilentCloudflareVerify(label);
+    if (!passed) throw err;
+    return run();
+  }
+}
+
 export async function requestWebWithMeta(
+  path: string,
+  options: WebRequestOptions = {},
+): Promise<WebRequestResult> {
+  return withSilentChallengeRetry(options.method ?? 'GET', path, () =>
+    requestWebWithMetaOnce(path, options),
+  );
+}
+
+async function requestWebWithMetaOnce(
   path: string,
   options: WebRequestOptions = {},
 ): Promise<WebRequestResult> {
@@ -619,6 +654,15 @@ export interface NodeSeekJsonOptions {
 }
 
 export async function requestNodeSeekJson<T>(
+  path: string,
+  options: NodeSeekJsonOptions = {},
+): Promise<T> {
+  return withSilentChallengeRetry(options.method ?? 'GET', path, () =>
+    requestNodeSeekJsonOnce<T>(path, options),
+  );
+}
+
+async function requestNodeSeekJsonOnce<T>(
   path: string,
   options: NodeSeekJsonOptions = {},
 ): Promise<T> {

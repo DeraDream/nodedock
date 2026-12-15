@@ -75,6 +75,13 @@ export function TabStackLayout() {
         }}
       />
       <Stack.Screen
+        name="read-later"
+        options={{
+          title: '稍后阅读',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
+      <Stack.Screen
         name="storage"
         options={{
           title: '清理缓存',

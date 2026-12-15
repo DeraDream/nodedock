@@ -25,6 +25,7 @@ import { QingboMenuRow } from '@/components/drawer/QingboMenuRow';
 import { styles } from '@/components/drawer/styles';
 import { markDailyCheckinCompleted } from '@/services/autoCheckin';
 import { useAuth } from '@/store/AuthProvider';
+import { useReadLater } from '@/store/readLater';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -68,6 +69,7 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
   const displayStardust =
     myBalance?.stardust ?? myBalance?.gold ?? member?.stardust ?? webSession?.stardust;
   const unreadNotifications = isAuthenticated ? (myBalance?.unreadNotifications ?? 0) : 0;
+  const readLaterCount = useReadLater().items.length;
 
   useEffect(() => {
     if (!hasWebSession || !checkinStatus) return;
@@ -253,6 +255,12 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
             icon="time-outline"
             title="浏览历史"
             onPress={() => closeAndRun(() => router.push('/history'))}
+          />
+          <QingboMenuRow
+            icon="bookmark-outline"
+            title="稍后阅读"
+            badge={readLaterCount > 0 ? String(readLaterCount) : undefined}
+            onPress={() => closeAndRun(() => router.push('/read-later'))}
           />
           <QingboMenuRow
             icon="eye-off-outline"

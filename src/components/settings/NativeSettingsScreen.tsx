@@ -24,6 +24,7 @@ import {
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 import { useQueryClient } from '@tanstack/react-query';
+import * as Clipboard from 'expo-clipboard';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
@@ -53,7 +54,13 @@ import {
 } from '@/services/backgroundNotifications';
 import { formatQuietRange } from '@/services/quietHours';
 import { useAuth } from '@/store/AuthProvider';
-import { setClipboardLinkDetect, setImageWifiOnly, useDevicePrefs } from '@/store/devicePrefs';
+import {
+  setClipboardLinkDetect,
+  setImageWifiOnly,
+  setListSwipeActions,
+  setSilentChallengeVerify,
+  useDevicePrefs,
+} from '@/store/devicePrefs';
 import { useImageService } from '@/store/ImageServiceProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useNodeImageConfig } from '@/store/NodeImageProvider';
@@ -76,6 +83,7 @@ import {
   type PrivacyLockGracePeriod,
 } from '@/utils/cookieBridge';
 import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
+import { SHORTCUT_LINKS } from '@/utils/deepLinks';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -149,7 +157,8 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setContentImageMode,
   } = useAppTheme();
   const { isAuthenticated, webSessionExpired, authMode, logout } = useAuth();
-  const { imageWifiOnly, clipboardLinkDetect } = useDevicePrefs();
+  const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, silentChallengeVerify } =
+    useDevicePrefs();
   const { clearAllModeration, resetEula } = useModeration();
   const { data: member } = useCurrentMember();
   const {
@@ -545,6 +554,21 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               />
             </Toggle>
 
+            <Toggle
+              isOn={listSwipeActions}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                setListSwipeActions(next);
+              }}
+            >
+              <SettingsIconTitle
+                title="列表左滑操作"
+                subtitle="首页和节点列表向左滑：稍后阅读、收藏、标为已读"
+                systemName="hand.draw.fill"
+                color="orange"
+              />
+            </Toggle>
+
             <Picker
               label={
                 <SettingsIconTitle
@@ -618,6 +642,57 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 color="orange"
               />
             </Toggle>
+          </Section>
+
+          {/* MARK: 网络 */}
+          <Section
+            title="网络"
+            footer={
+              <Text>
+                遇到 Cloudflare 安全验证时，先在后台打开一次验证页自动通过，成功后重试刚才的请求。每小时最多尝试 3 次，失败仍会提示你手动验证。
+              </Text>
+            }
+          >
+            <Toggle
+              isOn={silentChallengeVerify}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                setSilentChallengeVerify(next);
+              }}
+            >
+              <SettingsIconTitle
+                title="后台自动完成安全验证"
+                systemName="checkmark.shield.fill"
+                color="teal"
+              />
+            </Toggle>
+          </Section>
+
+          {/* MARK: 快捷指令 */}
+          <Section
+            title="快捷指令"
+            footer={
+              <Text>
+                点一下复制链接。在「快捷指令」App 新建快捷指令，添加「打开 URL」操作并粘贴，即可用 Siri 或主屏幕图标直达。
+              </Text>
+            }
+          >
+            {SHORTCUT_LINKS.map((link) => (
+              <SettingsLinkRow
+                key={link.url}
+                title={link.title}
+                systemName="link"
+                color="indigo"
+                value={link.url.replace('nodedock://', '')}
+                hideChevron
+                onPress={() => {
+                  selectionHaptic();
+                  void Clipboard.setStringAsync(link.url).then(() =>
+                    toastSuccess('已复制', { message: link.description }),
+                  );
+                }}
+              />
+            ))}
           </Section>
 
           {/* MARK: 扩展服务 */}

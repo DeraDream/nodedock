@@ -35,6 +35,8 @@ export interface TopicToolbarsProps {
   hasReplyDraft?: boolean;
   onJumpToFloor?: () => void;
   onToggleOpOnly?: () => void;
+  onFind?: () => void;
+  onShowOutline?: () => void;
 }
 
 export function TopicToolbars({
@@ -64,6 +66,8 @@ export function TopicToolbars({
   hasReplyDraft = false,
   onJumpToFloor,
   onToggleOpOnly,
+  onFind,
+  onShowOutline,
 }: TopicToolbarsProps) {
   const useNativeIosMenu =
     Platform.OS === 'ios' &&
@@ -80,6 +84,16 @@ export function TopicToolbars({
                   {onJumpToFloor ? (
                     <Stack.Toolbar.MenuAction icon="arrow.down.to.line" onPress={onJumpToFloor}>
                       跳到楼层…
+                    </Stack.Toolbar.MenuAction>
+                  ) : null}
+                  {onFind ? (
+                    <Stack.Toolbar.MenuAction icon="magnifyingglass" onPress={onFind}>
+                      帖内查找…
+                    </Stack.Toolbar.MenuAction>
+                  ) : null}
+                  {onShowOutline ? (
+                    <Stack.Toolbar.MenuAction icon="list.bullet.indent" onPress={onShowOutline}>
+                      目录
                     </Stack.Toolbar.MenuAction>
                   ) : null}
                   {onToggleOpOnly ? (

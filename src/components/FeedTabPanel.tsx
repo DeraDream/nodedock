@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import React, { useCallback, useMemo } from 'react';
+import type { LegendListRef } from '@legendapp/list/react-native';
+import React, { useCallback, useMemo, useRef } from 'react';
 import { StyleSheet } from 'react-native';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,9 +9,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTopicsFeed, queryKeys, type TopicSummary } from '@/api';
 import { AdjacentFeedPrefetch } from '@/components/AdjacentFeedPrefetch';
 import { EmptyState } from '@/components/EmptyState';
+import { FeedUpdatesBanner } from '@/components/FeedUpdatesBanner';
 import { ListFooter } from '@/components/ListFooter';
-import { TopicCard } from '@/components/TopicCard';
+import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
+import { useFeedUpdateCheck } from '@/hooks/useFeedUpdateCheck';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
@@ -38,8 +41,10 @@ export function FeedTabPanel({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
+  const listRef = useRef<LegendListRef>(null);
   const {
     data,
+    dataUpdatedAt,
     isLoading,
     isRefetching,
     isFetchingNextPage,
@@ -89,6 +94,18 @@ export function FeedTabPanel({
     });
   }, [data, isTopicHidden, isUserBlocked, isTitleBlocked]);
 
+  const feedUpdates = useFeedUpdateCheck(
+    feedKey,
+    data?.pages[0]?.items,
+    dataUpdatedAt,
+    ready && !onSelectTopic,
+  );
+
+  const handleShowFeedUpdates = useCallback(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    void refetch();
+  }, [refetch]);
+
   const handleOpenTopic = useOpenTopic(onSelectTopic);
 
   const handleOpenNode = (nodeName: string) => {
@@ -101,6 +118,7 @@ export function FeedTabPanel({
 
   const list = (
     <TabLegendList
+      ref={listRef}
       data={topics}
       extraData={selectedTopicId}
       keyExtractor={(item) => String(item.id)}
@@ -113,7 +131,7 @@ export function FeedTabPanel({
       ]}
       refreshControl={refreshControl}
       renderItem={({ item }) => (
-        <TopicCard
+        <SwipeableTopicCard
           topic={item}
           selected={selectedTopicId === item.id}
           onPress={handleOpenTopic}
@@ -157,6 +175,9 @@ export function FeedTabPanel({
   return (
     <>
       {list}
+      {feedUpdates ? (
+        <FeedUpdatesBanner count={feedUpdates} onPress={handleShowFeedUpdates} />
+      ) : null}
       {ready && <AdjacentFeedPrefetch feedKey={feedKey} />}
     </>
   );

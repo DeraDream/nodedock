@@ -47,6 +47,8 @@ export function BlockImage({
   const [failed, setFailed] = useState(false);
   const autoLoadAllowed = useImageAutoLoadAllowed();
   const [forceLoad, setForceLoad] = useState(false);
+  // 每次「点击重试」加一，作为 Image 的 key 强制重新请求（失败结果本身不会进缓存）
+  const [retryCount, setRetryCount] = useState(0);
 
   const isSticker = isNodeSeekStickerUrl(uri);
 
@@ -88,28 +90,44 @@ export function BlockImage({
     }
 
     return (
-      <Pressable
-        onPress={() => {
-          void Haptics.selectionAsync();
-          void openExternalUrl(uri);
-        }}
-        style={({ pressed }) => [
+      <View
+        style={[
           styles.imageFallback,
-          {
-            backgroundColor: colors.surface2,
-            borderColor: colors.divider,
-            opacity: pressed ? 0.7 : 1,
-          },
+          { backgroundColor: colors.surface2, borderColor: colors.divider },
         ]}
       >
-        <Ionicons name="image-outline" size={16} color={colors.textSecondary} />
-        <Text
-          style={[typography.metadata, styles.imageFallbackText, { color: colors.link }]}
-          numberOfLines={1}
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setOverrideUri(null);
+            setRecovering(false);
+            setFailed(false);
+            setRetryCount((n) => n + 1);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="图片加载失败，点击重试"
+          style={({ pressed }) => [styles.retryRow, { opacity: pressed ? 0.6 : 1 }]}
         >
-          {alt || uri}
-        </Text>
-      </Pressable>
+          <Ionicons name="refresh" size={16} color={colors.brand} />
+          <Text
+            style={[typography.metadata, styles.imageFallbackText, { color: colors.textSecondary }]}
+            numberOfLines={1}
+          >
+            {alt ? `${alt} · 加载失败，点击重试` : '图片加载失败，点击重试'}
+          </Text>
+        </Pressable>
+        <Pressable
+          hitSlop={8}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            void openExternalUrl(uri);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="在浏览器中打开图片"
+        >
+          <Ionicons name="open-outline" size={16} color={colors.textTertiary} />
+        </Pressable>
+      </View>
     );
   }
 
@@ -221,6 +239,7 @@ export function BlockImage({
     return (
       <View style={[styles.blockImageWrap, styles.smallImageWrap, frameSize]}>
         <Image
+          key={retryCount}
           source={source}
           style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
           contentFit="contain"
@@ -253,6 +272,7 @@ export function BlockImage({
       ]}
     >
       <Image
+        key={retryCount}
         source={source}
         style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
         contentFit="contain"
@@ -291,6 +311,12 @@ const styles = StyleSheet.create({
   },
   imageFallbackText: {
     flex: 1,
+  },
+  retryRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   wifiPlaceholder: {
     alignSelf: 'stretch',

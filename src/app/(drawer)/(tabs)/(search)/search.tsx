@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import { LegendList } from '@legendapp/list/react-native';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -75,6 +75,23 @@ export default function SearchScreen() {
   const [history, setHistory] = useState<string[]>([]);
   const [visibleNodeCount, setVisibleNodeCount] = useState(NODES_PAGE_SIZE);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  // 深链 / 快捷指令传入的关键词（nodedock://search?q=xxx）。渲染期间同步，避免在 effect 里 setState。
+  const { q: deepLinkQuery } = useLocalSearchParams<{ q?: string }>();
+  const [appliedDeepLinkQuery, setAppliedDeepLinkQuery] = useState<string | undefined>(undefined);
+  if (typeof deepLinkQuery === 'string' && deepLinkQuery !== appliedDeepLinkQuery) {
+    setAppliedDeepLinkQuery(deepLinkQuery);
+    const trimmedDeepLink = deepLinkQuery.trim();
+    if (trimmedDeepLink) {
+      setInputText(trimmedDeepLink);
+      setSubmittedQuery(trimmedDeepLink);
+    }
+  }
+  useEffect(() => {
+    if (appliedDeepLinkQuery?.trim()) {
+      searchBarRef.current?.setText(appliedDeepLinkQuery.trim());
+    }
+  }, [appliedDeepLinkQuery]);
 
   // Track keyboard height purely for bottom padding — avoid iOS automaticallyAdjustKeyboardInsets,
   // which can auto-scroll contentOffset down when a native UISearchBar outside the ScrollView focuses.

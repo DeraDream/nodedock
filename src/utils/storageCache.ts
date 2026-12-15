@@ -28,7 +28,7 @@ const PROTECTED_CACHE_PREFIXES = ['exponentasset-', 'exponentexperiencedata', 'c
 
 const PROTECTED_CACHE_EXTENSIONS = ['.ttf', '.otf', '.woff', '.woff2'];
 
-function isImageCacheEntry(name: string): boolean {
+export function isImageCacheEntry(name: string): boolean {
   const lower = name.toLowerCase();
   return IMAGE_CACHE_PATTERNS.some((pattern) => lower.includes(pattern));
 }

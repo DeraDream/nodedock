@@ -3,6 +3,7 @@ import {
   Form,
   HStack,
   Host,
+  Picker,
   RNHostView,
   Section,
   Spacer,
@@ -12,6 +13,8 @@ import {
   disabled,
   font,
   foregroundStyle,
+  pickerStyle,
+  tag,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 import { useQueryClient } from '@tanstack/react-query';
@@ -23,7 +26,13 @@ import { Alert, StyleSheet, Text as RNText, View } from 'react-native';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SettingsIcon, SettingsIconTitle } from '@/components/settings/SettingsRows';
 import { useAuth } from '@/store/AuthProvider';
+import { enforceImageCacheLimit } from '@/services/imageCacheLimit';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
+import {
+  IMAGE_CACHE_LIMIT_OPTIONS,
+  setImageCacheLimitMB,
+  useDevicePrefs,
+} from '@/store/devicePrefs';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
@@ -54,6 +63,7 @@ export function NativeStorageScreen() {
   );
   const [cleaning, setCleaning] = useState<CleaningTarget>(null);
   const [resettingApp, setResettingApp] = useState(false);
+  const { imageCacheLimitMB } = useDevicePrefs();
 
   const reloadStats = useCallback(() => {
     setBreakdown(inspectAppStorage(queryClient));
@@ -239,6 +249,46 @@ export function NativeStorageScreen() {
                 <Spacer />
               </HStack>
             </Button>
+          </Section>
+
+          <Section
+            title="图片缓存上限"
+            footer={
+              <Text
+                modifiers={[
+                  font({ textStyle: 'footnote' }),
+                  foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                ]}
+              >
+                超过上限时，在启动和切换设置时自动删除最久没用到的图片缓存。
+              </Text>
+            }
+          >
+            <Picker
+              label={
+                <SettingsIconTitle
+                  title="上限"
+                  systemName="externaldrive.badge.timemachine"
+                  color="purple"
+                />
+              }
+              selection={String(imageCacheLimitMB)}
+              onSelectionChange={(next: string) => {
+                void Haptics.selectionAsync();
+                setImageCacheLimitMB(Number(next));
+                void enforceImageCacheLimit().then((freed) => {
+                  if (freed > 0) toastSuccess(`已清理 ${formatBytes(freed)} 旧图片缓存`);
+                  reloadStats();
+                });
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {IMAGE_CACHE_LIMIT_OPTIONS.map((mb) => (
+                <Text key={mb} modifiers={[tag(String(mb))]}>
+                  {mb === 0 ? '不限' : mb >= 1000 ? `${mb / 1000} GB` : `${mb} MB`}
+                </Text>
+              ))}
+            </Picker>
           </Section>
 
           <Section

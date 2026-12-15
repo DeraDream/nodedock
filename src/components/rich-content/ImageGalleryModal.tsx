@@ -22,7 +22,10 @@ import {
 
 import { imageSizeCache, type ImageSize } from '@/components/rich-content/types';
 import { radius, spacing } from '@/theme/tokens';
+import { saveImageToLibrary, shareImage } from '@/services/imageSaving';
 import { openExternalUrl } from '@/utils/externalLink';
+import { showActionMenu } from '@/utils/moderationActions';
+import { toastError, toastSuccess } from '@/utils/toast';
 import { buildNodeSeekImageSource, useNodeSeekCookieVersion } from '@/utils/nodeseekImage';
 
 const THUMB_SIZE = 48;
@@ -168,13 +171,39 @@ export function ImageGalleryModal({
               hitSlop={10}
               onPress={() => {
                 const target = activeUri;
-                onClose();
-                void openExternalUrl(target);
+                void Haptics.selectionAsync();
+                showActionMenu(undefined, undefined, [
+                  {
+                    label: '保存到相册',
+                    onPress: () => {
+                      saveImageToLibrary(target)
+                        .then(() => toastSuccess('已保存到相册'))
+                        .catch((err: unknown) =>
+                          toastError('保存失败', err instanceof Error ? err.message : undefined),
+                        );
+                    },
+                  },
+                  {
+                    label: '分享',
+                    onPress: () => {
+                      shareImage(target).catch((err: unknown) =>
+                        toastError('分享失败', err instanceof Error ? err.message : undefined),
+                      );
+                    },
+                  },
+                  {
+                    label: '在浏览器中打开',
+                    onPress: () => {
+                      onClose();
+                      void openExternalUrl(target);
+                    },
+                  },
+                ]);
               }}
-              accessibilityLabel="在浏览器中打开图片"
+              accessibilityLabel="图片操作：保存、分享"
               style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.7 : 1 }]}
             >
-              <Ionicons name="open-outline" size={20} color="#FFFFFF" />
+              <Ionicons name="ellipsis-horizontal" size={20} color="#FFFFFF" />
             </Pressable>
           ) : (
             <View style={styles.iconBtnPlaceholder} />

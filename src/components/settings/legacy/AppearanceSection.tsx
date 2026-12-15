@@ -7,7 +7,13 @@ import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
 
 import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
-import { setClipboardLinkDetect, setImageWifiOnly, useDevicePrefs } from '@/store/devicePrefs';
+import {
+  setClipboardLinkDetect,
+  setImageWifiOnly,
+  setListSwipeActions,
+  setSilentChallengeVerify,
+  useDevicePrefs,
+} from '@/store/devicePrefs';
 import type {
   ContentImageMode,
   ExternalLinkMode,
@@ -504,7 +510,8 @@ export function AppearanceSection({
 }
 
 function DevicePrefSwitches({ colors }: { colors: AppColors }) {
-  const { imageWifiOnly, clipboardLinkDetect } = useDevicePrefs();
+  const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, silentChallengeVerify } =
+    useDevicePrefs();
   const rows = [
     {
       key: 'wifi',
@@ -517,6 +524,18 @@ function DevicePrefSwitches({ colors }: { colors: AppColors }) {
       title: '识别剪贴板中的帖子链接',
       value: clipboardLinkDetect,
       onChange: setClipboardLinkDetect,
+    },
+    {
+      key: 'swipe',
+      title: '列表左滑操作',
+      value: listSwipeActions,
+      onChange: setListSwipeActions,
+    },
+    {
+      key: 'silent',
+      title: '后台自动完成安全验证',
+      value: silentChallengeVerify,
+      onChange: setSilentChallengeVerify,
     },
   ];
   return (

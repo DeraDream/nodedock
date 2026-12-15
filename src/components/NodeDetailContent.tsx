@@ -10,7 +10,7 @@ import { useNodeDetail, useNodeTopics, type TopicSummary } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { SafeScreen } from '@/components/SafeScreen';
-import { TopicCard } from '@/components/TopicCard';
+import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
@@ -161,7 +161,7 @@ export function NodeDetailContent({
       }
       refreshControl={refreshControl}
       renderItem={({ item }) => (
-        <TopicCard
+        <SwipeableTopicCard
           topic={item}
           selected={selectedTopicId === item.id}
           onPress={handleOpenTopic}

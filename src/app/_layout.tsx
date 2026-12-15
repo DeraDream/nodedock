@@ -12,10 +12,12 @@ import { isAbortError, NodeSeekApiError } from '@/api';
 import { AgreementGate } from '@/components/AgreementGate';
 import { Base64DecodeHost } from '@/components/Base64DecodeModal';
 import { ClipboardLinkDetector } from '@/components/ClipboardLinkDetector';
+import { CloudflareSilentVerifier } from '@/components/CloudflareSilentVerifier';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
 import { useDuo } from '@/hooks/useDuo';
 import { useNetworkRecovery } from '@/hooks/useNetworkRecovery';
 import { useAutoCheckin } from '@/services/autoCheckin';
+import { useImageCacheLimitOnLaunch } from '@/services/imageCacheLimit';
 import { useNotificationResponseHandler } from '@/services/backgroundNotifications';
 import { useOneTimeStoreReviewPrompt } from '@/services/storeReview';
 import { AuthProvider } from '@/store/AuthProvider';
@@ -24,6 +26,7 @@ import { HomeTabsProvider } from '@/store/HomeTabsProvider';
 import { ImageServiceProvider } from '@/store/ImageServiceProvider';
 import { NodeImageProvider } from '@/store/NodeImageProvider';
 import { ModerationProvider } from '@/store/ModerationProvider';
+import { ReadLaterProvider } from '@/store/readLater';
 import { AppThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 import { useHotTopicsWidgetSync, useNodeTopicsWidgetSync } from '@/widgets';
 
@@ -45,6 +48,7 @@ function AppBackgroundEffects() {
   useNodeTopicsWidgetSync();
   useNotificationResponseHandler();
   useOneTimeStoreReviewPrompt();
+  useImageCacheLimitOnLaunch();
   return null;
 }
 
@@ -173,6 +177,7 @@ function RootNavigator() {
       </Stack>
       <Base64DecodeHost />
       <NodeSeekWebActionHost />
+      <CloudflareSilentVerifier />
       <AgreementGate />
       <ClipboardLinkDetector />
       <AppBackgroundEffects />
@@ -220,17 +225,19 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <BrowsingHistoryProvider>
-              <HomeTabsProvider>
-                <ImageServiceProvider>
-                  <NodeImageProvider>
-                    <ModerationProvider>
-                      <AppThemeProvider>
-                        <RootNavigator />
-                      </AppThemeProvider>
-                    </ModerationProvider>
-                  </NodeImageProvider>
-                </ImageServiceProvider>
-              </HomeTabsProvider>
+              <ReadLaterProvider>
+                <HomeTabsProvider>
+                  <ImageServiceProvider>
+                    <NodeImageProvider>
+                      <ModerationProvider>
+                        <AppThemeProvider>
+                          <RootNavigator />
+                        </AppThemeProvider>
+                      </ModerationProvider>
+                    </NodeImageProvider>
+                  </ImageServiceProvider>
+                </HomeTabsProvider>
+              </ReadLaterProvider>
             </BrowsingHistoryProvider>
           </AuthProvider>
         </QueryClientProvider>
