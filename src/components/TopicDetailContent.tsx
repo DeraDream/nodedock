@@ -47,7 +47,8 @@ import { TopicHeaderBackdrop } from '@/components/TopicHeaderBackdrop';
 import { createHeaderTitleModeStore, TopicHeaderTitle } from '@/components/TopicHeaderTitle';
 import { TopicComposerBar } from '@/components/topic-detail/TopicComposerBar';
 import { TopicEmbeddedHeader } from '@/components/topic-detail/TopicEmbeddedHeader';
-import { RestorePositionBanner } from '@/components/topic-detail/RestorePositionBanner';
+import { NewRepliesDivider } from '@/components/topic-detail/NewRepliesDivider';
+import { ReadingBanners } from '@/components/topic-detail/ReadingBanners';
 import { TopicFindBar } from '@/components/topic-detail/TopicFindBar';
 import { TopicHeader } from '@/components/topic-detail/TopicHeader';
 import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
@@ -58,6 +59,8 @@ import { useInitialFloorJump } from '@/components/topic-detail/useInitialFloorJu
 import { useInTopicFind } from '@/components/topic-detail/useInTopicFind';
 import { useOpOnlyAutoLoad, useOpOnlyFilter } from '@/components/topic-detail/useOpOnlyFilter';
 import { useReadingPosition } from '@/components/topic-detail/useReadingPosition';
+import { useReplyHighlight } from '@/components/topic-detail/useReplyHighlight';
+import { useReadingProgress } from '@/components/topic-detail/useReadingProgress';
 import {
   promptWebLoginForAction,
   useTopicActions,
@@ -84,7 +87,7 @@ import {
   type NodeSeekStickerItem,
   type TextSelectionRange,
 } from '@/utils/nodeseekStickers';
-import { buildReplyQuotesMap, type QuotedReply } from '@/utils/replyQuotes';
+import { buildReplyQuotesMap } from '@/utils/replyQuotes';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -170,7 +173,6 @@ export function TopicDetailContent({
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
   const [encodeModalOpen, setEncodeModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<EditContentModalTarget | null>(null);
-  const [highlightedReplyId, setHighlightedReplyId] = useState<number | null>(null);
   const [collapsedThreadIds, setCollapsedThreadIds] = useState<Set<number>>(() => new Set());
   const [replyDraftReadyKey, setReplyDraftReadyKey] = useState<string | null>(null);
   const { promptFloor, promptText, floorPromptElement } = useFloorPrompt();
@@ -181,14 +183,13 @@ export function TopicDetailContent({
     setComposerOpen(false);
     setStickerPanelOpen(false);
     setEditTarget(null);
-    setHighlightedReplyId(null);
     setCollapsedThreadIds(new Set());
   }
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const replySelectionRef = useRef<TextSelectionRange | null>(null);
   const listRef = useRef<LegendListRef>(null);
   const { opOnly, toggleOpOnly } = useOpOnlyFilter(topicId, listRef);
-  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { highlightedReplyId, flashHighlightReply, handlePressQuotedReply } = useReplyHighlight(topicId, listRef);
   const submittingReplyRef = useRef(false);
   const recordedTopicIdRef = useRef<number | null>(null);
 
@@ -243,14 +244,6 @@ export function TopicDetailContent({
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [topicId]);
-
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current) {
-        clearTimeout(highlightTimerRef.current);
-      }
-    };
-  }, []);
 
   const keyboard = useAnimatedKeyboard();
   const bottomSafeInset = Math.max(insets.bottom, spacing.sm);
@@ -675,33 +668,8 @@ export function TopicDetailContent({
     [replyDisplayMode, setReplyDisplayMode],
   );
 
-  const handlePressQuotedReply = useCallback((quoted: QuotedReply) => {
-    listRef.current?.scrollToIndex({
-      index: quoted.listIndex,
-      animated: true,
-      viewPosition: 0.2,
-    });
-    setHighlightedReplyId(quoted.reply.id);
-    if (highlightTimerRef.current) {
-      clearTimeout(highlightTimerRef.current);
-    }
-    highlightTimerRef.current = setTimeout(() => {
-      setHighlightedReplyId((curr) => (curr === quoted.reply.id ? null : curr));
-    }, 1400);
-  }, []);
-
-  const flashHighlightReply = useCallback((replyId: number) => {
-    setHighlightedReplyId(replyId);
-    if (highlightTimerRef.current) {
-      clearTimeout(highlightTimerRef.current);
-    }
-    highlightTimerRef.current = setTimeout(() => {
-      setHighlightedReplyId((curr) => (curr === replyId ? null : curr));
-    }, 1400);
-  }, []);
-
   // MARK: 跳到楼层 / 恢复阅读位置 / 只看楼主 / 帖内查找（逻辑在 topic-detail/ 下的 hooks 中）
-  const { requestJumpToFloor, handlePromptJumpToFloor, pendingJumpRef, settled } = useFloorJump({
+  const { requestJumpToFloor, handlePromptJumpToFloor, pendingJumpRef, settled, activeJump, cancelJump } = useFloorJump({
     topicId,
     listRef,
     displayRows,
@@ -725,11 +693,12 @@ export function TopicDetailContent({
   });
 
   const displayFloors = useMemo(() => displayRows.map((row) => row.floor), [displayRows]);
+  const topicReady = Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated;
   const { restoreFloor, jumpToRestoreFloor, dismissRestore, handleViewableItemsChanged } =
     useReadingPosition({
       accountKey,
       topicId,
-      ready: Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated,
+      ready: topicReady,
       hasFirstReplies: replies.length > 0,
       floors: displayFloors,
       pendingJumpRef,
@@ -741,14 +710,25 @@ export function TopicDetailContent({
   useInitialFloorJump({
     topicId,
     initialFloor,
-    ready:
-      Boolean(topic) &&
-      !isTopicPreview &&
-      topic?.id === topicId &&
-      !isTopicModerated &&
-      replies.length > 0,
+    ready: topicReady && replies.length > 0,
     requestJumpToFloor,
   });
+
+  // 再进帖子直达新回复：分界线 + 「有 N 条新回复」
+  const reading = useReadingProgress({
+    accountKey,
+    topicId,
+    ready: topicReady,
+    opOnly,
+    totalReplies: topic?.replies ?? 0,
+    floors: displayFloors,
+    requestJumpToFloor,
+    onViewableItemsChanged: handleViewableItemsChanged,
+  });
+  const listExtra = useMemo(
+    () => ({ base: listExtraData, divider: reading.divider }),
+    [listExtraData, reading.divider],
+  );
 
   const {
     findState,
@@ -996,10 +976,10 @@ export function TopicDetailContent({
           key={topicId}
           ref={listRef}
           data={displayRows}
-          extraData={listExtraData}
+          extraData={listExtra}
           keyExtractor={(item) => `${effectiveDisplayMode}-${item.reply.id}`}
           maintainVisibleContentPosition={effectiveDisplayMode === 'thread'}
-          onViewableItemsChanged={handleViewableItemsChanged}
+          onViewableItemsChanged={reading.onViewableItemsChanged}
           viewabilityConfig={VIEWABILITY_CONFIG}
           estimatedItemSize={96}
           recycleItems
@@ -1019,37 +999,42 @@ export function TopicDetailContent({
           ]}
           refreshControl={refreshControl}
           renderItem={({ item }) => (
-            <ReplyItem
-              reply={item.reply}
-              floor={item.floor}
-              isOp={Boolean(
-                topic?.member?.username && item.reply.member.username === topic.member.username,
-              )}
-              isThanked={Boolean(item.reply.thanked) || thankedReplySet.has(item.reply.id)}
-              thanksCount={Math.max(
-                item.reply.thanks ?? 0,
-                actionState?.replyThanksMap?.[item.reply.id] ?? 0,
-              )}
-              quotedReplies={quotedRepliesMap?.get(item.reply.id)}
-              threadRow={item.threadRow}
-              onToggleThreadCollapse={handleToggleThreadCollapse}
-              isHighlighted={highlightedReplyId === item.reply.id}
-              onPressQuotedReply={handlePressQuotedReply}
-              onReplyToUser={handleReplyToUser}
-              onThankReply={handleThankReply}
-              canEdit={isSelfReply(item.reply) && !topic?.isLocked}
-              isSelf={isSelfReply(item.reply)}
-              onEditReply={handleOpenEditReply}
-              onPressMember={handleOpenMember}
-              onMore={handleReplyMore}
-              onCopyReply={handleCopyReplyContent}
-              onReportReply={handleReportReplyWithReason}
-              onBlockAuthor={handleBlockReplyAuthor}
-              onLongPress={handleReplyMore}
-            />
+            <>
+              {reading.divider?.dividerFloor === item.floor ? (
+                <NewRepliesDivider colors={colors} count={reading.divider.count} />
+              ) : null}
+              <ReplyItem
+                reply={item.reply}
+                floor={item.floor}
+                isOp={Boolean(
+                  topic?.member?.username && item.reply.member.username === topic.member.username,
+                )}
+                isThanked={Boolean(item.reply.thanked) || thankedReplySet.has(item.reply.id)}
+                thanksCount={Math.max(
+                  item.reply.thanks ?? 0,
+                  actionState?.replyThanksMap?.[item.reply.id] ?? 0,
+                )}
+                quotedReplies={quotedRepliesMap?.get(item.reply.id)}
+                threadRow={item.threadRow}
+                onToggleThreadCollapse={handleToggleThreadCollapse}
+                isHighlighted={highlightedReplyId === item.reply.id}
+                onPressQuotedReply={handlePressQuotedReply}
+                onReplyToUser={handleReplyToUser}
+                onThankReply={handleThankReply}
+                canEdit={isSelfReply(item.reply) && !topic?.isLocked}
+                isSelf={isSelfReply(item.reply)}
+                onEditReply={handleOpenEditReply}
+                onPressMember={handleOpenMember}
+                onMore={handleReplyMore}
+                onCopyReply={handleCopyReplyContent}
+                onReportReply={handleReportReplyWithReason}
+                onBlockAuthor={handleBlockReplyAuthor}
+                onLongPress={handleReplyMore}
+              />
+            </>
           )}
           onEndReached={() => {
-            if (opOnlyCapped) return; // 只看楼主：自动加载额度用完，等用户点「加载更多」
+            if (opOnlyCapped) return; // 只看楼主：自动加载额度用完，等用户点「继续加载楼主回复」
             if (hasNextPage && !isFetchingNextPage && !isRefetchingReplies && !repliesError) {
               void fetchNextPage({ cancelRefetch: false });
             }
@@ -1072,7 +1057,7 @@ export function TopicDetailContent({
                   icon="person-outline"
                   title="已加载的回复里还没有楼主的"
                   description="后面还有更多回复"
-                  actionLabel="加载更多"
+                  actionLabel="继续加载楼主回复"
                   onAction={loadMoreOpOnly}
                 />
               ) : hasNextPage ? (
@@ -1095,22 +1080,25 @@ export function TopicDetailContent({
               hasMore={Boolean(hasNextPage)}
               hasItems={displayRows.length > 0}
               endLabel={opOnly ? '已加载楼主的全部回复' : '已加载全部回复'}
-              actionLabel={opOnlyCapped ? '加载更多' : undefined}
+              actionLabel={opOnlyCapped ? '继续加载楼主回复' : undefined}
               onAction={opOnlyCapped ? loadMoreOpOnly : undefined}
             />
           }
         />
       )}
 
-      {restoreFloor !== null && !findState ? (
-        <RestorePositionBanner
-          colors={colors}
-          floor={restoreFloor}
-          topOffset={embedded ? spacing.sm : insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT + spacing.sm}
-          onPress={jumpToRestoreFloor}
-          onDismiss={dismissRestore}
-        />
-      ) : null}
+      <ReadingBanners
+        colors={colors}
+        bottomOffset={bottomSafeInset + 72}
+        hidden={Boolean(findState) || composerOpen}
+        restoreFloor={restoreFloor}
+        activeJump={activeJump}
+        loadedPages={repliesData?.pages.length ?? 0}
+        newReplies={reading.newReplies}
+        onRestore={jumpToRestoreFloor}
+        onDismissRestore={dismissRestore}
+        onCancelJump={cancelJump}
+      />
 
       {findState && !composerOpen ? (
         <TopicFindBar

@@ -20,5 +20,5 @@ export interface JumpSettled {
   seq: number;
   floor: number;
   reason: JumpReason;
-  outcome: 'found' | 'capped' | 'end';
+  outcome: 'found' | 'capped' | 'end' | 'error';
 }

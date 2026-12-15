@@ -5,8 +5,10 @@
 
 /** 一次跳转（用户跳楼层、点「上次读到」提示）最多连续加载的页数。再点一次会继续。 */
 export const MAX_JUMP_PAGE_FETCHES = 10;
-/** 跳转时两次翻页请求之间的最小间隔。 */
+/** 跳转时两次翻页请求之间的最小间隔（要求至少 600ms）。 */
 export const JUMP_FETCH_SPACING_MS = 700;
+/** 只看楼主自动加载时，两次翻页请求之间的最小间隔（要求至少 600ms）。 */
+export const OP_ONLY_FETCH_SPACING_MS = 700;
 /** 只看楼主时，筛选结果少于该数量会自动继续加载下一页。 */
 export const OP_ONLY_MIN_ROWS = 20;
 /** 只看楼主时，不用点击就自动连续加载的最多页数；超过后显示「加载更多」。 */
@@ -17,13 +19,34 @@ export function findRowIndexForFloor(floors: readonly number[], target: number):
   return floors.findIndex((floor) => floor >= target);
 }
 
+export type LoadErrorKind = 'rate-limited' | 'challenge' | 'other';
+
+/**
+ * 翻页出错时的类型。频率限制（RATE_LIMITED）和 Cloudflare 验证（CHALLENGE_REQUIRED）
+ * 要立即停止所有自动加载，不再重试；其他错误同样停止，但提示不同。没有错误返回 null。
+ */
+export function getLoadErrorKind(error: unknown): LoadErrorKind | null {
+  if (!error) return null;
+  const code =
+    typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
+  if (code === 'RATE_LIMITED') return 'rate-limited';
+  if (code === 'CHALLENGE_REQUIRED') return 'challenge';
+  return 'other';
+}
+
+/** 距离下一次允许请求还要等多少毫秒（0 表示可以立即请求）。 */
+export function fetchDelayMs(now: number, lastFetchAt: number, spacingMs: number): number {
+  if (!lastFetchAt) return 0;
+  return Math.max(0, spacingMs - (now - lastFetchAt));
+}
+
 export type JumpStep =
   | { type: 'scroll-top' }
   | { type: 'scroll'; index: number }
   | { type: 'idle' }
   | { type: 'fetch' }
   | { type: 'wait'; ms: number }
-  | { type: 'give-up'; reason: 'cap' | 'end' };
+  | { type: 'give-up'; reason: 'cap' | 'end' | 'error' };
 
 export interface JumpStepInput {
   floors: readonly number[];
@@ -47,7 +70,9 @@ export function planJumpStep(input: JumpStepInput): JumpStep {
   if (input.targetFloor <= 0) return { type: 'scroll-top' };
   const index = findRowIndexForFloor(input.floors, input.targetFloor);
   if (index >= 0) return { type: 'scroll', index };
-  if (!input.hasNextPage || input.hasError) return { type: 'give-up', reason: 'end' };
+  // 出错（含频率限制 / 验证）：立刻放弃，不再重试
+  if (input.hasError) return { type: 'give-up', reason: 'error' };
+  if (!input.hasNextPage) return { type: 'give-up', reason: 'end' };
   if (input.isFetching) return { type: 'idle' };
   if (input.fetches >= maxFetches) return { type: 'give-up', reason: 'cap' };
   const elapsed = input.now - input.lastFetchAt;

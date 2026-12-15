@@ -1,9 +1,12 @@
 import {
   decideRestore,
   findRowIndexForFloor,
+  fetchDelayMs,
+  getLoadErrorKind,
   isOpOnlyAutoLoadCapped,
   JUMP_FETCH_SPACING_MS,
   MAX_JUMP_PAGE_FETCHES,
+  OP_ONLY_FETCH_SPACING_MS,
   OP_ONLY_MAX_AUTO_FETCHES,
   OP_ONLY_MIN_ROWS,
   planJumpStep,
@@ -23,6 +26,11 @@ const base: JumpStepInput = {
 };
 
 describe('请求上限常量', () => {
+  it('自动加载间隔不少于 600ms', () => {
+    expect(JUMP_FETCH_SPACING_MS).toBeGreaterThanOrEqual(600);
+    expect(OP_ONLY_FETCH_SPACING_MS).toBeGreaterThanOrEqual(600);
+  });
+
   it('跳转最多 10 页、间隔 700ms；只看楼主自动加载最多 5 页', () => {
     expect(MAX_JUMP_PAGE_FETCHES).toBe(10);
     expect(JUMP_FETCH_SPACING_MS).toBe(700);
@@ -66,7 +74,7 @@ describe('planJumpStep', () => {
       type: 'give-up',
       reason: 'end',
     });
-    expect(planJumpStep({ ...base, hasError: true })).toEqual({ type: 'give-up', reason: 'end' });
+    expect(planJumpStep({ ...base, hasError: true })).toEqual({ type: 'give-up', reason: 'error' });
   });
 
   it('模拟一次跳转：最多请求 10 次，每次间隔足够', () => {
@@ -145,5 +153,35 @@ describe('只看楼主自动加载', () => {
         rowCount: OP_ONLY_MIN_ROWS,
       }),
     ).toBe(false);
+  });
+});
+
+describe('出错时立即停止（频率限制 / 验证）', () => {
+  it('getLoadErrorKind 区分错误类型', () => {
+    expect(getLoadErrorKind(null)).toBeNull();
+    expect(getLoadErrorKind(undefined)).toBeNull();
+    expect(getLoadErrorKind({ code: 'RATE_LIMITED' })).toBe('rate-limited');
+    expect(getLoadErrorKind({ code: 'CHALLENGE_REQUIRED' })).toBe('challenge');
+    expect(getLoadErrorKind(new Error('boom'))).toBe('other');
+  });
+
+  it('出错后不再发请求，即使间隔已满足、还有下一页、没达到上限', () => {
+    const step = planJumpStep({ ...base, hasError: true, fetches: 1, lastFetchAt: 0 });
+    expect(step).toEqual({ type: 'give-up', reason: 'error' });
+  });
+
+  it('出错时如果目标楼层已经加载，仍然可以滚动过去', () => {
+    expect(planJumpStep({ ...base, hasError: true, targetFloor: 3 })).toEqual({
+      type: 'scroll',
+      index: 2,
+    });
+  });
+});
+
+describe('fetchDelayMs', () => {
+  it('第一次请求立即执行，之后按间隔等待', () => {
+    expect(fetchDelayMs(1000, 0, 700)).toBe(0);
+    expect(fetchDelayMs(1000, 800, 700)).toBe(500);
+    expect(fetchDelayMs(1600, 800, 700)).toBe(0);
   });
 });

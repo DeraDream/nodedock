@@ -8,7 +8,7 @@ import type {
   JumpSettled,
   PendingJump,
 } from '@/components/topic-detail/types';
-import { planJumpStep } from '@/utils/floorJump';
+import { getLoadErrorKind, planJumpStep } from '@/utils/floorJump';
 import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
 
 interface FloorJumpOptions {
@@ -30,6 +30,8 @@ interface FloorJumpOptions {
  * 找不到就加载下一页，但有两道限制（见 utils/floorJump）：
  * 一次跳转最多连续加载 MAX_JUMP_PAGE_FETCHES 页，且相邻两次请求至少间隔 JUMP_FETCH_SPACING_MS。
  * 到上限后停下并提示，用户再次跳转会继续加载。
+ * 遇到频率限制 / Cloudflare 验证等错误立即停止，不再重试。
+ * activeJump 是正在加载中的跳转（给界面显示进度），cancelJump 可以随时取消。
  */
 export function useFloorJump({
   topicId,
@@ -49,6 +51,12 @@ export function useFloorJump({
   const settledSeqRef = useRef(0);
   const [settled, setSettled] = useState<JumpSettled | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [activeJump, setActiveJump] = useState<PendingJump | null>(null);
+  const [prevTopicId, setPrevTopicId] = useState(topicId);
+  if (prevTopicId !== topicId) {
+    setPrevTopicId(topicId);
+    setActiveJump(null);
+  }
 
   useEffect(() => {
     pendingJumpRef.current = null;
@@ -64,6 +72,7 @@ export function useFloorJump({
     if (!pending) return;
     const settle = (outcome: JumpSettled['outcome']) => {
       pendingJumpRef.current = null;
+      setActiveJump(null);
       settledSeqRef.current += 1;
       setSettled({
         seq: settledSeqRef.current,
@@ -97,6 +106,7 @@ export function useFloorJump({
         return;
       case 'fetch':
         pending.fetches += 1;
+        setActiveJump({ ...pending });
         lastFetchAtRef.current = Date.now();
         void fetchNextPage({ cancelRefetch: false });
         return;
@@ -125,22 +135,32 @@ export function useFloorJump({
         return;
       }
       case 'give-up': {
-        settle(step.reason === 'cap' ? 'capped' : 'end');
+        settle(step.reason === 'cap' ? 'capped' : step.reason === 'error' ? 'error' : 'end');
         const last = displayRows[displayRows.length - 1];
-        if (step.reason === 'cap') {
-          const message = `已加载到 #${last?.floor ?? 0}，还没到 #${pending.floor}`;
-          if (pending.reason === 'user') {
-            if (last) {
-              listRef.current?.scrollToIndex({
-                index: displayRows.length - 1,
-                animated: true,
-                viewPosition: 0.08,
-              });
-            }
-            toastInfo(message, '再次跳转会继续往后加载');
+        if (step.reason === 'error') {
+          // 频率限制 / 验证 / 其他错误：已经停止，不再自动重试
+          const kind = getLoadErrorKind(repliesError);
+          if (kind === 'rate-limited') {
+            toastError('触发频率限制，已停止加载', '请稍等一会儿再试');
+          } else if (kind === 'challenge') {
+            toastError('需要先通过 Cloudflare 验证，已停止加载', '验证后再试');
           } else {
-            toastInfo(message, '再点一次上方提示会继续加载');
+            toastError('加载失败，已停止', '请检查网络后重试');
           }
+          return;
+        }
+        if (step.reason === 'cap') {
+          if (last) {
+            listRef.current?.scrollToIndex({
+              index: displayRows.length - 1,
+              animated: true,
+              viewPosition: 0.08,
+            });
+          }
+          toastInfo(
+            '楼层较远，请继续向下浏览',
+            `已加载到 #${last?.floor ?? 0}，还没到 #${pending.floor}`,
+          );
           return;
         }
         if (pending.reason === 'user') {
@@ -181,10 +201,21 @@ export function useFloorJump({
   const requestJumpToFloor = useCallback(
     (floor: number, reason: JumpReason) => {
       pendingJumpRef.current = { floor, reason, fetches: 0 };
+      setActiveJump({ floor, reason, fetches: 0 });
       requestAnimationFrame(resolvePendingJump);
     },
     [resolvePendingJump],
   );
+
+  /** 取消正在进行的跳转（已发出的那一页请求会照常完成）。 */
+  const cancelJump = useCallback(() => {
+    if (!pendingJumpRef.current) return;
+    pendingJumpRef.current = null;
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = null;
+    setActiveJump(null);
+    toastInfo('已取消加载');
+  }, []);
 
   const handlePromptJumpToFloor = useCallback(() => {
     void Haptics.selectionAsync();
@@ -193,5 +224,12 @@ export function useFloorJump({
     });
   }, [promptFloor, requestJumpToFloor]);
 
-  return { requestJumpToFloor, handlePromptJumpToFloor, pendingJumpRef, settled };
+  return {
+    requestJumpToFloor,
+    handlePromptJumpToFloor,
+    pendingJumpRef,
+    settled,
+    activeJump,
+    cancelJump,
+  };
 }
