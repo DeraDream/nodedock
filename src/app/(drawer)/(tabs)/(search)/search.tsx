@@ -27,6 +27,7 @@ import {
 import { EmptyState } from '@/components/EmptyState';
 import { FilterPills, type FilterPillOption } from '@/components/FilterPills';
 import { MemberSearchResults } from '@/components/search/MemberSearchResults';
+import { TopicLinkResultRow } from '@/components/search/TopicLinkResultRow';
 import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { SafeScreen } from '@/components/SafeScreen';
@@ -40,6 +41,11 @@ import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/stor
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { formatCount } from '@/utils/format';
+import {
+  buildTopicLinkParams,
+  getSearchTopicLinkTarget,
+  type SearchTopicLinkTarget,
+} from '@/utils/searchTopicLink';
 
 type SearchScope = 'sumup' | 'created' | 'nodes' | 'users';
 
@@ -177,6 +183,14 @@ export default function SearchScreen() {
   const sortMode: SearchSortMode = scope === 'created' ? 'created' : 'sumup';
   const activeQuery = inputText.trim() ? submittedQuery.trim() : '';
   const directTopicId = useMemo(() => extractTopicId(activeQuery), [activeQuery]);
+  // 搜索框里是 NodeSeek 帖子链接时，结果最上方给出「打开帖子」入口；按输入内容即时判断
+  const linkTarget = useMemo(() => getSearchTopicLinkTarget(inputText), [inputText]);
+
+  const openLinkTarget = useCallback((target: SearchTopicLinkTarget) => {
+    void Haptics.selectionAsync();
+    Keyboard.dismiss();
+    router.push({ pathname: '/topic/[id]', params: buildTopicLinkParams(target) });
+  }, []);
 
   const {
     data: topicsData,
@@ -320,6 +334,13 @@ export default function SearchScreen() {
         }}
         onSearchButtonPress={(event) => {
           const text = event.nativeEvent.text;
+          const target = getSearchTopicLinkTarget(text);
+          if (target) {
+            // 帖子链接：直接打开帖子，不搜索，也不写入搜索历史
+            setInputText(text);
+            openLinkTarget(target);
+            return;
+          }
           setInputText(text);
           recordSearch(text);
         }}
@@ -527,7 +548,16 @@ export default function SearchScreen() {
           query={activeQuery}
           bottomPadding={bottomPadding}
           header={
-            <FilterPills options={SEARCH_SCOPES} selectedKey={scope} onSelect={handleSelectScope} />
+            <View>
+              <FilterPills
+                options={SEARCH_SCOPES}
+                selectedKey={scope}
+                onSelect={handleSelectScope}
+              />
+              {linkTarget ? (
+                <TopicLinkResultRow target={linkTarget} onPress={openLinkTarget} />
+              ) : null}
+            </View>
           }
         />
       ) : scope === 'nodes' ? (
@@ -541,7 +571,16 @@ export default function SearchScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.listContent, { paddingBottom: bottomPadding }]}
           ListHeaderComponent={
-            <FilterPills options={SEARCH_SCOPES} selectedKey={scope} onSelect={handleSelectScope} />
+            <View>
+              <FilterPills
+                options={SEARCH_SCOPES}
+                selectedKey={scope}
+                onSelect={handleSelectScope}
+              />
+              {linkTarget ? (
+                <TopicLinkResultRow target={linkTarget} onPress={openLinkTarget} />
+              ) : null}
+            </View>
           }
           refreshControl={nodesPullRefresh.refreshControl}
           renderItem={({ item }) => (
@@ -594,7 +633,9 @@ export default function SearchScreen() {
                 selectedKey={scope}
                 onSelect={handleSelectScope}
               />
-              {directTopicId > 0 ? (
+              {linkTarget ? (
+                <TopicLinkResultRow target={linkTarget} onPress={openLinkTarget} />
+              ) : directTopicId > 0 ? (
                 <Pressable
                   onPress={() => handleOpenTopic(directTopicId)}
                   style={({ pressed }) => [

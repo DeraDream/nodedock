@@ -54,6 +54,7 @@ import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
 import { styles } from '@/components/topic-detail/styles';
 import type { DisplayRow } from '@/components/topic-detail/types';
 import { useFloorJump } from '@/components/topic-detail/useFloorJump';
+import { useInitialFloorJump } from '@/components/topic-detail/useInitialFloorJump';
 import { useInTopicFind } from '@/components/topic-detail/useInTopicFind';
 import { useOpOnlyAutoLoad, useOpOnlyFilter } from '@/components/topic-detail/useOpOnlyFilter';
 import { useReadingPosition } from '@/components/topic-detail/useReadingPosition';
@@ -102,6 +103,8 @@ const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 40, minimumViewTime: 2
 
 export interface TopicDetailContentProps {
   topicId: number;
+  /** 打开后要定位到的楼层（例如搜索框粘贴的带楼层链接）；走跳楼层逻辑。 */
+  initialFloor?: number | null;
   /** Render inside the right pane of iPhone Duo split view (no Stack.Screen / outer SafeScreen). */
   embedded?: boolean;
   /** Optional back handler when drilled down inside an embedded split pane (e.g. Nodes -> Node -> Topic). */
@@ -111,6 +114,7 @@ export interface TopicDetailContentProps {
 
 export function TopicDetailContent({
   topicId,
+  initialFloor = null,
   embedded = false,
   onEmbeddedBack,
   embeddedBackLabel,
@@ -731,7 +735,20 @@ export function TopicDetailContent({
       pendingJumpRef,
       requestJumpToFloor,
       settled,
+      skipRestore: Boolean(initialFloor),
     });
+
+  useInitialFloorJump({
+    topicId,
+    initialFloor,
+    ready:
+      Boolean(topic) &&
+      !isTopicPreview &&
+      topic?.id === topicId &&
+      !isTopicModerated &&
+      replies.length > 0,
+    requestJumpToFloor,
+  });
 
   const {
     findState,

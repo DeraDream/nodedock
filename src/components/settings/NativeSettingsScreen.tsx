@@ -58,6 +58,7 @@ import {
   setClipboardLinkDetect,
   setImageWifiOnly,
   setListSwipeActions,
+  setShowPinnedTopics,
   setSilentChallengeVerify,
   useDevicePrefs,
 } from '@/store/devicePrefs';
@@ -157,7 +158,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setContentImageMode,
   } = useAppTheme();
   const { isAuthenticated, webSessionExpired, authMode, logout } = useAuth();
-  const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, silentChallengeVerify } =
+  const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, showPinnedTopics, silentChallengeVerify } =
     useDevicePrefs();
   const { clearAllModeration, resetEula } = useModeration();
   const { data: member } = useCurrentMember();
@@ -566,6 +567,21 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 subtitle="首页和节点列表向左滑：稍后阅读、收藏、标为已读"
                 systemName="hand.draw.fill"
                 color="orange"
+              />
+            </Toggle>
+
+            <Toggle
+              isOn={showPinnedTopics}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                setShowPinnedTopics(next);
+              }}
+            >
+              <SettingsIconTitle
+                title="显示置顶帖"
+                subtitle="关闭后，首页各标签和节点列表不再显示置顶帖"
+                systemName="pin.fill"
+                color="pink"
               />
             </Toggle>
 

@@ -14,10 +14,13 @@ import { ListFooter } from '@/components/ListFooter';
 import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useFeedUpdateCheck } from '@/hooks/useFeedUpdateCheck';
+import { useFillEmptyFilteredList } from '@/hooks/useFillEmptyFilteredList';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
+import { useDevicePrefs } from '@/store/devicePrefs';
 import { useModeration } from '@/store/ModerationProvider';
+import { filterTopicList } from '@/utils/topicListFilter';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 
@@ -38,6 +41,7 @@ export function FeedTabPanel({
   const { colors, viewMode } = useAppTheme();
   const { isAuthenticated } = useAuth();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
+  const { showPinnedTopics } = useDevicePrefs();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
@@ -83,16 +87,27 @@ export function FeedTabPanel({
 
   const topics = useMemo<TopicSummary[]>(() => {
     const all = data?.pages.flatMap((p) => p.items) ?? [];
-    const seen = new Set<number>();
-    return all.filter((item) => {
-      if (seen.has(item.id)) return false;
-      if (isTopicHidden(item.id)) return false;
-      if (isUserBlocked(item.member?.username)) return false;
-      if (isTitleBlocked(item.title)) return false;
-      seen.add(item.id);
-      return true;
+    return filterTopicList(all, {
+      isTopicHidden,
+      isUserBlocked,
+      isTitleBlocked,
+      showPinnedTopics,
     });
-  }, [data, isTopicHidden, isUserBlocked, isTitleBlocked]);
+  }, [data, isTopicHidden, isUserBlocked, isTitleBlocked, showPinnedTopics]);
+
+  const loadedCount = data?.pages.reduce((sum, p) => sum + p.items.length, 0) ?? 0;
+  const fillingEmptyList =
+    topics.length === 0 && loadedCount > 0 && Boolean(hasNextPage) && !isRefetching && !error;
+  useFillEmptyFilteredList(
+    {
+      visibleCount: topics.length,
+      loadedCount,
+      hasNextPage: Boolean(hasNextPage),
+      isFetching: isFetchingNextPage || isRefetching || isLoading,
+      hasError: Boolean(error),
+    },
+    () => fetchNextPage({ cancelRefetch: false }),
+  );
 
   const feedUpdates = useFeedUpdateCheck(
     feedKey,
@@ -146,7 +161,10 @@ export function FeedTabPanel({
       }}
       onEndReachedThreshold={1.2}
       ListEmptyComponent={
-        isLoading || isRefetching ? (
+        isLoading ||
+        isRefetching ||
+        fillingEmptyList ||
+        (topics.length === 0 && isFetchingNextPage) ? (
           <TopicListSkeleton count={6} />
         ) : error ? (
           <EmptyState

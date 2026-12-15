@@ -40,6 +40,7 @@ export const STORAGE_KEYS = {
   LIST_SWIPE_ACTIONS: 'ns2_list_swipe_actions_v1',
   SILENT_CHALLENGE_VERIFY: 'ns2_silent_challenge_verify_v1',
   IMAGE_CACHE_LIMIT_MB: 'ns2_image_cache_limit_mb_v1',
+  SHOW_PINNED_TOPICS: 'ns2_show_pinned_topics_v1',
   BROWSING_HISTORY: 'ns2_browsing_history_v1',
   HOME_TABS: 'ns2_home_tabs_v1',
   HOME_DEFAULT_TAB: 'ns2_home_default_tab_v1',

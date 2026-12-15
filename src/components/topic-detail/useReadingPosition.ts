@@ -17,6 +17,8 @@ interface ReadingPositionOptions {
   pendingJumpRef: RefObject<PendingJump | null>;
   requestJumpToFloor: (floor: number, reason: JumpReason) => void;
   settled: JumpSettled | null;
+  /** 打开时已指定要跳的楼层（例如带楼层的链接），此时不恢复上次位置、也不显示提示。 */
+  skipRestore?: boolean;
 }
 
 /**
@@ -34,6 +36,7 @@ export function useReadingPosition({
   pendingJumpRef,
   requestJumpToFloor,
   settled,
+  skipRestore = false,
 }: ReadingPositionOptions) {
   const [restoreFloor, setRestoreFloor] = useState<number | null>(null);
   const [prevTopicId, setPrevTopicId] = useState(topicId);
@@ -67,6 +70,11 @@ export function useReadingPosition({
     if (!ready || !hasFirstReplies) return;
     if (restoreCheckedTopicRef.current === topicId) return;
     restoreCheckedTopicRef.current = topicId;
+    if (skipRestore) {
+      // 不恢复，但照常开始记录之后的阅读位置
+      trackingTopicRef.current = topicId;
+      return;
+    }
     const targetTopicId = topicId;
     void getReadingPosition(accountKey, targetTopicId).then((floor) => {
       if (currentTopicIdRef.current !== targetTopicId) return;
@@ -78,7 +86,7 @@ export function useReadingPosition({
         setRestoreFloor(floor);
       }
     });
-  }, [accountKey, floors, hasFirstReplies, ready, requestJumpToFloor, topicId]);
+  }, [accountKey, floors, hasFirstReplies, ready, requestJumpToFloor, skipRestore, topicId]);
 
   /** 用户点提示：才开始往后加载（有页数上限和请求间隔，见 useFloorJump）。 */
   const jumpToRestoreFloor = useCallback(() => {

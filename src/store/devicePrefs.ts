@@ -9,6 +9,7 @@ import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
  * - listSwipeActions：列表卡片左滑操作（稍后阅读 / 收藏 / 标为已读）
  * - silentChallengeVerify：遇到 Cloudflare 验证时先在后台静默尝试
  * - imageCacheLimitMB：图片磁盘缓存上限，0 表示不限
+ * - showPinnedTopics：首页各标签和节点列表是否显示置顶帖
  */
 export interface DevicePrefs {
   imageWifiOnly: boolean;
@@ -16,6 +17,7 @@ export interface DevicePrefs {
   listSwipeActions: boolean;
   silentChallengeVerify: boolean;
   imageCacheLimitMB: number;
+  showPinnedTopics: boolean;
 }
 
 export const IMAGE_CACHE_LIMIT_OPTIONS = [0, 200, 500, 1000] as const;
@@ -26,6 +28,7 @@ const DEFAULT_PREFS: DevicePrefs = {
   listSwipeActions: true,
   silentChallengeVerify: true,
   imageCacheLimitMB: 0,
+  showPinnedTopics: true,
 };
 
 let snapshot: DevicePrefs = DEFAULT_PREFS;
@@ -56,12 +59,13 @@ function parseCacheLimit(raw: string | null): number {
 export function loadDevicePrefs(): Promise<DevicePrefs> {
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
-    const [wifiOnly, clipboard, swipe, silent, cacheLimit] = await Promise.all([
+    const [wifiOnly, clipboard, swipe, silent, cacheLimit, showPinned] = await Promise.all([
       getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
       getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
       getPrefItem(STORAGE_KEYS.LIST_SWIPE_ACTIONS),
       getPrefItem(STORAGE_KEYS.SILENT_CHALLENGE_VERIFY),
       getPrefItem(STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB),
+      getPrefItem(STORAGE_KEYS.SHOW_PINNED_TOPICS),
     ]);
     snapshot = {
       imageWifiOnly: wifiOnly === '1',
@@ -69,6 +73,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       listSwipeActions: swipe !== '0',
       silentChallengeVerify: silent !== '0',
       imageCacheLimitMB: parseCacheLimit(cacheLimit),
+      showPinnedTopics: showPinned !== '0',
     };
     loaded = true;
     emit();
@@ -110,6 +115,10 @@ export function setSilentChallengeVerify(enabled: boolean): void {
 export function setImageCacheLimitMB(limit: number): void {
   const value = parseCacheLimit(String(limit));
   update({ imageCacheLimitMB: value }, STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB, String(value));
+}
+
+export function setShowPinnedTopics(enabled: boolean): void {
+  update({ showPinnedTopics: enabled }, STORAGE_KEYS.SHOW_PINNED_TOPICS, enabled ? '1' : '0');
 }
 
 export function useDevicePrefs(): DevicePrefs {
