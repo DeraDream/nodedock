@@ -96,18 +96,24 @@ export function FeedTabPanel({
   }, [data, isTopicHidden, isUserBlocked, isTitleBlocked, showPinnedTopics]);
 
   const loadedCount = data?.pages.reduce((sum, p) => sum + p.items.length, 0) ?? 0;
-  const fillingEmptyList =
-    topics.length === 0 && loadedCount > 0 && Boolean(hasNextPage) && !isRefetching && !error;
-  useFillEmptyFilteredList(
+  const emptyFill = useFillEmptyFilteredList(
     {
       visibleCount: topics.length,
       loadedCount,
+      pageCount: data?.pages.length ?? 0,
       hasNextPage: Boolean(hasNextPage),
       isFetching: isFetchingNextPage || isRefetching || isLoading,
       hasError: Boolean(error),
     },
     () => fetchNextPage({ cancelRefetch: false }),
   );
+  const fillingEmptyList =
+    topics.length === 0 &&
+    loadedCount > 0 &&
+    Boolean(hasNextPage) &&
+    !isRefetching &&
+    !error &&
+    !emptyFill.capped;
 
   const feedUpdates = useFeedUpdateCheck(
     feedKey,
@@ -173,6 +179,14 @@ export function FeedTabPanel({
             description={error instanceof Error ? error.message : '请检查网络后重试'}
             actionLabel="重新加载"
             onAction={() => void refetch()}
+          />
+        ) : emptyFill.capped ? (
+          <EmptyState
+            icon="funnel-outline"
+            title="已过滤掉较多内容"
+            description="最近几页的主题都被置顶设置或屏蔽规则过滤了"
+            actionLabel="继续加载"
+            onAction={emptyFill.resume}
           />
         ) : (
           <EmptyState icon="newspaper-outline" title="暂无主题" description="稍后下拉刷新试试" />

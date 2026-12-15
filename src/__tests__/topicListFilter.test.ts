@@ -1,4 +1,9 @@
-import { filterTopicList, shouldFetchNextForEmptyFilteredList } from '@/utils/topicListFilter';
+import {
+  EMPTY_FILL_MAX_AUTO_FETCHES,
+  filterTopicList,
+  planEmptyFill,
+  shouldFetchNextForEmptyFilteredList,
+} from '@/utils/topicListFilter';
 
 const none = {
   isTopicHidden: () => false,
@@ -75,5 +80,46 @@ describe('shouldFetchNextForEmptyFilteredList', () => {
     expect(shouldFetchNextForEmptyFilteredList({ ...base, isFetching: true })).toBe(false);
     expect(shouldFetchNextForEmptyFilteredList({ ...base, hasError: true })).toBe(false);
     expect(shouldFetchNextForEmptyFilteredList({ ...base, loadedCount: 0 })).toBe(false);
+  });
+});
+
+describe('planEmptyFill', () => {
+  const base = {
+    visibleCount: 0,
+    loadedCount: 20,
+    hasNextPage: true,
+    isFetching: false,
+    hasError: false,
+    pageCount: 1,
+  };
+
+  it('列表为空且未到上限时继续加载', () => {
+    expect(planEmptyFill(base)).toBe('fetch');
+    expect(planEmptyFill({ ...base, pageCount: EMPTY_FILL_MAX_AUTO_FETCHES })).toBe('fetch');
+  });
+
+  it('自动加载满上限后停下，等用户继续', () => {
+    expect(planEmptyFill({ ...base, pageCount: EMPTY_FILL_MAX_AUTO_FETCHES + 1 })).toBe('capped');
+  });
+
+  it('用户点继续后再放行一轮', () => {
+    const pageCount = EMPTY_FILL_MAX_AUTO_FETCHES + 1;
+    expect(
+      planEmptyFill({ ...base, pageCount, extraAllowance: EMPTY_FILL_MAX_AUTO_FETCHES }),
+    ).toBe('fetch');
+    expect(
+      planEmptyFill({
+        ...base,
+        pageCount: EMPTY_FILL_MAX_AUTO_FETCHES * 2 + 1,
+        extraAllowance: EMPTY_FILL_MAX_AUTO_FETCHES,
+      }),
+    ).toBe('capped');
+  });
+
+  it('有内容、请求中、出错或没有下一页时不加载', () => {
+    expect(planEmptyFill({ ...base, visibleCount: 3 })).toBe('idle');
+    expect(planEmptyFill({ ...base, isFetching: true })).toBe('idle');
+    expect(planEmptyFill({ ...base, hasError: true })).toBe('idle');
+    expect(planEmptyFill({ ...base, hasNextPage: false })).toBe('idle');
   });
 });

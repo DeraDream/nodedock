@@ -57,3 +57,30 @@ export function shouldFetchNextForEmptyFilteredList(state: FilteredListPagingSta
     !state.hasError
   );
 }
+
+/** 过滤成空时最多自动连续加载的页数，超过后由用户手动继续。 */
+export const EMPTY_FILL_MAX_AUTO_FETCHES = 5;
+/** 两次自动加载之间的最小间隔。 */
+export const EMPTY_FILL_FETCH_SPACING_MS = 700;
+
+export type EmptyFillStep = 'idle' | 'fetch' | 'capped';
+
+/**
+ * 过滤成空时的下一步：不需要加载（idle）、继续加载（fetch）、
+ * 或已达自动加载上限（capped，等用户点「继续加载」）。
+ * 列表为空说明已加载的每一页都被过滤光了，所以「自动加载过的页数」= 已加载页数 − 1。
+ * extraAllowance 是用户每次点「继续加载」后额外放行的页数。
+ * 防止过滤规则过宽（每页都被过滤空）时一页接一页地请求。
+ */
+export function planEmptyFill(
+  state: FilteredListPagingState & {
+    pageCount: number;
+    extraAllowance?: number;
+    maxAutoFetches?: number;
+  },
+): EmptyFillStep {
+  if (!shouldFetchNextForEmptyFilteredList(state)) return 'idle';
+  const max = (state.maxAutoFetches ?? EMPTY_FILL_MAX_AUTO_FETCHES) + (state.extraAllowance ?? 0);
+  const autoFetched = Math.max(0, state.pageCount - 1);
+  return autoFetched >= max ? 'capped' : 'fetch';
+}

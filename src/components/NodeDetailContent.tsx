@@ -154,18 +154,24 @@ export function NodeDetailContent({
   ) : null;
 
   const loadedCount = data?.pages.reduce((sum, p) => sum + p.items.length, 0) ?? 0;
-  const fillingEmptyList =
-    topics.length === 0 && loadedCount > 0 && Boolean(hasNextPage) && !isRefetching && !error;
-  useFillEmptyFilteredList(
+  const emptyFill = useFillEmptyFilteredList(
     {
       visibleCount: topics.length,
       loadedCount,
+      pageCount: data?.pages.length ?? 0,
       hasNextPage: Boolean(hasNextPage),
       isFetching: isFetchingNextPage || isRefetching || isLoading,
       hasError: Boolean(error),
     },
     () => fetchNextPage({ cancelRefetch: false }),
   );
+  const fillingEmptyList =
+    topics.length === 0 &&
+    loadedCount > 0 &&
+    Boolean(hasNextPage) &&
+    !isRefetching &&
+    !error &&
+    !emptyFill.capped;
 
   const showTopicsSkeleton =
     (Boolean(nodeName) && (isPending || isLoading)) ||
@@ -214,6 +220,14 @@ export function NodeDetailContent({
             description={error instanceof Error ? error.message : '请稍后重试'}
             actionLabel="重试"
             onAction={() => void refetch()}
+          />
+        ) : emptyFill.capped ? (
+          <EmptyState
+            icon="funnel-outline"
+            title="已过滤掉较多内容"
+            description="最近几页的主题都被置顶设置或屏蔽规则过滤了"
+            actionLabel="继续加载"
+            onAction={emptyFill.resume}
           />
         ) : (
           <EmptyState icon="albums-outline" title="该节点暂无主题" />
