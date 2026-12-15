@@ -32,6 +32,9 @@ const BrowsingHistoryContext = createContext<BrowsingHistoryContextValue>({
   clearHistory: async () => {},
 });
 
+// 已读主题 ID 单独放一个 context：列表卡片只订阅它，浏览记录排序变化不会触发额外的比较逻辑。
+const ReadTopicIdsContext = createContext<ReadonlySet<number>>(new Set());
+
 const BrowsingHistoryActionsContext = createContext<BrowsingHistoryActionsContextValue>({
   recordTopicView: () => {},
   removeHistoryItem: () => {},
@@ -207,6 +210,11 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
     await setScopedPrefItem(STORAGE_KEYS.BROWSING_HISTORY, accountKey, JSON.stringify([]));
   }, [accountKey]);
 
+  const readTopicIds = useMemo<ReadonlySet<number>>(
+    () => new Set(items.map((item) => item.id)),
+    [items],
+  );
+
   const actionsValue = useMemo<BrowsingHistoryActionsContextValue>(
     () => ({
       recordTopicView,
@@ -229,13 +237,20 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
 
   return (
     <BrowsingHistoryActionsContext.Provider value={actionsValue}>
-      <BrowsingHistoryContext.Provider value={value}>{children}</BrowsingHistoryContext.Provider>
+      <BrowsingHistoryContext.Provider value={value}>
+        <ReadTopicIdsContext.Provider value={readTopicIds}>{children}</ReadTopicIdsContext.Provider>
+      </BrowsingHistoryContext.Provider>
     </BrowsingHistoryActionsContext.Provider>
   );
 }
 
 export function useBrowsingHistory() {
   return useContext(BrowsingHistoryContext);
+}
+
+/** 主题是否在当前账号的浏览记录里（最近 200 条），用于列表的已读标记。 */
+export function useIsTopicRead(topicId: number): boolean {
+  return useContext(ReadTopicIdsContext).has(topicId);
 }
 
 export function useBrowsingHistoryActions() {

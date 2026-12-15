@@ -28,6 +28,8 @@ export interface TopicComposerBarProps {
   composerOpen: boolean;
   stickerPanelOpen: boolean;
   replyText: string;
+  /** 有未发送的回复草稿：收起状态下的回复按钮高亮提示。 */
+  hasReplyDraft?: boolean;
   isUploadingImage: boolean;
   isSubmittingReply: boolean;
   isCollected: boolean;
@@ -59,6 +61,7 @@ export function TopicComposerBar({
   composerOpen,
   stickerPanelOpen,
   replyText,
+  hasReplyDraft = false,
   isUploadingImage,
   isSubmittingReply,
   isCollected,
@@ -84,6 +87,9 @@ export function TopicComposerBar({
 }: TopicComposerBarProps) {
   const hasReplyPayload = Boolean(replyText.trim());
   const toolNeutralBg = colors.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)';
+  const replyIconName = hasReplyDraft ? 'chatbubble-ellipses' : 'chatbubble-outline';
+  const replyIconColor = hasReplyDraft ? colors.brand : colors.textPrimary;
+  const replyA11yLabel = hasReplyDraft ? '继续回复（有草稿）' : '回复';
 
   const expandedComposerContent = (
     <>
@@ -255,13 +261,13 @@ export function TopicComposerBar({
                   onOpenComposer();
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="回复"
+                accessibilityLabel={replyA11yLabel}
                 style={({ pressed }) => [
                   styles.glassCirclePress,
                   { opacity: pressed ? 0.72 : 1 },
                 ]}
               >
-                <Ionicons name="chatbubble-outline" size={20} color={colors.textPrimary} />
+                <Ionicons name={replyIconName} size={20} color={replyIconColor} />
               </Pressable>
             </GlassView>
 
@@ -350,7 +356,7 @@ export function TopicComposerBar({
                 onOpenComposer();
               }}
               accessibilityRole="button"
-              accessibilityLabel="回复"
+              accessibilityLabel={replyA11yLabel}
               style={({ pressed }) => [
                 styles.bottomActionBtn,
                 {
@@ -359,7 +365,7 @@ export function TopicComposerBar({
                 },
               ]}
             >
-              <Ionicons name="chatbubble-outline" size={20} color={colors.textPrimary} />
+              <Ionicons name={replyIconName} size={20} color={replyIconColor} />
             </Pressable>
             <View style={styles.solidIdleRight}>
               <Pressable

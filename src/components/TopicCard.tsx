@@ -7,6 +7,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { stripHtml, type TopicSummary } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { ProBadge } from '@/components/ProBadge';
+import { useIsTopicRead } from '@/store/BrowsingHistoryProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
@@ -21,6 +22,8 @@ interface TopicCardProps {
   showPreview?: boolean;
   timestampLabel?: string;
   selected?: boolean;
+  /** 已读主题标题变淡。浏览记录页本身全是已读，传 false 关闭。 */
+  dimWhenRead?: boolean;
 }
 
 export function TopicCard({
@@ -32,8 +35,12 @@ export function TopicCard({
   showPreview = true,
   timestampLabel,
   selected = false,
+  dimWhenRead = true,
 }: TopicCardProps) {
   const { colors, accentColor, viewMode, typography } = useAppTheme();
+  const isRead = useIsTopicRead(topic.id);
+  const showAsRead = dimWhenRead && isRead && !selected;
+  const titleColor = showAsRead ? colors.textSecondary : colors.textPrimary;
   const isCard = viewMode === 'card';
   const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
   const previewText = showPreview
@@ -46,6 +53,7 @@ export function TopicCard({
         if (isDrawerGestureBlockingTap()) return;
         onPress(topic);
       }}
+      accessibilityHint={showAsRead ? '已读' : undefined}
       onLongPress={
         onLongPress
           ? () => {
@@ -175,21 +183,27 @@ export function TopicCard({
             )}
           </View>
           <Text
-            style={[typography.postTitle, styles.pinnedTitleText, { color: colors.textPrimary }]}
+            style={[typography.postTitle, styles.pinnedTitleText, { color: titleColor }]}
             numberOfLines={2}
           >
             {topic.title}
           </Text>
         </View>
       ) : (
-        <Text style={[typography.postTitle, { color: colors.textPrimary }]} numberOfLines={2}>
+        <Text style={[typography.postTitle, { color: titleColor }]} numberOfLines={2}>
           {topic.title}
         </Text>
       )}
 
       {/* Optional Body Preview */}
       {previewText.length > 0 ? (
-        <Text style={[typography.body, { color: colors.textSecondary }]} numberOfLines={2}>
+        <Text
+          style={[
+            typography.body,
+            { color: showAsRead ? colors.textTertiary : colors.textSecondary },
+          ]}
+          numberOfLines={2}
+        >
           {previewText}
         </Text>
       ) : null}

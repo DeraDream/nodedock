@@ -11,6 +11,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { isAbortError, NodeSeekApiError } from '@/api';
 import { AgreementGate } from '@/components/AgreementGate';
 import { Base64DecodeHost } from '@/components/Base64DecodeModal';
+import { ClipboardLinkDetector } from '@/components/ClipboardLinkDetector';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
 import { useDuo } from '@/hooks/useDuo';
 import { useNetworkRecovery } from '@/hooks/useNetworkRecovery';
@@ -173,6 +174,7 @@ function RootNavigator() {
       <Base64DecodeHost />
       <NodeSeekWebActionHost />
       <AgreementGate />
+      <ClipboardLinkDetector />
       <AppBackgroundEffects />
     </ThemeProvider>
   );

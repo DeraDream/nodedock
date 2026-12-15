@@ -118,6 +118,7 @@ export default function BrowsingHistoryScreen() {
             onPressNode={handleOpenNode}
             onPressMember={handleOpenMember}
             showPreview={false}
+            dimWhenRead={false}
             timestampLabel={formatViewedTime(item.viewedAt)}
           />
         )}

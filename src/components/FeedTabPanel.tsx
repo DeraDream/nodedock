@@ -34,7 +34,7 @@ export function FeedTabPanel({
 }: FeedTabPanelProps) {
   const { colors, viewMode } = useAppTheme();
   const { isAuthenticated } = useAuth();
-  const { isUserBlocked, isTopicHidden } = useModeration();
+  const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
 
@@ -83,10 +83,11 @@ export function FeedTabPanel({
       if (seen.has(item.id)) return false;
       if (isTopicHidden(item.id)) return false;
       if (isUserBlocked(item.member?.username)) return false;
+      if (isTitleBlocked(item.title)) return false;
       seen.add(item.id);
       return true;
     });
-  }, [data, isTopicHidden, isUserBlocked]);
+  }, [data, isTopicHidden, isUserBlocked, isTitleBlocked]);
 
   const handleOpenTopic = useOpenTopic(onSelectTopic);
 

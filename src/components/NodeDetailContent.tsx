@@ -38,7 +38,7 @@ export function NodeDetailContent({
   selectedTopicId = null,
 }: NodeDetailContentProps) {
   const { colors, viewMode } = useAppTheme();
-  const { isUserBlocked, isTopicHidden } = useModeration();
+  const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const listRef = useRef<LegendListRef>(null);
 
   useEffect(() => {
@@ -79,10 +79,11 @@ export function NodeDetailContent({
       if (seen.has(item.id)) return false;
       if (isTopicHidden(item.id)) return false;
       if (isUserBlocked(item.member?.username)) return false;
+      if (isTitleBlocked(item.title)) return false;
       seen.add(item.id);
       return true;
     });
-  }, [data, isTopicHidden, isUserBlocked]);
+  }, [data, isTopicHidden, isUserBlocked, isTitleBlocked]);
 
   const nodeDisplayTitle = node?.title || nodeName || '节点';
 

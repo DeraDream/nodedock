@@ -24,6 +24,11 @@ import {
   resolveFeedbackTitle,
   type FeedbackCategoryKey,
 } from '@/components/settings/NativeFeedbackScreen';
+import {
+  formatSelfCheckResult,
+  runNetworkSelfCheck,
+  type SelfCheckReport,
+} from '@/services/networkSelfCheck';
 import { useAuth } from '@/store/AuthProvider';
 import { useNodeImageConfig } from '@/store/NodeImageProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -64,7 +69,21 @@ function LegacyFeedbackScreen() {
       }),
     [isAuthenticated, nodeImageConfigured, replyDisplayMode, themeMode, viewMode],
   );
-  const recentLogs = useMemo(() => getRecentDiagnosticLogs(20), []);
+  const [recentLogs, setRecentLogs] = useState(() => getRecentDiagnosticLogs(20));
+  const [selfCheckRunning, setSelfCheckRunning] = useState(false);
+  const [selfCheckReport, setSelfCheckReport] = useState<SelfCheckReport | null>(null);
+
+  const handleRunSelfCheck = async () => {
+    if (selfCheckRunning) return;
+    setSelfCheckRunning(true);
+    try {
+      const report = await runNetworkSelfCheck();
+      setSelfCheckReport(report);
+      setRecentLogs(getRecentDiagnosticLogs(20));
+    } finally {
+      setSelfCheckRunning(false);
+    }
+  };
 
   const handleSubmit = async () => {
     const title = resolveFeedbackTitle(currentCategory, summary, details);
@@ -149,6 +168,43 @@ function LegacyFeedbackScreen() {
             <Text style={[typography.body, { color: colors.textPrimary }]}>附带近期运行日志摘要</Text>
             <Switch value={includeLogs} onValueChange={setIncludeLogs} />
           </View>
+        </View>
+
+        <View style={[styles.card, { backgroundColor: colors.card }]}>
+          <Text style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+            网络自检
+          </Text>
+          {selfCheckReport ? (
+            <>
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                {`当前网络：${selfCheckReport.networkType}`}
+              </Text>
+              {selfCheckReport.results.map((result) => (
+                <Text
+                  key={result.key}
+                  style={[
+                    typography.metadata,
+                    { color: result.verdict === 'ok' ? colors.textPrimary : colors.alert },
+                  ]}
+                >
+                  {formatSelfCheckResult(result)}
+                </Text>
+              ))}
+            </>
+          ) : (
+            <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+              测试 NodeSeek 主站与 RSS 能否连上以及耗时，结果会写入诊断日志。
+            </Text>
+          )}
+          <Pressable
+            disabled={selfCheckRunning}
+            onPress={() => void handleRunSelfCheck()}
+            style={[styles.secondaryBtn, { backgroundColor: colors.surface2 }]}
+          >
+            <Text style={[typography.body, { color: colors.brand, fontWeight: '600' }]}>
+              {selfCheckRunning ? '正在检测…' : selfCheckReport ? '重新检测' : '开始检测'}
+            </Text>
+          </Pressable>
         </View>
 
         <Pressable

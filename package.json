@@ -52,11 +52,14 @@
     "react-native-zoom-toolkit": "^5.1.1"
   },
   "devDependencies": {
+    "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
     "babel-plugin-react-compiler": "^1.0.0",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "eslint-config-prettier": "^10.1.9",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.16",
     "prettier": "^3.10.2",
     "typescript": "~6.0.3"
   },
@@ -69,11 +72,31 @@
     "lint": "expo lint",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,json}\"",
+    "test": "jest",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run test",
     "build:ios:local": "npx eas-cli@latest build --profile production --platform ios --local",
     "build:ios:preview:local": "npx eas-cli@latest build --profile preview --platform ios --local",
     "build:android:local": "npx eas-cli@latest build --profile production --platform android --local",
     "update:prod": "npx eas-cli@latest update --channel production",
     "update:preview": "npx eas-cli@latest update --channel preview"
   },
-  "private": true
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "moduleNameMapper": {
+      "^@/assets/(.*)$": "<rootDir>/assets/$1",
+      "^@/(.*)$": "<rootDir>/src/$1"
+    },
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/ios/",
+      "/android/",
+      "/src/__tests__/helpers/",
+      "/src/__tests__/fixtures/"
+    ],
+    "setupFiles": [
+      "<rootDir>/jest.setup.ts"
+    ],
+    "globalSetup": "<rootDir>/jest.global-setup.js"
+  }
 }

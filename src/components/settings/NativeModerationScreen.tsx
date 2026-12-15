@@ -32,7 +32,46 @@ export function NativeModerationScreen() {
     unblockUser,
     unhideTopic,
     clearAllModeration,
+    titleFilterRules,
+    invalidTitleFilterPatterns,
+    addTitleFilterRule,
+    removeTitleFilterRule,
   } = useModeration();
+  const invalidPatternSet = new Set(invalidTitleFilterPatterns);
+
+  const promptAddTitleRule = (defaultValue = '') => {
+    Alert.prompt(
+      '添加标题屏蔽规则',
+      '支持正则表达式，不区分大小写。例如：出售|收购、^\\[广告\\]',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '添加',
+          onPress: async (value?: string) => {
+            const input = value ?? '';
+            const error = await addTitleFilterRule(input);
+            if (error) {
+              Alert.alert('无法添加', error, [
+                { text: '取消', style: 'cancel' },
+                { text: '重新编辑', onPress: () => promptAddTitleRule(input) },
+              ]);
+              return;
+            }
+            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            toastSuccess('已添加屏蔽规则');
+          },
+        },
+      ],
+      'plain-text',
+      defaultValue,
+    );
+  };
+
+  const handleRemoveTitleRule = async (pattern: string) => {
+    void Haptics.selectionAsync();
+    await removeTitleFilterRule(pattern);
+    toastSuccess('已删除屏蔽规则');
+  };
 
   const hasAny = blockedUsers.length > 0 || hiddenTopics.length > 0 || hiddenReplyIds.length > 0;
 
@@ -67,14 +106,77 @@ export function NativeModerationScreen() {
     <SafeScreen>
       <Stack.Screen options={{ title: '屏蔽管理' }} />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
-        {!hasAny ? (
-          <ContentUnavailableView
-            title="暂无屏蔽记录"
-            systemImage="checkmark.shield"
-            description="在主题详情、回复或用户主页中，你可以随时举报不当内容或屏蔽指定用户。"
-          />
-        ) : (
-          <Form modifiers={[tint(colors.brand)]}>
+        <Form modifiers={[tint(colors.brand)]}>
+          <Section
+            title={`标题屏蔽规则 (${titleFilterRules.length})`}
+            footer={
+              <Text
+                modifiers={[
+                  font({ textStyle: 'footnote' }),
+                  foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                ]}
+              >
+                标题匹配任一规则的主题不会出现在首页、节点、热议、搜索和小组件中。规则仅对当前账号生效，无效的正则会被跳过。
+              </Text>
+            }
+          >
+            {titleFilterRules.map((rule) => {
+              const invalid = invalidPatternSet.has(rule.pattern);
+              return (
+                <SwipeActions key={rule.pattern}>
+                  <HStack spacing={12}>
+                    <SettingsIcon
+                      systemName={invalid ? 'exclamationmark.triangle.fill' : 'text.badge.xmark'}
+                      color={invalid ? 'yellow' : 'purple'}
+                    />
+                    <VStack alignment="leading" spacing={2}>
+                      <Text
+                        modifiers={[
+                          font({ design: 'monospaced' }),
+                          foregroundStyle({ type: 'hierarchical', style: 'primary' }),
+                          lineLimit(2),
+                        ]}
+                      >
+                        {rule.pattern}
+                      </Text>
+                      {invalid ? (
+                        <Text
+                          modifiers={[font({ textStyle: 'caption' }), foregroundStyle('#FF9500')]}
+                        >
+                          正则无效，已跳过
+                        </Text>
+                      ) : null}
+                    </VStack>
+                    <Spacer />
+                  </HStack>
+                  <SwipeActions.Actions edge="trailing">
+                    <Button
+                      role="destructive"
+                      label="删除"
+                      onPress={() => void handleRemoveTitleRule(rule.pattern)}
+                    />
+                  </SwipeActions.Actions>
+                </SwipeActions>
+              );
+            })}
+            <Button onPress={() => promptAddTitleRule()}>
+              <HStack spacing={12}>
+                <SettingsIcon systemName="plus" color="green" />
+                <Text>添加规则…</Text>
+                <Spacer />
+              </HStack>
+            </Button>
+          </Section>
+
+          {!hasAny ? (
+            <Section>
+              <ContentUnavailableView
+                title="暂无屏蔽记录"
+                systemImage="checkmark.shield"
+                description="在主题详情、回复或用户主页中，你可以随时举报不当内容或屏蔽指定用户。"
+              />
+            </Section>
+          ) : null}
             {blockedUsers.length > 0 ? (
               <Section
                 title={`已屏蔽用户 (${blockedUsers.length})`}
@@ -186,17 +288,18 @@ export function NativeModerationScreen() {
               </Section>
             ) : null}
 
-            <Section>
-              <Button role="destructive" onPress={handleClearAll}>
-                <HStack spacing={12}>
-                  <SettingsIcon systemName="trash.fill" color="red" />
-                  <Text modifiers={[foregroundStyle('#FF3B30')]}>清空全部屏蔽记录</Text>
-                  <Spacer />
-                </HStack>
-              </Button>
-            </Section>
+            {hasAny ? (
+              <Section>
+                <Button role="destructive" onPress={handleClearAll}>
+                  <HStack spacing={12}>
+                    <SettingsIcon systemName="trash.fill" color="red" />
+                    <Text modifiers={[foregroundStyle('#FF3B30')]}>清空全部屏蔽记录</Text>
+                    <Spacer />
+                  </HStack>
+                </Button>
+              </Section>
+            ) : null}
           </Form>
-        )}
       </Host>
     </SafeScreen>
   );

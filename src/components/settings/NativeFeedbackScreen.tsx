@@ -36,6 +36,13 @@ import {
   type SFSymbol,
 } from '@/components/settings/SettingsRows';
 import { getCurrentUpdateLabel } from '@/services/appUpdates';
+import {
+  formatSelfCheckResult,
+  runNetworkSelfCheck,
+  SELF_CHECK_TARGETS,
+  type SelfCheckReport,
+  type SelfCheckVerdict,
+} from '@/services/networkSelfCheck';
 import { useAuth } from '@/store/AuthProvider';
 import { useNodeImageConfig } from '@/store/NodeImageProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -175,6 +182,8 @@ export function NativeFeedbackScreen() {
   const [includeLogs, setIncludeLogs] = useState(true);
   const [showPreview, setShowPreview] = useState(false);
   const [exportingLog, setExportingLog] = useState(false);
+  const [selfCheckRunning, setSelfCheckRunning] = useState(false);
+  const [selfCheckReport, setSelfCheckReport] = useState<SelfCheckReport | null>(null);
 
   const currentCategory =
     FEEDBACK_CATEGORIES.find((item) => item.key === categoryKey) ?? FEEDBACK_CATEGORIES[0];
@@ -191,7 +200,27 @@ export function NativeFeedbackScreen() {
     [isAuthenticated, nodeImageConfigured, replyDisplayMode, themeMode, viewMode],
   );
 
-  const recentLogs = useMemo(() => getRecentDiagnosticLogs(20), []);
+  // 自检结果会写进日志，完成后重新取一次，让预览和反馈里带上
+  const [recentLogs, setRecentLogs] = useState(() => getRecentDiagnosticLogs(20));
+
+  const handleRunSelfCheck = async () => {
+    if (selfCheckRunning) return;
+    void Haptics.selectionAsync();
+    setSelfCheckRunning(true);
+    try {
+      const report = await runNetworkSelfCheck();
+      setSelfCheckReport(report);
+      setRecentLogs(getRecentDiagnosticLogs(20));
+      const allOk = report.results.every((r) => r.verdict === 'ok');
+      void Haptics.notificationAsync(
+        allOk
+          ? Haptics.NotificationFeedbackType.Success
+          : Haptics.NotificationFeedbackType.Warning,
+      );
+    } finally {
+      setSelfCheckRunning(false);
+    }
+  };
 
   const previewMarkdown = useMemo(
     () =>
@@ -411,6 +440,61 @@ export function NativeFeedbackScreen() {
             ) : null}
           </Section>
 
+          {/* 网络自检 */}
+          <Section
+            title="网络自检"
+            footer={
+              <Text
+                modifiers={[
+                  font({ textStyle: 'footnote' }),
+                  foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                ]}
+              >
+                {selfCheckReport
+                  ? `当前网络：${selfCheckReport.networkType}。结果已写入诊断日志，附带日志反馈或导出日志时会一并包含。`
+                  : '分别测试 NodeSeek 主站与 RSS 能否连上以及响应耗时，结果会写入诊断日志。'}
+              </Text>
+            }
+          >
+            {SELF_CHECK_TARGETS.map((target) => {
+              const result = selfCheckReport?.results.find((r) => r.key === target.key);
+              return (
+                <HStack key={target.key} spacing={12}>
+                  <SettingsIconTitle
+                    title={target.label}
+                    subtitle={result ? formatSelfCheckResult(result) : target.url}
+                    systemName={target.key === 'site' ? 'globe' : 'dot.radiowaves.up.forward'}
+                    color={target.key === 'site' ? 'blue' : 'orange'}
+                  />
+                  <Spacer />
+                  {result ? (
+                    <Image
+                      systemName={VERDICT_SYMBOL[result.verdict]}
+                      size={17}
+                      color={VERDICT_COLOR[result.verdict]}
+                    />
+                  ) : null}
+                </HStack>
+              );
+            })}
+            <Button
+              onPress={() => void handleRunSelfCheck()}
+              modifiers={[disabled(selfCheckRunning)]}
+            >
+              <HStack spacing={8}>
+                <Image
+                  systemName="stethoscope"
+                  size={15}
+                  color={selfCheckRunning ? '#8E8E93' : colors.brand}
+                />
+                <Text modifiers={[foregroundStyle(selfCheckRunning ? '#8E8E93' : colors.brand)]}>
+                  {selfCheckRunning ? '正在检测…' : selfCheckReport ? '重新检测' : '开始检测'}
+                </Text>
+                <Spacer />
+              </HStack>
+            </Button>
+          </Section>
+
           {/* 3. Submit Section */}
           <Section
             footer={
@@ -496,6 +580,22 @@ export function NativeFeedbackScreen() {
     </SafeScreen>
   );
 }
+
+const VERDICT_SYMBOL: Record<SelfCheckVerdict, SFSymbol> = {
+  ok: 'checkmark.circle.fill',
+  challenge: 'shield.lefthalf.filled',
+  http_error: 'exclamationmark.triangle.fill',
+  timeout: 'clock.badge.exclamationmark',
+  network_error: 'xmark.circle.fill',
+};
+
+const VERDICT_COLOR: Record<SelfCheckVerdict, string> = {
+  ok: '#34C759',
+  challenge: '#FF9500',
+  http_error: '#FF9500',
+  timeout: '#FF3B30',
+  network_error: '#FF3B30',
+};
 
 const styles = StyleSheet.create({
   host: {

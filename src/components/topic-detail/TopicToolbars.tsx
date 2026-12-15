@@ -29,6 +29,12 @@ export interface TopicToolbarsProps {
   onOpenComposer: () => void;
   onToggleFavorite: () => void;
   onThankTopic: () => void;
+  /** 只看楼主是否开启。 */
+  isOpOnly?: boolean;
+  /** 当前主题有未发送的回复草稿。 */
+  hasReplyDraft?: boolean;
+  onJumpToFloor?: () => void;
+  onToggleOpOnly?: () => void;
 }
 
 export function TopicToolbars({
@@ -54,6 +60,10 @@ export function TopicToolbars({
   onOpenComposer,
   onToggleFavorite,
   onThankTopic,
+  isOpOnly = false,
+  hasReplyDraft = false,
+  onJumpToFloor,
+  onToggleOpOnly,
 }: TopicToolbarsProps) {
   const useNativeIosMenu =
     Platform.OS === 'ios' &&
@@ -65,6 +75,24 @@ export function TopicToolbars({
         <Stack.Toolbar placement="right">
           {useNativeIosMenu ? (
             <Stack.Toolbar.Menu icon="ellipsis.circle" accessibilityLabel="更多操作">
+              {onJumpToFloor || onToggleOpOnly ? (
+                <Stack.Toolbar.Menu inline title="阅读">
+                  {onJumpToFloor ? (
+                    <Stack.Toolbar.MenuAction icon="arrow.down.to.line" onPress={onJumpToFloor}>
+                      跳到楼层…
+                    </Stack.Toolbar.MenuAction>
+                  ) : null}
+                  {onToggleOpOnly ? (
+                    <Stack.Toolbar.MenuAction
+                      icon="person.crop.circle"
+                      isOn={isOpOnly}
+                      onPress={onToggleOpOnly}
+                    >
+                      只看楼主
+                    </Stack.Toolbar.MenuAction>
+                  ) : null}
+                </Stack.Toolbar.Menu>
+              ) : null}
               {canEditTopic && onEditTopic ? (
                 <Stack.Toolbar.MenuAction icon="pencil" onPress={onEditTopic}>
                   编辑此主题
@@ -123,14 +151,15 @@ export function TopicToolbars({
           backgroundColor={colors.card}
         >
           <Stack.Toolbar.Button
-            icon="bubble.left"
-            accessibilityLabel="回复"
+            icon={hasReplyDraft ? 'bubble.left.and.text.bubble.right' : 'bubble.left'}
+            tintColor={hasReplyDraft ? colors.brand : undefined}
+            accessibilityLabel={hasReplyDraft ? '继续回复（有草稿）' : '回复'}
             onPress={() => {
               void Haptics.selectionAsync();
               onOpenComposer();
             }}
           >
-            回复
+            {hasReplyDraft ? '继续回复' : '回复'}
           </Stack.Toolbar.Button>
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button

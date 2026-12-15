@@ -4,9 +4,10 @@ import * as Haptics from 'expo-haptics';
 import { Image, type ImageProps } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
 
 import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
+import { setClipboardLinkDetect, setImageWifiOnly, useDevicePrefs } from '@/store/devicePrefs';
 import type {
   ContentImageMode,
   ExternalLinkMode,
@@ -367,6 +368,9 @@ export function AppearanceSection({
         </View>
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
+        <DevicePrefSwitches colors={colors} />
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
         <Text style={[typography.metadata, { color: colors.textSecondary }]}>回复样式</Text>
         <NativeSegmentedControl
           accessibilityLabel="回复样式"
@@ -495,6 +499,47 @@ export function AppearanceSection({
           <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
         </Pressable>
       </View>
+    </>
+  );
+}
+
+function DevicePrefSwitches({ colors }: { colors: AppColors }) {
+  const { imageWifiOnly, clipboardLinkDetect } = useDevicePrefs();
+  const rows = [
+    {
+      key: 'wifi',
+      title: '仅 Wi-Fi 自动加载图片',
+      value: imageWifiOnly,
+      onChange: setImageWifiOnly,
+    },
+    {
+      key: 'clipboard',
+      title: '识别剪贴板中的帖子链接',
+      value: clipboardLinkDetect,
+      onChange: setClipboardLinkDetect,
+    },
+  ];
+  return (
+    <>
+      {rows.map((row) => (
+        <View
+          key={row.key}
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+        >
+          <Text style={[typography.metadata, { color: colors.textSecondary, flex: 1 }]}>
+            {row.title}
+          </Text>
+          <Switch
+            accessibilityLabel={row.title}
+            value={row.value}
+            onValueChange={(next) => {
+              void Haptics.selectionAsync();
+              row.onChange(next);
+            }}
+            trackColor={{ true: colors.brand }}
+          />
+        </View>
+      ))}
     </>
   );
 }

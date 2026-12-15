@@ -53,6 +53,7 @@ import {
 } from '@/services/backgroundNotifications';
 import { formatQuietRange } from '@/services/quietHours';
 import { useAuth } from '@/store/AuthProvider';
+import { setClipboardLinkDetect, setImageWifiOnly, useDevicePrefs } from '@/store/devicePrefs';
 import { useImageService } from '@/store/ImageServiceProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useNodeImageConfig } from '@/store/NodeImageProvider';
@@ -148,6 +149,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setContentImageMode,
   } = useAppTheme();
   const { isAuthenticated, webSessionExpired, authMode, logout } = useAuth();
+  const { imageWifiOnly, clipboardLinkDetect } = useDevicePrefs();
   const { clearAllModeration, resetEula } = useModeration();
   const { data: member } = useCurrentMember();
   const {
@@ -510,6 +512,38 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 </Text>
               ))}
             </Picker>
+
+            {contentImageMode !== 'none' ? (
+              <Toggle
+                isOn={imageWifiOnly}
+                onIsOnChange={(next) => {
+                  selectionHaptic();
+                  setImageWifiOnly(next);
+                }}
+              >
+                <SettingsIconTitle
+                  title="仅 Wi-Fi 自动加载图片"
+                  subtitle={imageWifiOnly ? '蜂窝网络下显示占位，可点「仍然加载」' : undefined}
+                  systemName="wifi"
+                  color="blue"
+                />
+              </Toggle>
+            ) : null}
+
+            <Toggle
+              isOn={clipboardLinkDetect}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                setClipboardLinkDetect(next);
+              }}
+            >
+              <SettingsIconTitle
+                title="识别剪贴板中的帖子链接"
+                subtitle="回到 App 时提示打开复制的 NodeSeek 帖子"
+                systemName="doc.on.clipboard.fill"
+                color="indigo"
+              />
+            </Toggle>
 
             <Picker
               label={

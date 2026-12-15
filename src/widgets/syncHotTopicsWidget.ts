@@ -44,7 +44,7 @@ export function syncHotTopicsToWidget(topics: TopicSummary[]): void {
   }
 
   const widgetTopics = topics
-    .filter((topic) => !isTopicModeratedSnapshot(topic.id, topic.member?.username))
+    .filter((topic) => !isTopicModeratedSnapshot(topic.id, topic.member?.username, topic.title))
     .slice(0, MAX_WIDGET_TOPICS)
     .map(toWidgetTopic);
   const now = new Date();

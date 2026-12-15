@@ -21,6 +21,7 @@ import {
   promptSubmitModerationReport,
   showActionMenu,
   showReportReasonSheet,
+  type ActionOption,
 } from '@/utils/moderationActions';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -69,6 +70,8 @@ export interface UseTopicActionsParams {
       reaction?: 'upvote' | 'chickenLeg';
     }) => Promise<void>;
   };
+  /** 阅读工具（跳到楼层、只看楼主），放在「更多」菜单最前面。 */
+  readingMenuOptions?: ActionOption[];
 }
 
 export function promptWebLoginForAction(actionLabel: string) {
@@ -106,6 +109,7 @@ export function useTopicActions({
   toggleFavoriteMutation,
   thankTopicMutation,
   thankReplyMutation,
+  readingMenuOptions,
 }: UseTopicActionsParams) {
   const { showTopicMenu, topicMenu } = useTopicMenu();
 
@@ -286,6 +290,10 @@ export function useTopicActions({
       destructive?: boolean;
       onPress: () => void;
     }[] = [];
+
+    if (readingMenuOptions) {
+      options.push(...readingMenuOptions);
+    }
 
     if (isSelfTopicAuthor && topic && !topic.isLocked) {
       options.push({

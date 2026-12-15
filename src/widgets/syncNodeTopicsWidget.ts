@@ -283,7 +283,7 @@ export async function syncNodeTopicsToWidget(
   await ensureHydrated();
 
   const filteredTopics = topics
-    .filter((topic) => !isTopicModeratedSnapshot(topic.id, topic.member?.username))
+    .filter((topic) => !isTopicModeratedSnapshot(topic.id, topic.member?.username, topic.title))
     .slice(0, MAX_TOPICS_PER_NODE)
     .map(toWidgetNodeTopic);
 
@@ -547,7 +547,7 @@ export async function resyncNodeTopicsWidgetForModeration(): Promise<void> {
   let changed = false;
   for (const entry of Object.values(memoryState.entries)) {
     const nextTopics = entry.bucket.topics.filter(
-      (topic) => !isTopicModeratedSnapshot(topic.id, topic.username),
+      (topic) => !isTopicModeratedSnapshot(topic.id, topic.username, topic.title),
     );
     if (nextTopics.length !== entry.bucket.topics.length) {
       entry.bucket = {

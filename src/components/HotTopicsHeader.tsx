@@ -370,7 +370,7 @@ export function HotTopicsHeader({ getBackgroundUri, onSelectTopic }: HotTopicsHe
     useCustomServer,
     getTopicImageUrl,
   } = useImageService();
-  const { isUserBlocked, isTopicHidden } = useModeration();
+  const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   useNodeSeekCookieVersion();
 
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
@@ -392,10 +392,15 @@ export function HotTopicsHeader({ getBackgroundUri, onSelectTopic }: HotTopicsHe
 
   const hotTopics = useMemo<RankedHotTopic[]>(() => {
     return (data ?? [])
-      .filter((item) => !isTopicHidden(item.id) && !isUserBlocked(item.member?.username))
+      .filter(
+        (item) =>
+          !isTopicHidden(item.id) &&
+          !isUserBlocked(item.member?.username) &&
+          !isTitleBlocked(item.title),
+      )
       .slice(0, 10)
       .map((topic, index) => ({ topic, rank: index + 1 }));
-  }, [data, isTopicHidden, isUserBlocked]);
+  }, [data, isTopicHidden, isUserBlocked, isTitleBlocked]);
 
   const hotTopicList = useMemo(() => hotTopics.map((item) => item.topic), [hotTopics]);
   const smartCoverEnabled = imageServiceEnabled && !useCustomServer && !getBackgroundUri;

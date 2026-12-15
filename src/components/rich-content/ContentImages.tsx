@@ -9,6 +9,7 @@ import {
   MAX_IMAGE_HEIGHT,
   type ImageSize,
 } from '@/components/rich-content/types';
+import { useImageAutoLoadAllowed } from '@/hooks/useImageAutoLoad';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
@@ -44,6 +45,8 @@ export function BlockImage({
   const [overrideUri, setOverrideUri] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
   const [failed, setFailed] = useState(false);
+  const autoLoadAllowed = useImageAutoLoadAllowed();
+  const [forceLoad, setForceLoad] = useState(false);
 
   const isSticker = isNodeSeekStickerUrl(uri);
 
@@ -107,6 +110,43 @@ export function BlockImage({
           {alt || uri}
         </Text>
       </Pressable>
+    );
+  }
+
+  // 仅 Wi-Fi 加载：蜂窝网络下先显示占位，用户点「仍然加载」后再请求
+  if (!isSticker && contentImageMode !== 'none' && !autoLoadAllowed && !forceLoad) {
+    return (
+      <View
+        style={[
+          styles.wifiPlaceholder,
+          { backgroundColor: colors.surface2, borderColor: colors.divider },
+        ]}
+      >
+        <Ionicons name="cellular-outline" size={16} color={colors.textSecondary} />
+        <Text
+          style={[typography.metadata, styles.imageFallbackText, { color: colors.textSecondary }]}
+          numberOfLines={1}
+        >
+          {alt ? `图片：${alt}` : '非 Wi-Fi 网络，图片未加载'}
+        </Text>
+        <Pressable
+          hitSlop={8}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setForceLoad(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="仍然加载图片"
+          style={({ pressed }) => [
+            styles.wifiLoadBtn,
+            { backgroundColor: `${colors.brand}16`, opacity: pressed ? 0.7 : 1 },
+          ]}
+        >
+          <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
+            仍然加载
+          </Text>
+        </Pressable>
+      </View>
     );
   }
 
@@ -251,5 +291,21 @@ const styles = StyleSheet.create({
   },
   imageFallbackText: {
     flex: 1,
+  },
+  wifiPlaceholder: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  wifiLoadBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
   },
 });

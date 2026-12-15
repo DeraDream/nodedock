@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC FIXTURE：按 rss.nodeseek.com 的 RSS 2.0 结构手工构造，非真实抓取。 -->
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel>
+  <title>NodeSeek</title>
+  <link>https://www.nodeseek.com</link>
+  <item>
+    <title><![CDATA[出一台 VPS &amp; 送域名]]></title>
+    <link>https://www.nodeseek.com/post-500003-1</link>
+    <guid isPermaLink="false">500003</guid>
+    <dc:creator><![CDATA[gina]]></dc:creator>
+    <category><![CDATA[trade]]></category>
+    <pubDate>Mon, 14 Dec 2026 08:00:00 GMT</pubDate>
+    <description><![CDATA[<p>年付 10 刀，<a href="/jump?to=https%3A%2F%2Fexample.org">详情</a></p>]]></description>
+  </item>
+  <item>
+    <title>没有分类的帖子</title>
+    <link>https://www.nodeseek.com/post-500004-1</link>
+    <author>hank</author>
+    <pubDate>Mon, 14 Dec 2026 07:00:00 GMT</pubDate>
+  </item>
+  <item>
+    <title>重复项</title>
+    <link>https://www.nodeseek.com/post-500003-1</link>
+  </item>
+</channel>
+</rss>

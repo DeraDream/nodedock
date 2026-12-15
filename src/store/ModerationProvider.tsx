@@ -1,6 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-import { deletePrefItem, getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
+import { useAuth } from '@/store/AuthProvider';
+import {
+  deletePrefItem,
+  getPrefItem,
+  getScopedPrefItem,
+  setPrefItem,
+  setScopedPrefItem,
+  STORAGE_KEYS,
+} from '@/store/storage';
+import {
+  compileTitleFilters,
+  MAX_TITLE_FILTER_RULES,
+  sanitizeTitleFilterRules,
+  validateTitleFilterPattern,
+  type CompiledTitleFilter,
+  type TitleFilterRule,
+} from '@/utils/titleFilter';
 
 export interface BlockedUserRecord {
   username: string;
@@ -36,6 +52,14 @@ interface ModerationContextValue {
   acceptEula: () => Promise<void>;
   resetEula: () => Promise<void>;
   clearAllModeration: () => Promise<void>;
+  /** 当前账号的标题正则屏蔽规则。 */
+  titleFilterRules: TitleFilterRule[];
+  /** 无效（无法编译）的规则原文，界面上标红提示。 */
+  invalidTitleFilterPatterns: string[];
+  isTitleBlocked: (title?: string | null) => boolean;
+  /** 添加规则；返回错误信息，成功返回 null。 */
+  addTitleFilterRule: (pattern: string) => Promise<string | null>;
+  removeTitleFilterRule: (pattern: string) => Promise<void>;
 }
 
 const EMPTY_STATE: ModerationState = {
@@ -47,14 +71,20 @@ const EMPTY_STATE: ModerationState = {
 // Module-level snapshot so non-React consumers (e.g., widget sync) can respect moderation filters.
 let blockedUserSnapshot = new Set<string>();
 let hiddenTopicSnapshot = new Set<number>();
+let titleFilterSnapshot: CompiledTitleFilter = compileTitleFilters([]);
 
 function syncModerationSnapshot(next: ModerationState): void {
   blockedUserSnapshot = new Set(next.blockedUsers.map((u) => u.username.toLowerCase()));
   hiddenTopicSnapshot = new Set(next.hiddenTopics.map((t) => t.id));
 }
 
-export function isTopicModeratedSnapshot(topicId: number, authorUsername?: string | null): boolean {
+export function isTopicModeratedSnapshot(
+  topicId: number,
+  authorUsername?: string | null,
+  title?: string | null,
+): boolean {
   if (hiddenTopicSnapshot.has(topicId)) return true;
+  if (title && titleFilterSnapshot.test(title)) return true;
   if (authorUsername && blockedUserSnapshot.has(authorUsername.trim().toLowerCase())) {
     return true;
   }
@@ -76,6 +106,11 @@ const ModerationContext = createContext<ModerationContextValue>({
   acceptEula: async () => {},
   resetEula: async () => {},
   clearAllModeration: async () => {},
+  titleFilterRules: [],
+  invalidTitleFilterPatterns: [],
+  isTitleBlocked: () => false,
+  addTitleFilterRule: async () => null,
+  removeTitleFilterRule: async () => {},
 });
 
 function sanitizeState(raw: unknown): ModerationState {
@@ -151,6 +186,76 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
   const [state, setState] = useState<ModerationState>(EMPTY_STATE);
   const [eulaAccepted, setEulaAccepted] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const { accountKey } = useAuth();
+  const [titleRuleState, setTitleRuleState] = useState<{
+    accountKey: string;
+    rules: TitleFilterRule[];
+  } | null>(null);
+  const titleFilterRules = useMemo(
+    () => (titleRuleState?.accountKey === accountKey ? titleRuleState.rules : []),
+    [titleRuleState, accountKey],
+  );
+  // 只在规则变化时编译一次
+  const compiledTitleFilter = useMemo(
+    () => compileTitleFilters(titleFilterRules),
+    [titleFilterRules],
+  );
+
+  useEffect(() => {
+    titleFilterSnapshot = compiledTitleFilter;
+  }, [compiledTitleFilter]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      let rules: TitleFilterRule[] = [];
+      try {
+        const raw = await getScopedPrefItem(STORAGE_KEYS.TITLE_FILTER_RULES, accountKey);
+        rules = raw ? sanitizeTitleFilterRules(JSON.parse(raw)) : [];
+      } catch {
+        rules = [];
+      }
+      if (active) setTitleRuleState({ accountKey, rules });
+    })();
+    return () => {
+      active = false;
+    };
+  }, [accountKey]);
+
+  const persistTitleRules = useCallback(
+    async (next: TitleFilterRule[]) => {
+      setTitleRuleState({ accountKey, rules: next });
+      await setScopedPrefItem(STORAGE_KEYS.TITLE_FILTER_RULES, accountKey, JSON.stringify(next));
+    },
+    [accountKey],
+  );
+
+  const addTitleFilterRule = useCallback(
+    async (pattern: string) => {
+      const error = validateTitleFilterPattern(pattern);
+      if (error) return error;
+      const trimmed = pattern.trim();
+      if (titleFilterRules.some((rule) => rule.pattern === trimmed)) return '这条规则已存在';
+      if (titleFilterRules.length >= MAX_TITLE_FILTER_RULES) {
+        return `最多保存 ${MAX_TITLE_FILTER_RULES} 条规则`;
+      }
+      await persistTitleRules([{ pattern: trimmed, createdAt: Date.now() }, ...titleFilterRules]);
+      return null;
+    },
+    [titleFilterRules, persistTitleRules],
+  );
+
+  const removeTitleFilterRule = useCallback(
+    async (pattern: string) => {
+      await persistTitleRules(titleFilterRules.filter((rule) => rule.pattern !== pattern));
+    },
+    [titleFilterRules, persistTitleRules],
+  );
+
+  const isTitleBlocked = useCallback(
+    (title?: string | null) => compiledTitleFilter.test(title),
+    [compiledTitleFilter],
+  );
 
   useEffect(() => {
     let active = true;
@@ -311,6 +416,11 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
       acceptEula,
       resetEula,
       clearAllModeration,
+      titleFilterRules,
+      invalidTitleFilterPatterns: compiledTitleFilter.invalidPatterns,
+      isTitleBlocked,
+      addTitleFilterRule,
+      removeTitleFilterRule,
     }),
     [
       state.blockedUsers,
@@ -329,6 +439,11 @@ export function ModerationProvider({ children }: { children: React.ReactNode }) 
       acceptEula,
       resetEula,
       clearAllModeration,
+      titleFilterRules,
+      compiledTitleFilter.invalidPatterns,
+      isTitleBlocked,
+      addTitleFilterRule,
+      removeTitleFilterRule,
     ],
   );
 

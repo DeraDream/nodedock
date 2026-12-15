@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -35,6 +35,12 @@ import { SafeScreen } from '@/components/SafeScreen';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
 import { prewarmNodeSeekActionPage } from '@/services/nodeseekWebActionBridge';
 import { useAuth } from '@/store/AuthProvider';
+import {
+  clearTopicDraft,
+  loadTopicDraft,
+  saveTopicDraft,
+  useDebouncedDraftSave,
+} from '@/store/drafts';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
@@ -71,7 +77,7 @@ const QUICK_NODES: { name: string; title: string }[] = [
 
 export default function CreateTopicScreen() {
   const { colors } = useAppTheme();
-  const { hasWebSession } = useAuth();
+  const { hasWebSession, accountKey } = useAuth();
   const { eulaAccepted, acceptEula } = useModeration();
   const insets = useSafeAreaInsets();
 
@@ -97,6 +103,62 @@ export default function CreateTopicScreen() {
   const contentRef = useRef('');
   const historyStackRef = useRef<string[]>(['']);
   const historyIndexRef = useRef(0);
+
+  // MARK: 草稿自动保存（按账号存一份，发布成功或主动删除后清除）
+  const [draftReadyKey, setDraftReadyKey] = useState<string | null>(null);
+  const draftDisabledRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void loadTopicDraft(accountKey).then((draft) => {
+      if (!active) return;
+      if (draft) {
+        setTitle((prev) => prev || draft.title);
+        if (!contentRef.current) {
+          contentRef.current = draft.content;
+          historyStackRef.current = [draft.content];
+          historyIndexRef.current = 0;
+          setContent(draft.content);
+        }
+        const node =
+          QUICK_NODES.find((item) => item.name === draft.nodeName) ??
+          (draft.nodeName ? { name: draft.nodeName, title: draft.nodeTitle || draft.nodeName } : null);
+        if (node) setSelectedNode(node);
+        setSyntax(draft.syntax);
+        toastSuccess('已恢复上次未发布的草稿', { iosIcon: 'doc.text.fill' });
+      }
+      setDraftReadyKey(accountKey);
+    });
+    return () => {
+      active = false;
+    };
+  }, [accountKey]);
+
+  const draftValue = useMemo(
+    () => ({
+      title,
+      content,
+      nodeName: selectedNode.name,
+      nodeTitle: selectedNode.title,
+      syntax,
+    }),
+    [content, selectedNode.name, selectedNode.title, syntax, title],
+  );
+
+  const persistDraft = useCallback(
+    (value: typeof draftValue) => {
+      if (draftDisabledRef.current) return;
+      void saveTopicDraft(accountKey, { ...value, updatedAt: Date.now() });
+    },
+    [accountKey],
+  );
+
+  useDebouncedDraftSave(draftReadyKey === accountKey ? accountKey : null, draftValue, persistDraft);
+
+  const discardDraft = useCallback(() => {
+    draftDisabledRef.current = true;
+    void clearTopicDraft(accountKey);
+  }, [accountKey]);
 
   const pushHistorySnapshot = useCallback((nextText: string) => {
     const stack = historyStackRef.current;
@@ -302,12 +364,16 @@ export default function CreateTopicScreen() {
   const handleClose = () => {
     if (submittingRef.current || isPublishing) return;
     if (hasUnsavedDraft) {
-      Alert.alert('放弃草稿？', '当前编辑的主题内容尚未发布，确定要关闭吗？', [
+      Alert.alert('关闭编辑？', '内容尚未发布，已自动保存为草稿，下次发帖时会恢复。', [
         { text: '继续编辑', style: 'cancel' },
+        { text: '保留草稿', onPress: () => router.back() },
         {
-          text: '放弃',
+          text: '删除草稿',
           style: 'destructive',
-          onPress: () => router.back(),
+          onPress: () => {
+            discardDraft();
+            router.back();
+          },
         },
       ]);
       return;
@@ -328,6 +394,7 @@ export default function CreateTopicScreen() {
         nodeName: selectedNode.name,
         syntax,
       });
+      discardDraft();
       toastSuccess('主题已发布', { iosIcon: 'paperplane.fill' });
       if (result.topicId) {
         const targetId = String(result.topicId);

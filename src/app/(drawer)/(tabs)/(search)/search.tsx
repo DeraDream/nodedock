@@ -67,7 +67,7 @@ function extractTopicId(query: string): number {
 export default function SearchScreen() {
   const { colors, viewMode } = useAppTheme();
   const { accountKey, isHydrated } = useAuth();
-  const { isUserBlocked, isTopicHidden } = useModeration();
+  const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const searchBarRef = useRef<SearchBarCommands | null>(null);
   const [inputText, setInputText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
@@ -188,11 +188,12 @@ export default function SearchScreen() {
         if (seen.has(item.id)) return false;
         if (isTopicHidden(item.id)) return false;
         if (isUserBlocked(item.member?.username)) return false;
+        if (isTitleBlocked(item.title)) return false;
         seen.add(item.id);
         return true;
       })
       .slice(0, HOT_TOPICS_LIMIT);
-  }, [hotTopicsData, isTopicHidden, isUserBlocked]);
+  }, [hotTopicsData, isTopicHidden, isUserBlocked, isTitleBlocked]);
 
   const topics = useMemo<TopicSummary[]>(() => {
     const all = topicsData?.pages.flatMap((p) => p.items) ?? [];
@@ -201,10 +202,11 @@ export default function SearchScreen() {
       if (seen.has(item.id)) return false;
       if (isTopicHidden(item.id)) return false;
       if (isUserBlocked(item.member?.username)) return false;
+      if (isTitleBlocked(item.title)) return false;
       seen.add(item.id);
       return true;
     });
-  }, [topicsData, isTopicHidden, isUserBlocked]);
+  }, [topicsData, isTopicHidden, isUserBlocked, isTitleBlocked]);
 
   const matchedNodes = useMemo<NodeSummary[]>(() => {
     if (!activeQuery) return [];
