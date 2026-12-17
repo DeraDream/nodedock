@@ -3071,7 +3071,7 @@ private actor NSLaunchAccountAvatarStore {
 
 @MainActor
 private final class NSLaunchAuroraState: ObservableObject {
-  private static let lastFirstBrandKey = "__ns2_launch_last_first_vps_brand"
+  private static let recentBrandsKey = "__ns2_launch_recent_brands_v2"
 
   @Published var isExiting: Bool = false
   @Published var username: String?
@@ -3084,18 +3084,34 @@ private final class NSLaunchAuroraState: ObservableObject {
     self.username = cached.username
     self.avatarImage = cached.avatar
 
-    let lastFirstRaw = UserDefaults.standard.string(forKey: Self.lastFirstBrandKey)
-    var shuffled = NSLaunchVPSBrandID.allCases.shuffled()
-    // 避免连续两次冷启动第 1 跳出现同一家厂商，每次打开都有新鲜感
-    if let lastFirstRaw,
-       shuffled.first?.rawValue == lastFirstRaw,
-       shuffled.count > 1 {
-      shuffled.swapAt(0, Int.random(in: 1..<shuffled.count))
+    let recentRaw = Set(
+      (UserDefaults.standard.string(forKey: Self.recentBrandsKey) ?? "")
+        .split(separator: ",")
+        .map(String.init)
+    )
+    let allCases = NSLaunchVPSBrandID.allCases
+    let freshVPS = allCases.filter { !$0.isAIBrand && !recentRaw.contains($0.rawValue) }.shuffled()
+    let freshAI = allCases.filter { $0.isAIBrand && !recentRaw.contains($0.rawValue) }.shuffled()
+
+    let vpsPool = freshVPS.count >= 2 ? freshVPS : allCases.filter { !$0.isAIBrand }.shuffled()
+    let aiPool = freshAI.count >= 2 ? freshAI : allCases.filter { $0.isAIBrand }.shuffled()
+
+    // 每次冷启动随机组合（2 家 VPS + 1 家 AI，或 1 家 VPS + 2 家 AI）并打乱顺序，且不与上一次启动展示过的 3 个重复
+    let pickTwoAI = Bool.random()
+    var picked: [NSLaunchVPSBrandID] = []
+    if pickTwoAI {
+      picked.append(contentsOf: vpsPool.prefix(1))
+      picked.append(contentsOf: aiPool.prefix(2))
+    } else {
+      picked.append(contentsOf: vpsPool.prefix(2))
+      picked.append(contentsOf: aiPool.prefix(1))
     }
-    let picked = Array(shuffled.prefix(3))
-    if let first = picked.first {
-      UserDefaults.standard.set(first.rawValue, forKey: Self.lastFirstBrandKey)
-    }
+    picked.shuffle()
+
+    UserDefaults.standard.set(
+      picked.map(\.rawValue).joined(separator: ","),
+      forKey: Self.recentBrandsKey
+    )
     self.selectedVPSBrands = picked
   }
 }
@@ -3113,10 +3129,10 @@ final class NSLaunchAuroraWindowManager {
   private var retryCount = 0
   private var safetyWorkItem: DispatchWorkItem?
 
-  /// 从容舒展的 Apple 原生节奏：完整演绎 4 枚内置服务/身份圆章依次弹簧跳出与呼吸流转
-  private let minimumDisplayDuration: TimeInterval = 2.95
+  /// 舒缓从容的 Apple 原生慢节奏：让每枚 VPS / AI 圆章都有充足的浮现、停留欣赏与柔和收回时间
+  private let minimumDisplayDuration: TimeInterval = 5.20
   /// 安全兜底上限：即使 JS 未主动通知，也绝不卡住首屏
-  private let maximumSafetyDuration: TimeInterval = 3.65
+  private let maximumSafetyDuration: TimeInterval = 6.00
 
   private init() {}
 
@@ -3129,8 +3145,8 @@ final class NSLaunchAuroraWindowManager {
   func replayForPreview() {
     tearDownImmediate()
     dismissRequested = false
-    presentOverlay(autoDismissAfter: 3.25)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2.95) { [weak self] in
+    presentOverlay(autoDismissAfter: 5.65)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5.20) { [weak self] in
       self?.requestDismissWhenReady()
     }
   }
@@ -3216,11 +3232,11 @@ final class NSLaunchAuroraWindowManager {
     safetyWorkItem?.cancel()
     safetyWorkItem = nil
 
-    withAnimation(.easeOut(duration: 0.34)) {
+    withAnimation(.easeOut(duration: 0.46)) {
       state?.isExiting = true
     }
     UIView.animate(
-      withDuration: 0.34,
+      withDuration: 0.46,
       delay: 0,
       options: [.curveEaseOut, .beginFromCurrentState]
     ) { [weak self] in
@@ -3644,6 +3660,7 @@ private struct NSSVGTokenScanner {
 }
 
 private enum NSLaunchVPSBrandID: String, CaseIterable {
+  // 9 款热门 VPS / 云基础设施厂商
   case oracle
   case aws
   case digitalOcean
@@ -3653,12 +3670,32 @@ private enum NSLaunchVPSBrandID: String, CaseIterable {
   case dmit
   case rackNerd
   case bandwagon
+  // 8 款热门 AI 大模型厂商
+  case openAI
+  case claude
+  case gemini
+  case deepSeek
+  case grok
+  case qwen
+  case perplexity
+  case mistral
+
+  var isAIBrand: Bool {
+    switch self {
+    case .openAI, .claude, .gemini, .deepSeek, .grok, .qwen, .perplexity, .mistral:
+      return true
+    default:
+      return false
+    }
+  }
 }
 
 private struct NSLaunchPrecompiledSVGLayer {
   let path: Path
   let colorTop: Color
   let colorBottom: Color
+  let startPoint: UnitPoint
+  let endPoint: UnitPoint
   let eoFill: Bool
 }
 
@@ -3670,6 +3707,34 @@ private struct NSLaunchPrecompiledVPSMedallion {
   let layers: [NSLaunchPrecompiledSVGLayer]
 }
 
+private struct NSLaunchRawSVGSpecLayer {
+  let d: String
+  let top: UInt32
+  let bottom: UInt32
+  let bottomAlpha: Double
+  let p0: CGPoint
+  let p1: CGPoint
+  let eoFill: Bool
+
+  init(
+    d: String,
+    top: UInt32,
+    bottom: UInt32,
+    bottomAlpha: Double = 1.0,
+    p0: CGPoint = CGPoint(x: 0.5, y: 0.0),
+    p1: CGPoint = CGPoint(x: 0.5, y: 1.0),
+    eoFill: Bool = false
+  ) {
+    self.d = d
+    self.top = top
+    self.bottom = bottom
+    self.bottomAlpha = bottomAlpha
+    self.p0 = p0
+    self.p1 = p1
+    self.eoFill = eoFill
+  }
+}
+
 private enum NSLaunchVPSMedallionCatalog {
   static let medallionSize: CGFloat = 66.0
 
@@ -3678,6 +3743,54 @@ private enum NSLaunchVPSMedallionCatalog {
     let g = Double((hex >> 8) & 0xFF) / 255.0
     let b = Double(hex & 0xFF) / 255.0
     return Color(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+  }
+
+  private static func buildRich(
+    bgTop: UInt32,
+    bgBottom: UInt32,
+    rimHex: UInt32,
+    rimAlpha: Double,
+    shadowHex: UInt32,
+    shadowAlpha: Double,
+    viewBox: CGSize,
+    logoScale: CGFloat,
+    offset: CGPoint = .zero,
+    layers rawLayers: [NSLaunchRawSVGSpecLayer]
+  ) -> NSLaunchPrecompiledVPSMedallion {
+    let targetMax = medallionSize * logoScale
+    let scale = min(targetMax / viewBox.width, targetMax / viewBox.height)
+    let drawW = viewBox.width * scale
+    let drawH = viewBox.height * scale
+    let ox = (medallionSize - drawW) * 0.5 + offset.x
+    let oy = (medallionSize - drawH) * 0.5 + offset.y
+    let transform = CGAffineTransform(translationX: ox, y: oy).scaledBy(x: scale, y: scale)
+
+    let compiled = rawLayers.map { item in
+      let u0 = UnitPoint(
+        x: Double((ox + item.p0.x * drawW) / medallionSize),
+        y: Double((oy + item.p0.y * drawH) / medallionSize)
+      )
+      let u1 = UnitPoint(
+        x: Double((ox + item.p1.x * drawW) / medallionSize),
+        y: Double((oy + item.p1.y * drawH) / medallionSize)
+      )
+      return NSLaunchPrecompiledSVGLayer(
+        path: Path(NSSVGPathBuilder.cgPath(from: item.d, transform: transform)),
+        colorTop: srgb(item.top),
+        colorBottom: srgb(item.bottom, alpha: item.bottomAlpha),
+        startPoint: u0,
+        endPoint: u1,
+        eoFill: item.eoFill
+      )
+    }
+
+    return NSLaunchPrecompiledVPSMedallion(
+      bgTop: srgb(bgTop),
+      bgBottom: srgb(bgBottom),
+      rimColor: srgb(rimHex, alpha: rimAlpha),
+      shadowColor: srgb(shadowHex, alpha: shadowAlpha),
+      layers: compiled
+    )
   }
 
   private static func build(
@@ -3692,29 +3805,19 @@ private enum NSLaunchVPSMedallionCatalog {
     offset: CGPoint = .zero,
     rawLayers: [(d: String, top: UInt32, bottom: UInt32, eoFill: Bool)]
   ) -> NSLaunchPrecompiledVPSMedallion {
-    let targetMax = medallionSize * logoScale
-    let scale = min(targetMax / viewBox.width, targetMax / viewBox.height)
-    let drawW = viewBox.width * scale
-    let drawH = viewBox.height * scale
-    let ox = (medallionSize - drawW) * 0.5 + offset.x
-    let oy = (medallionSize - drawH) * 0.5 + offset.y
-    let transform = CGAffineTransform(translationX: ox, y: oy).scaledBy(x: scale, y: scale)
-
-    let compiled = rawLayers.map { item in
-      NSLaunchPrecompiledSVGLayer(
-        path: Path(NSSVGPathBuilder.cgPath(from: item.d, transform: transform)),
-        colorTop: srgb(item.top),
-        colorBottom: srgb(item.bottom),
-        eoFill: item.eoFill
-      )
-    }
-
-    return NSLaunchPrecompiledVPSMedallion(
-      bgTop: srgb(bgTop),
-      bgBottom: srgb(bgBottom),
-      rimColor: srgb(rimHex, alpha: rimAlpha),
-      shadowColor: srgb(shadowHex, alpha: shadowAlpha),
-      layers: compiled
+    buildRich(
+      bgTop: bgTop,
+      bgBottom: bgBottom,
+      rimHex: rimHex,
+      rimAlpha: rimAlpha,
+      shadowHex: shadowHex,
+      shadowAlpha: shadowAlpha,
+      viewBox: viewBox,
+      logoScale: logoScale,
+      offset: offset,
+      layers: rawLayers.map {
+        NSLaunchRawSVGSpecLayer(d: $0.d, top: $0.top, bottom: $0.bottom, eoFill: $0.eoFill)
+      }
     )
   }
 
@@ -3961,6 +4064,212 @@ private enum NSLaunchVPSMedallionCatalog {
         ),
       ]
     ),
+
+    // 10. OpenAI / ChatGPT（翡翠绿底 + 官方六瓣交织绳结矢量标）
+    .openAI: build(
+      bgTop: 0x14B890,
+      bgBottom: 0x0B8C6B,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0x0B8C6B,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.60,
+      rawLayers: [
+        (
+          d: "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z",
+          top: 0xFFFFFF,
+          bottom: 0xFFFFFF,
+          eoFill: true
+        ),
+      ]
+    ),
+
+    // 11. Claude / Anthropic（陶土暖橘底 + 官方纯白星芒矢量标）
+    .claude: build(
+      bgTop: 0xE2805F,
+      bgBottom: 0xC96444,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0xC96444,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.60,
+      rawLayers: [
+        (
+          d: "M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z",
+          top: 0xFFFFFF,
+          bottom: 0xFFF6F2,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 12. Google Gemini（瓷白玉底 + 官方四色渐变四角星芒）
+    .gemini: {
+      let d = "M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"
+      return buildRich(
+        bgTop: 0xFFFFFF,
+        bgBottom: 0xF3F6FB,
+        rimHex: 0xE2E8F0,
+        rimAlpha: 0.95,
+        shadowHex: 0x0F172A,
+        shadowAlpha: 0.16,
+        viewBox: CGSize(width: 24, height: 24),
+        logoScale: 0.62,
+        layers: [
+          NSLaunchRawSVGSpecLayer(d: d, top: 0x3186FF, bottom: 0x3186FF),
+          NSLaunchRawSVGSpecLayer(
+            d: d,
+            top: 0x08B962,
+            bottom: 0x08B962,
+            bottomAlpha: 0.0,
+            p0: CGPoint(x: 7.0 / 24.0, y: 15.5 / 24.0),
+            p1: CGPoint(x: 11.0 / 24.0, y: 12.0 / 24.0)
+          ),
+          NSLaunchRawSVGSpecLayer(
+            d: d,
+            top: 0xF94543,
+            bottom: 0xF94543,
+            bottomAlpha: 0.0,
+            p0: CGPoint(x: 8.0 / 24.0, y: 5.5 / 24.0),
+            p1: CGPoint(x: 11.5 / 24.0, y: 11.0 / 24.0)
+          ),
+          NSLaunchRawSVGSpecLayer(
+            d: d,
+            top: 0xFABC12,
+            bottom: 0xFABC12,
+            bottomAlpha: 0.0,
+            p0: CGPoint(x: 3.5 / 24.0, y: 13.5 / 24.0),
+            p1: CGPoint(x: 11.5 / 24.0, y: 12.0 / 24.0)
+          ),
+        ]
+      )
+    }(),
+
+    // 13. DeepSeek 深度求索（冰白底 + 官方深海蓝鲸矢量标）
+    .deepSeek: build(
+      bgTop: 0xFFFFFF,
+      bgBottom: 0xEEF2FF,
+      rimHex: 0xE2E8F0,
+      rimAlpha: 0.95,
+      shadowHex: 0x0F172A,
+      shadowAlpha: 0.16,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.62,
+      rawLayers: [
+        (
+          d: "M23.748 4.482c-.254-.124-.364.113-.512.234-.051.039-.094.09-.137.136-.372.397-.806.657-1.373.626-.829-.046-1.537.214-2.163.848-.133-.782-.575-1.248-1.247-1.548-.352-.156-.708-.311-.955-.65-.172-.241-.219-.51-.305-.774-.055-.16-.11-.323-.293-.35-.2-.031-.278.136-.356.276-.313.572-.434 1.202-.422 1.84.027 1.436.633 2.58 1.838 3.393.137.093.172.187.129.323-.082.28-.18.552-.266.833-.055.179-.137.217-.329.14a5.526 5.526 0 01-1.736-1.18c-.857-.828-1.631-1.742-2.597-2.458a11.365 11.365 0 00-.689-.471c-.985-.957.13-1.743.388-1.836.27-.098.093-.432-.779-.428-.872.004-1.67.295-2.687.684a3.055 3.055 0 01-.465.137 9.597 9.597 0 00-2.883-.102c-1.885.21-3.39 1.102-4.497 2.623C.082 8.606-.231 10.684.152 12.85c.403 2.284 1.569 4.175 3.36 5.653 1.858 1.533 3.997 2.284 6.438 2.14 1.482-.085 3.133-.284 4.994-1.86.47.234.962.327 1.78.397.63.059 1.236-.03 1.705-.128.735-.156.684-.837.419-.961-2.155-1.004-1.682-.595-2.113-.926 1.096-1.296 2.746-2.642 3.392-7.003.05-.347.007-.565 0-.845-.004-.17.035-.237.23-.256a4.173 4.173 0 001.545-.475c1.396-.763 1.96-2.015 2.093-3.517.02-.23-.004-.467-.247-.588zM11.581 18c-2.089-1.642-3.102-2.183-3.52-2.16-.392.024-.321.471-.235.763.09.288.207.486.371.739.114.167.192.416-.113.603-.673.416-1.842-.14-1.897-.167-1.361-.802-2.5-1.86-3.301-3.307-.774-1.393-1.224-2.887-1.298-4.482-.02-.386.093-.522.477-.592a4.696 4.696 0 011.529-.039c2.132.312 3.946 1.265 5.468 2.774.868.86 1.525 1.887 2.202 2.891.72 1.066 1.494 2.082 2.48 2.914.348.292.625.514.891.677-.802.09-2.14.11-3.054-.614zm1-6.44a.306.306 0 01.415-.287.302.302 0 01.2.288.306.306 0 01-.31.307.303.303 0 01-.304-.308zm3.11 1.596c-.2.081-.399.151-.59.16a1.245 1.245 0 01-.798-.254c-.274-.23-.47-.358-.552-.758a1.73 1.73 0 01.016-.588c.07-.327-.008-.537-.239-.727-.187-.156-.426-.199-.688-.199a.559.559 0 01-.254-.078c-.11-.054-.2-.19-.114-.358.028-.054.16-.186.192-.21.356-.202.767-.136 1.146.016.352.144.618.408 1.001.782.391.451.462.576.685.914.176.265.336.537.445.848.067.195-.019.354-.25.452z",
+          top: 0x5573FF,
+          bottom: 0x3B57F5,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 14. xAI Grok（极夜黑曜底 + 官方黑洞斜斩星环矢量标）
+    .grok: build(
+      bgTop: 0x1C2029,
+      bgBottom: 0x0A0C10,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0x0A0C10,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.60,
+      rawLayers: [
+        (
+          d: "M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815",
+          top: 0xFFFFFF,
+          bottom: 0xE2E8F0,
+          eoFill: true
+        ),
+      ]
+    ),
+
+    // 15. Qwen 通义千问（瓷白底 + 官方紫蓝莫比乌斯三角环矢量标）
+    .qwen: build(
+      bgTop: 0xFFFFFF,
+      bgBottom: 0xF1F0FF,
+      rimHex: 0xE2E8F0,
+      rimAlpha: 0.95,
+      shadowHex: 0x0F172A,
+      shadowAlpha: 0.16,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.58,
+      rawLayers: [
+        (
+          d: "M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z",
+          top: 0x635BFF,
+          bottom: 0x1D28F2,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 16. Perplexity（深青墨底 + 官方青碧几何晶星矢量标）
+    .perplexity: build(
+      bgTop: 0x182C33,
+      bgBottom: 0x0D191D,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0x0D191D,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.58,
+      rawLayers: [
+        (
+          d: "M19.785 0v7.272H22.5V17.62h-2.935V24l-7.037-6.194v6.145h-1.091v-6.152L4.392 24v-6.465H1.5V7.188h2.884V0l7.053 6.494V.19h1.09v6.49L19.786 0zm-7.257 9.044v7.319l5.946 5.234V14.44l-5.946-5.397zm-1.099-.08l-5.946 5.398v7.235l5.946-5.234V8.965zm8.136 7.58h1.844V8.349H13.46l6.105 5.54v2.655zm-8.982-8.28H2.59v8.195h1.8v-2.576l6.192-5.62zM5.475 2.476v4.71h5.115l-5.115-4.71zm13.219 0l-5.115 4.71h5.115v-4.71z",
+          top: 0x2CD4EB,
+          bottom: 0x1CA8BD,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 17. Mistral AI（暖白玉底 + 官方五阶落日像素 M 矢量标）
+    .mistral: build(
+      bgTop: 0xFFFFFF,
+      bgBottom: 0xFFF8F2,
+      rimHex: 0xE2E8F0,
+      rimAlpha: 0.95,
+      shadowHex: 0x0F172A,
+      shadowAlpha: 0.16,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.56,
+      rawLayers: [
+        (
+          d: "M3.428 3.4h3.429v3.428H3.428V3.4zm13.714 0h3.43v3.428h-3.43V3.4z",
+          top: 0xFFD700,
+          bottom: 0xFFD700,
+          eoFill: false
+        ),
+        (
+          d: "M3.428 6.828h6.857v3.429H3.429V6.828zm10.286 0h6.857v3.429h-6.857V6.828z",
+          top: 0xFFAF00,
+          bottom: 0xFFAF00,
+          eoFill: false
+        ),
+        (
+          d: "M3.428 10.258h17.144v3.428H3.428v-3.428z",
+          top: 0xFF8205,
+          bottom: 0xFF8205,
+          eoFill: false
+        ),
+        (
+          d: "M3.428 13.686h3.429v3.428H3.428v-3.428zm6.858 0h3.429v3.428h-3.429v-3.428zm6.856 0h3.43v3.428h-3.43v-3.428z",
+          top: 0xFA500F,
+          bottom: 0xFA500F,
+          eoFill: false
+        ),
+        (
+          d: "M0 17.114h10.286v3.429H0v-3.429zm13.714 0H24v3.429H13.714v-3.429z",
+          top: 0xE10500,
+          bottom: 0xE10500,
+          eoFill: false
+        ),
+      ]
+    ),
   ]
 }
 
@@ -3994,12 +4303,12 @@ private struct NSLaunchAuroraView: View {
   private static let badgeOrbitRadius: Double = 103.0
   private static let badgeDiameter: CGFloat = 66.0
 
-  // 前 3 跳从 9 家热门 VPS / 云厂商高清 SVG 矢量圆章池中随机抽 3 个依次跳出，第 4 跳固定弹出当前登录账号头像
+  // 前 3 跳从 17 款 VPS + AI 高清 SVG 矢量圆章池中随机抽 3 个从容慢速跳出，第 4 跳固定弹出当前登录账号头像
   private static let hopSpecs: [NSLaunchHopSpec] = [
-    NSLaunchHopSpec(slot: .vpsSlot(0), angleRad: 126.0 * .pi / 180.0, enterAt: 0.32, exitAt: 0.98),
-    NSLaunchHopSpec(slot: .vpsSlot(1), angleRad: -40.0 * .pi / 180.0, enterAt: 0.92, exitAt: 1.58),
-    NSLaunchHopSpec(slot: .vpsSlot(2), angleRad: 210.0 * .pi / 180.0, enterAt: 1.52, exitAt: 2.18),
-    NSLaunchHopSpec(slot: .accountStatus, angleRad: 42.0 * .pi / 180.0, enterAt: 2.12, exitAt: nil),
+    NSLaunchHopSpec(slot: .vpsSlot(0), angleRad: 126.0 * .pi / 180.0, enterAt: 0.52, exitAt: 1.62),
+    NSLaunchHopSpec(slot: .vpsSlot(1), angleRad: -40.0 * .pi / 180.0, enterAt: 1.72, exitAt: 2.82),
+    NSLaunchHopSpec(slot: .vpsSlot(2), angleRad: 210.0 * .pi / 180.0, enterAt: 2.92, exitAt: 4.02),
+    NSLaunchHopSpec(slot: .accountStatus, angleRad: 42.0 * .pi / 180.0, enterAt: 4.12, exitAt: nil),
   ]
 
   // 1:1 采样自 Apple 账户星环 8 个圆周锚点色
@@ -4037,14 +4346,14 @@ private struct NSLaunchAuroraView: View {
     return Color(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
   }
 
-  /// 单个圆章的「二阶弹簧跳出 -> 悬停 -> 柔和缩回粒子环」包络计算
+  /// 单个圆章的「温润慢弹簧浮现 -> 从容停留 -> 柔和融回粒子环」包络计算
   private static func evaluateHop(_ spec: NSLaunchHopSpec, elapsed: Double) -> NSLaunchActiveHop? {
     let dt = elapsed - spec.enterAt
     guard dt > 0 else { return nil }
 
     var retractFactor = 1.0
     if let exitAt = spec.exitAt {
-      let exitDuration = 0.24
+      let exitDuration = 0.46
       if elapsed >= exitAt + exitDuration {
         return nil
       }
@@ -4053,23 +4362,27 @@ private struct NSLaunchAuroraView: View {
       }
     }
 
-    let omega = 14.2
-    let zeta = 0.62
+    // 放慢一倍的温润阻尼弹簧（约 0.48s 从容舒展至全尺寸，仅带 ~3.5% 柔和呼吸回弹，不急促突兀）
+    let omega = 6.8
+    let zeta = 0.74
     let wd = omega * sqrt(1.0 - zeta * zeta)
     let decay = exp(-zeta * omega * dt)
     let springScale = max(0.0, 1.0 - decay * (cos(wd * dt) + (zeta * omega / wd) * sin(wd * dt)))
-    let enterPresence = min(1.0, max(0.0, dt / 0.20))
+    let enterPresence = smoothstep(0.0, 0.40, dt)
 
     let finalPresence = enterPresence * retractFactor
     guard finalPresence > 0.002 else { return nil }
-    // 随星环微幅浮动，增强灵动感
-    let liveAngle = spec.angleRad + (dt * 0.06)
-    let ox = CGFloat(cos(liveAngle) * badgeOrbitRadius)
-    let oy = CGFloat(sin(liveAngle) * badgeOrbitRadius)
+
+    // 浮现时从星环内圈轻柔向外托出，收回时轻柔向星环回融，并随星环缓慢公转
+    let radialLift = 0.89 + 0.11 * enterPresence * (0.4 + 0.6 * retractFactor)
+    let liveRadius = badgeOrbitRadius * radialLift
+    let liveAngle = spec.angleRad + (dt * 0.042)
+    let ox = CGFloat(cos(liveAngle) * liveRadius)
+    let oy = CGFloat(sin(liveAngle) * liveRadius)
 
     return NSLaunchActiveHop(
       spec: spec,
-      scale: springScale * (0.35 + 0.65 * retractFactor),
+      scale: springScale * (0.42 + 0.58 * retractFactor),
       presence: finalPresence,
       offsetX: ox,
       offsetY: oy
@@ -4099,8 +4412,8 @@ private struct NSLaunchAuroraView: View {
             .fill(
               LinearGradient(
                 colors: [layer.colorTop, layer.colorBottom],
-                startPoint: .top,
-                endPoint: .bottom
+                startPoint: layer.startPoint,
+                endPoint: layer.endPoint
               ),
               style: FillStyle(eoFill: layer.eoFill)
             )
@@ -4202,8 +4515,8 @@ private struct NSLaunchAuroraView: View {
         let _ = timeline.date.timeIntervalSinceReferenceDate
         let elapsed = max(0.0, CACurrentMediaTime() - state.startTime)
         let activeHops = Self.hopSpecs.compactMap { Self.evaluateHop($0, elapsed: elapsed) }
-        let captionAlpha = Self.smoothstep(0.12, 0.40, elapsed)
-        let showAccountGreeting = (elapsed >= 2.12)
+        let captionAlpha = Self.smoothstep(0.16, 0.55, elapsed)
+        let showAccountGreeting = (elapsed >= 4.12)
         let captionText: String = {
           if showAccountGreeting, let name = state.username, !name.isEmpty {
             return "欢迎回来，@\(name)"
@@ -4212,16 +4525,16 @@ private struct NSLaunchAuroraView: View {
         }()
 
         ZStack {
-          // 1. 120Hz 交错同心多彩点阵星环（从容慢速公转 + 柔和呼吸波 + 多圆章实时避让光晕）
+          // 1. 120Hz 交错同心多彩点阵星环（舒缓慢速公转 + 柔和深呼吸波 + 多圆章实时避让光晕）
           Canvas { context, size in
             let cx = size.width * 0.5
             let cy = size.height * 0.5 - 22.0
-            let orbitAngle = elapsed * 0.115
+            let orbitAngle = elapsed * 0.078
             let isDark = (colorScheme == .dark)
 
             for ringIdx in 0..<Self.ringRadii.count {
-              let ringDelay = Double(ringIdx) * 0.045
-              let bloomT = min(1.0, max(0.0, (elapsed - ringDelay) / 0.48))
+              let ringDelay = Double(ringIdx) * 0.065
+              let bloomT = min(1.0, max(0.0, (elapsed - ringDelay) / 0.68))
               guard bloomT > 0.001 else { continue }
               let bloomEase = 1.0 - pow(1.0 - bloomT, 3.0)
 
@@ -4233,7 +4546,7 @@ private struct NSLaunchAuroraView: View {
                 let slotFrac = (Double(dotIdx) + staggerOffset) / Double(Self.dotsPerRing)
                 let worldAngle = slotFrac * 2.0 * .pi + orbitAngle
 
-                let wave = sin(worldAngle * 3.0 - elapsed * 2.15 - Double(ringIdx) * 0.55)
+                let wave = sin(worldAngle * 3.0 - elapsed * 1.45 - Double(ringIdx) * 0.55)
                 let currentRadius = baseRadius * (0.74 + 0.26 * bloomEase) + wave * 1.25
 
                 let px = cx + CGFloat(cos(worldAngle) * currentRadius)
