@@ -29,6 +29,7 @@ import { NodeImageProvider } from '@/store/NodeImageProvider';
 import { ModerationProvider } from '@/store/ModerationProvider';
 import { ReadLaterProvider } from '@/store/readLater';
 import { AppThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
+import { dismissNativeLaunchAnimation } from '@/utils/cookieBridge';
 import { useHotTopicsWidgetSync, useNodeTopicsWidgetSync } from '@/widgets';
 
 configureReanimatedLogger({
@@ -38,8 +39,8 @@ configureReanimatedLogger({
 
 void SplashScreen.preventAutoHideAsync();
 SplashScreen.setOptions({
-  fade: true,
-  duration: 220,
+  fade: Platform.OS !== 'ios',
+  duration: Platform.OS === 'ios' ? 0 : 220,
 });
 
 function AppBackgroundEffects() {
@@ -63,13 +64,15 @@ function RootNavigator() {
     if (isThemeReady) {
       const raf = requestAnimationFrame(() => {
         void SplashScreen.hideAsync();
+        void dismissNativeLaunchAnimation();
       });
       return () => cancelAnimationFrame(raf);
     }
     // Safety fallback so launch never blocks if storage hydration stalls
     const fallbackTimer = setTimeout(() => {
       void SplashScreen.hideAsync();
-    }, 400);
+      void dismissNativeLaunchAnimation();
+    }, 450);
     return () => clearTimeout(fallbackTimer);
   }, [isThemeReady]);
 

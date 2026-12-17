@@ -74,6 +74,8 @@ interface CookieBridgeNativeModule {
   detectImageQRCode?(fileUri: string): Promise<string>;
   rasterizeSvgToPngFile?(svgUrl: string, userAgent: string): Promise<NativeRasterizedSvgResult>;
   renderAnsiTerminalToPngFile?(ansi: string): Promise<NativeRenderedAnsiTerminalResult>;
+  dismissLaunchAnimation?(): Promise<boolean>;
+  replayLaunchAnimation?(): Promise<boolean>;
   getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
   togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
   setPrivacyLockGracePeriod?(rawPeriod: PrivacyLockGracePeriod): Promise<NativePrivacyLockState>;
@@ -365,5 +367,27 @@ export async function requestNativeStoreReview(): Promise<boolean> {
     return await nativeModule.requestStoreReview();
   } catch {
     return false;
+  }
+}
+
+export async function dismissNativeLaunchAnimation(): Promise<void> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.dismissLaunchAnimation !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.dismissLaunchAnimation();
+  } catch {
+    // ignore
+  }
+}
+
+export async function replayNativeLaunchAnimation(): Promise<void> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.replayLaunchAnimation !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.replayLaunchAnimation();
+  } catch {
+    // ignore
   }
 }

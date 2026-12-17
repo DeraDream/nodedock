@@ -16,6 +16,7 @@ public class CookieBridgeModule: Module {
 
     OnCreate {
       Task { @MainActor in
+        NSLaunchAuroraWindowManager.shared.presentOnColdLaunchIfNeeded()
         NSAppPrivacyLockController.shared.bootstrapIfNeeded()
       }
     }
@@ -415,6 +416,20 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("dismissLaunchAnimation") { (promise: Promise) in
+      Task { @MainActor in
+        NSLaunchAuroraWindowManager.shared.requestDismissWhenReady()
+        promise.resolve(true)
+      }
+    }
+
+    AsyncFunction("replayLaunchAnimation") { (promise: Promise) in
+      Task { @MainActor in
+        NSLaunchAuroraWindowManager.shared.replayForPreview()
+        promise.resolve(true)
+      }
+    }
+
     View(MediaContextMenuView.self) {
       Events("onMenuAction", "onMenuVisibilityChange")
 
@@ -601,6 +616,7 @@ public class CookieBridgeModule: Module {
       let window = activeScene?.windows.first(where: {
         !($0 is ODToastPassthroughWindow)
           && !($0 is NSPrivacyShieldWindow)
+          && !($0 is NSLaunchAuroraWindow)
           && !$0.isHidden
           && $0.rootViewController != nil
       })
@@ -1407,7 +1423,10 @@ final class ODToastWindowManager {
   func syncAppearanceWithMainWindow() {
     guard let toastWindow = _window, let scene = toastWindow.windowScene else { return }
     if let appWindow = scene.windows.first(where: {
-      $0 !== toastWindow && !($0 is NSPrivacyShieldWindow) && !$0.isHidden
+      $0 !== toastWindow
+        && !($0 is NSPrivacyShieldWindow)
+        && !($0 is NSLaunchAuroraWindow)
+        && !$0.isHidden
     }) {
       toastWindow.overrideUserInterfaceStyle = appWindow.overrideUserInterfaceStyle
     }
@@ -2474,7 +2493,12 @@ private final class NSSvgSingleLoadJob: NSObject, WKNavigationDelegate {
     let hostWindow = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
       .flatMap { $0.windows }
-      .first { !$0.isHidden && !($0 is ODToastPassthroughWindow) && !($0 is NSPrivacyShieldWindow) }
+      .first {
+        !$0.isHidden
+          && !($0 is ODToastPassthroughWindow)
+          && !($0 is NSPrivacyShieldWindow)
+          && !($0 is NSLaunchAuroraWindow)
+      }
     hostWindow?.insertSubview(webView, at: 0)
     defer {
       webView.navigationDelegate = nil
@@ -2822,7 +2846,12 @@ private final class NSTerminalSnapshotRenderer {
     UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
       .flatMap { $0.windows }
-      .first { !$0.isHidden && !($0 is ODToastPassthroughWindow) && !($0 is NSPrivacyShieldWindow) }
+      .first {
+        !$0.isHidden
+          && !($0 is ODToastPassthroughWindow)
+          && !($0 is NSPrivacyShieldWindow)
+          && !($0 is NSLaunchAuroraWindow)
+      }
   }
 
   // Bundled offline xterm.js 5.5.0 (MIT License, see Resources/Terminal/xterm-LICENSE.txt) + nodeseek-terminal-render.js
@@ -2925,5 +2954,413 @@ private final class NSTerminalSnapshotRenderer {
 
     let rawSnapshot = NSTerminalSnapshot(pages: pages, text: text)
     return try await NSTerminalSnapshotCache.shared.finish(rawSnapshot, key: key)
+  }
+}
+
+// MARK: - 1:1 Apple Account Aurora Particle Ring + Spring Badge Launch Overlay (120Hz SwiftUI Canvas)
+
+private final class NSLaunchAuroraWindow: UIWindow {}
+
+@MainActor
+private final class NSLaunchAuroraState: ObservableObject {
+  @Published var isExiting: Bool = false
+  let startTime: TimeInterval = CACurrentMediaTime()
+}
+
+@MainActor
+final class NSLaunchAuroraWindowManager {
+  static let shared = NSLaunchAuroraWindowManager()
+
+  private var hasPresentedColdLaunch = false
+  private var window: NSLaunchAuroraWindow?
+  private var state: NSLaunchAuroraState?
+  private var shownAt: TimeInterval = 0
+  private var dismissRequested = false
+  private var isDismissing = false
+  private var retryCount = 0
+  private var safetyWorkItem: DispatchWorkItem?
+
+  /// 最短展示时长：完整覆盖 4 圈多彩星环绽放 (0~0.42s) + 左下角角标弹簧浮现 (0.32~0.82s) + 星环呼吸流转
+  private let minimumDisplayDuration: TimeInterval = 1.15
+  /// 安全兜底上限：即使 JS 未主动通知，也绝不卡住首屏
+  private let maximumSafetyDuration: TimeInterval = 2.15
+
+  private init() {}
+
+  func presentOnColdLaunchIfNeeded() {
+    guard !hasPresentedColdLaunch else { return }
+    hasPresentedColdLaunch = true
+    presentOverlay(autoDismissAfter: maximumSafetyDuration)
+  }
+
+  func replayForPreview() {
+    tearDownImmediate()
+    dismissRequested = false
+    presentOverlay(autoDismissAfter: 1.55)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
+      self?.requestDismissWhenReady()
+    }
+  }
+
+  func requestDismissWhenReady() {
+    dismissRequested = true
+    guard window != nil, !isDismissing else { return }
+    let elapsed = CACurrentMediaTime() - shownAt
+    let remaining = max(0, minimumDisplayDuration - elapsed)
+    if remaining <= 0.01 {
+      animateOutAndTearDown()
+    } else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+        self?.animateOutAndTearDown()
+      }
+    }
+  }
+
+  private func presentOverlay(autoDismissAfter safetySeconds: TimeInterval) {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    guard
+      let scene = scenes.first(where: { $0.activationState == .foregroundActive })
+        ?? scenes.first(where: { $0.activationState == .foregroundInactive })
+        ?? scenes.first
+    else {
+      guard retryCount < 25 else { return }
+      retryCount += 1
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+        self?.presentOverlay(autoDismissAfter: safetySeconds)
+      }
+      return
+    }
+
+    retryCount = 0
+    isDismissing = false
+    let newState = NSLaunchAuroraState()
+    state = newState
+    shownAt = newState.startTime
+
+    let host = UIHostingController(rootView: NSLaunchAuroraView(state: newState))
+    host.view.backgroundColor = UIColor(named: "SplashScreenBackground") ?? .systemBackground
+
+    let overlay = NSLaunchAuroraWindow(windowScene: scene)
+    overlay.windowLevel = .normal + 2
+    overlay.backgroundColor = UIColor(named: "SplashScreenBackground") ?? .systemBackground
+    if let appWindow = scene.windows.first(where: {
+      !($0 is NSLaunchAuroraWindow)
+        && !($0 is ODToastPassthroughWindow)
+        && !($0 is NSPrivacyShieldWindow)
+        && !$0.isHidden
+    }) {
+      overlay.overrideUserInterfaceStyle = appWindow.overrideUserInterfaceStyle
+    }
+    overlay.rootViewController = host
+    overlay.isHidden = false
+    window = overlay
+
+    safetyWorkItem?.cancel()
+    let safety = DispatchWorkItem { [weak self] in
+      self?.animateOutAndTearDown()
+    }
+    safetyWorkItem = safety
+    DispatchQueue.main.asyncAfter(deadline: .now() + safetySeconds, execute: safety)
+
+    if dismissRequested {
+      requestDismissWhenReady()
+    }
+  }
+
+  private func animateOutAndTearDown() {
+    guard window != nil, !isDismissing else { return }
+    isDismissing = true
+    safetyWorkItem?.cancel()
+    safetyWorkItem = nil
+
+    withAnimation(.easeOut(duration: 0.28)) {
+      state?.isExiting = true
+    }
+    UIView.animate(
+      withDuration: 0.28,
+      delay: 0,
+      options: [.curveEaseOut, .beginFromCurrentState]
+    ) { [weak self] in
+      self?.window?.alpha = 0
+    } completion: { [weak self] _ in
+      self?.tearDownImmediate()
+    }
+  }
+
+  private func tearDownImmediate() {
+    safetyWorkItem?.cancel()
+    safetyWorkItem = nil
+    window?.isHidden = true
+    window?.rootViewController = nil
+    window = nil
+    state = nil
+    isDismissing = false
+  }
+}
+
+/// 左下角弹簧角标内的纯白矢量信号标志（对应 NodeDock 图标中企鹅托举的 NodeSeek 社区信号球 `(( ⚉ ))`）
+private struct NSLaunchSignalBadgeGlyph: View {
+  var body: some View {
+    Canvas { context, size in
+      let cx = size.width * 0.5
+      let cy = size.height * 0.5
+      let rCore = size.width * 0.195
+
+      // 中心圆核
+      let coreRect = CGRect(x: cx - rCore, y: cy - rCore, width: rCore * 2, height: rCore * 2)
+      var coreLayer = context
+      coreLayer.fill(Path(ellipseIn: coreRect), with: .color(.white))
+
+      // 中心双竖胶囊眸子（挖成蓝色）
+      let eyeW = size.width * 0.044
+      let eyeH = size.width * 0.115
+      let eyeOffset = size.width * 0.055
+      let leftEye = CGRect(x: cx - eyeOffset - eyeW * 0.5, y: cy - eyeH * 0.5, width: eyeW, height: eyeH)
+      let rightEye = CGRect(x: cx + eyeOffset - eyeW * 0.5, y: cy - eyeH * 0.5, width: eyeW, height: eyeH)
+      coreLayer.blendMode = .destinationOut
+      coreLayer.fill(Path(roundedRect: leftEye, cornerRadius: eyeW * 0.5), with: .color(.black))
+      coreLayer.fill(Path(roundedRect: rightEye, cornerRadius: eyeW * 0.5), with: .color(.black))
+
+      // 左右双层电波圆弧
+      let strokeStyle = StrokeStyle(lineWidth: size.width * 0.058, lineCap: .round)
+      for (radiusFactor, alpha) in [(0.305, 0.95), (0.415, 0.72)] {
+        let arcR = size.width * radiusFactor
+        var rightArc = Path()
+        rightArc.addArc(
+          center: CGPoint(x: cx, y: cy),
+          radius: arcR,
+          startAngle: .degrees(-36),
+          endAngle: .degrees(36),
+          clockwise: false
+        )
+        context.stroke(rightArc, with: .color(.white.opacity(alpha)), style: strokeStyle)
+
+        var leftArc = Path()
+        leftArc.addArc(
+          center: CGPoint(x: cx, y: cy),
+          radius: arcR,
+          startAngle: .degrees(144),
+          endAngle: .degrees(216),
+          clockwise: false
+        )
+        context.stroke(leftArc, with: .color(.white.opacity(alpha)), style: strokeStyle)
+      }
+    }
+    .compositingGroup()
+  }
+}
+
+private struct NSLaunchAuroraView: View {
+  @ObservedObject var state: NSLaunchAuroraState
+  @Environment(\.colorScheme) private var colorScheme
+
+  private static let ringRadii: [Double] = [74.0, 90.0, 107.0, 125.0]
+  private static let ringDotDiameters: [Double] = [7.2, 9.5, 12.0, 14.6]
+  private static let dotsPerRing: Int = 24
+
+  // 1:1 采样自 Apple 账户星环 8 个圆周锚点色（0°=3点钟方向，顺时针至 270°=12点钟珊瑚粉）
+  private static let paletteStops: [(r: Double, g: Double, b: Double)] = [
+    (0.671, 0.329, 0.851), //   0° (3:00)  洋红兰紫 #AB54D9
+    (0.518, 0.427, 0.910), //  45° (4:30)  鸢尾蓝紫 #846DE8
+    (0.412, 0.671, 0.902), //  90° (6:00)  晴空蔚蓝 #69ABE6
+    (0.596, 0.729, 0.769), // 135° (7:30)  雾青灰蓝 #98BAC4
+    (0.859, 0.690, 0.529), // 180° (9:00)  暖杏沙金 #DBB087
+    (0.929, 0.490, 0.431), // 225° (10:30) 暖橘珊瑚 #ED7D6E
+    (0.910, 0.325, 0.510), // 270° (12:00) 苹果玫瑰粉 #E85382
+    (0.812, 0.278, 0.678), // 315° (1:30)  莓果品红 #CF47AD
+  ]
+
+  // 左下角业务角标固定在约 7 点钟圆弧处 (124°, 半径 102pt)，与参考图二完全一致
+  private static let badgeAngleRad: Double = 124.0 * .pi / 180.0
+  private static let badgeOrbitRadius: Double = 102.0
+  private static let badgeDiameter: CGFloat = 66.0
+
+  private let activeLogoImage: UIImage? = {
+    if let altName = UIApplication.shared.alternateIconName,
+       let altImg = UIImage(named: altName) {
+      return altImg
+    }
+    return UIImage(named: "SplashScreenLogo") ?? UIImage(named: "AppIcon60x60")
+  }()
+
+  private static func sampleAuroraColor(angleRad: Double, isDark: Bool) -> Color {
+    var norm = angleRad.truncatingRemainder(dividingBy: 2.0 * .pi)
+    if norm < 0 { norm += 2.0 * .pi }
+    let scaled = (norm / (2.0 * .pi)) * Double(paletteStops.count)
+    let idx0 = Int(floor(scaled)) % paletteStops.count
+    let idx1 = (idx0 + 1) % paletteStops.count
+    let frac = scaled - floor(scaled)
+    let t = frac * frac * (3.0 - 2.0 * frac) // Hermite smoothstep
+
+    let c0 = paletteStops[idx0]
+    let c1 = paletteStops[idx1]
+    var r = c0.r + (c1.r - c0.r) * t
+    var g = c0.g + (c1.g - c0.g) * t
+    var b = c0.b + (c1.b - c0.b) * t
+
+    if isDark {
+      r = min(1.0, r * 1.06 + 0.03)
+      g = min(1.0, g * 1.06 + 0.03)
+      b = min(1.0, b * 1.06 + 0.03)
+    }
+    return Color(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
+  }
+
+  /// 二阶欠阻尼弹簧曲线（用于 0.32s 时左下角业务角标的 Q 弹浮现与圆点避让光晕）
+  private static func springProgress(elapsed: Double, delay: Double) -> (scale: Double, presence: Double) {
+    let dt = elapsed - delay
+    guard dt > 0 else { return (0.0, 0.0) }
+    let omega = 15.5
+    let zeta = 0.63
+    let wd = omega * sqrt(1.0 - zeta * zeta)
+    let decay = exp(-zeta * omega * dt)
+    let scale = 1.0 - decay * (cos(wd * dt) + (zeta * omega / wd) * sin(wd * dt))
+    let presence = min(1.0, max(0.0, dt / 0.20))
+    return (max(0.0, scale), presence)
+  }
+
+  private static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
+    let t = min(1.0, max(0.0, (x - edge0) / (edge1 - edge0)))
+    return t * t * (3.0 - 2.0 * t)
+  }
+
+  var body: some View {
+    let bgColor = Color(UIColor(named: "SplashScreenBackground") ?? .systemBackground)
+
+    ZStack {
+      bgColor.ignoresSafeArea()
+
+      TimelineView(.animation) { timeline in
+        let now = timeline.date.timeIntervalSinceReferenceDate
+        // 使用 CACurrentMediaTime 对齐启动起点
+        let _ = now
+        let elapsed = max(0.0, CACurrentMediaTime() - state.startTime)
+        let badgeAnim = Self.springProgress(elapsed: elapsed, delay: 0.32)
+        let badgeOffsetX = CGFloat(cos(Self.badgeAngleRad) * Self.badgeOrbitRadius)
+        let badgeOffsetY = CGFloat(sin(Self.badgeAngleRad) * Self.badgeOrbitRadius)
+        let captionAlpha = Self.smoothstep(0.10, 0.36, elapsed)
+
+        ZStack {
+          // 1. 120Hz 交错同心多彩点阵星环（带外扩绽放、顺时针公转、正弦呼吸波与角标圆形避让光晕）
+          Canvas { context, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.5 - 22.0
+            let badgeCenterX = cx + badgeOffsetX
+            let badgeCenterY = cy + badgeOffsetY
+            let orbitAngle = elapsed * 0.24
+            let isDark = (colorScheme == .dark)
+
+            for ringIdx in 0..<Self.ringRadii.count {
+              let ringDelay = Double(ringIdx) * 0.036
+              let bloomT = min(1.0, max(0.0, (elapsed - ringDelay) / 0.40))
+              guard bloomT > 0.001 else { continue }
+              let bloomEase = 1.0 - pow(1.0 - bloomT, 3.0)
+
+              let baseRadius = Self.ringRadii[ringIdx]
+              let baseDiameter = Self.ringDotDiameters[ringIdx]
+              let staggerOffset = (ringIdx % 2 == 1) ? 0.5 : 0.0
+
+              for dotIdx in 0..<Self.dotsPerRing {
+                let slotFrac = (Double(dotIdx) + staggerOffset) / Double(Self.dotsPerRing)
+                let worldAngle = slotFrac * 2.0 * .pi + orbitAngle
+
+                // 相位正弦呼吸波（圆点轻微缩放与径向呼吸）
+                let wave = sin(worldAngle * 3.0 - elapsed * 3.6 - Double(ringIdx) * 0.55)
+                let currentRadius = baseRadius * (0.72 + 0.28 * bloomEase) + wave * 1.35
+
+                let px = cx + CGFloat(cos(worldAngle) * currentRadius)
+                let py = cy + CGFloat(sin(worldAngle) * currentRadius)
+
+                // 左下角业务角标弹出时的平滑圆形避让光晕（拒绝生硬半截遮挡）
+                var clearanceScale = 1.0
+                if badgeAnim.presence > 0.001 {
+                  let dx = Double(px - badgeCenterX)
+                  let dy = Double(py - badgeCenterY)
+                  let dist = hypot(dx, dy)
+                  let halo = Self.smoothstep(35.0, 52.0, dist)
+                  clearanceScale = 1.0 - badgeAnim.presence * (1.0 - halo)
+                }
+
+                let dotScale = bloomEase * (1.0 + 0.125 * wave) * clearanceScale
+                let diameter = baseDiameter * dotScale
+                guard diameter > 0.6 else { continue }
+
+                let dotRect = CGRect(
+                  x: px - CGFloat(diameter * 0.5),
+                  y: py - CGFloat(diameter * 0.5),
+                  width: CGFloat(diameter),
+                  height: CGFloat(diameter)
+                )
+                let dotColor = Self.sampleAuroraColor(angleRad: worldAngle, isDark: isDark)
+                context.opacity = min(1.0, bloomT * 1.35) * min(1.0, clearanceScale * 1.15)
+                context.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
+              }
+            }
+          }
+
+          // 2. 中心 NodeDock 图标（与 SplashScreen.storyboard 坐标 1:1 零位移衔接）
+          Group {
+            if let logo = activeLogoImage {
+              Image(uiImage: logo)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 17.5, style: .continuous))
+                .shadow(
+                  color: .black.opacity(colorScheme == .dark ? 0.36 : 0.10),
+                  radius: 10,
+                  x: 0,
+                  y: 4
+                )
+            }
+          }
+          .offset(y: -22)
+
+          // 3. 左下角业务角标弹簧浮现（1:1 苹果蓝立体圆章 + NodeSeek 信号标志）
+          if badgeAnim.presence > 0.001 {
+            ZStack {
+              Circle()
+                .fill(
+                  LinearGradient(
+                    colors: [
+                      Color(.sRGB, red: 0.16, green: 0.74, blue: 1.00, opacity: 1.0),
+                      Color(.sRGB, red: 0.00, green: 0.42, blue: 0.99, opacity: 1.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                  )
+                )
+                .overlay(
+                  Circle()
+                    .strokeBorder(Color.white.opacity(0.26), lineWidth: 1.0)
+                )
+                .shadow(
+                  color: Color(.sRGB, red: 0.0, green: 0.40, blue: 0.95, opacity: 0.28),
+                  radius: 9,
+                  x: 0,
+                  y: 4
+                )
+
+              NSLaunchSignalBadgeGlyph()
+                .frame(width: 44, height: 44)
+            }
+            .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
+            .scaleEffect(CGFloat(badgeAnim.scale))
+            .opacity(badgeAnim.presence)
+            .offset(x: badgeOffsetX, y: -22 + badgeOffsetY)
+          }
+
+          // 4. 底部轻量提示文案（与参考图「正在登录...」同坐标节奏）
+          Text("正在载入...")
+            .font(.system(size: 16, weight: .regular))
+            .foregroundStyle(.secondary)
+            .opacity(captionAlpha)
+            .offset(y: 168)
+        }
+        .scaleEffect(state.isExiting ? 1.05 : 1.0)
+      }
+    }
+    .allowsHitTesting(false)
   }
 }
