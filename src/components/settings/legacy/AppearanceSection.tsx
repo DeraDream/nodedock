@@ -30,6 +30,11 @@ import {
   type AppColors,
   type AppTypography,
 } from '@/theme/tokens';
+import {
+  getNativeLaunchAnimationEnabled,
+  isLaunchAnimationSupported,
+  setNativeLaunchAnimationEnabled,
+} from '@/utils/cookieBridge';
 
 import { styles } from './styles';
 
@@ -512,7 +517,34 @@ export function AppearanceSection({
 function DevicePrefSwitches({ colors }: { colors: AppColors }) {
   const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, silentChallengeVerify } =
     useDevicePrefs();
+  const launchAnimSupported = isLaunchAnimationSupported();
+  const [launchAnimEnabled, setLaunchAnimEnabled] = useState(true);
+
+  useEffect(() => {
+    if (!launchAnimSupported) return;
+    let active = true;
+    void getNativeLaunchAnimationEnabled().then((val) => {
+      if (active) setLaunchAnimEnabled(val);
+    });
+    return () => {
+      active = false;
+    };
+  }, [launchAnimSupported]);
+
   const rows = [
+    ...(launchAnimSupported
+      ? [
+          {
+            key: 'launchAnim',
+            title: '启动过渡动画',
+            value: launchAnimEnabled,
+            onChange: (next: boolean) => {
+              setLaunchAnimEnabled(next);
+              void setNativeLaunchAnimationEnabled(next);
+            },
+          },
+        ]
+      : []),
     {
       key: 'wifi',
       title: '仅 Wi-Fi 自动加载图片',

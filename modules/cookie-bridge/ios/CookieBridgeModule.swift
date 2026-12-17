@@ -441,6 +441,20 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("getLaunchAnimationEnabled") { (promise: Promise) in
+      promise.resolve(NSLaunchAuroraWindowManager.isLaunchAnimationEnabled())
+    }
+
+    AsyncFunction("setLaunchAnimationEnabled") { (enabled: Bool, promise: Promise) in
+      NSLaunchAuroraWindowManager.setLaunchAnimationEnabled(enabled)
+      if !enabled {
+        Task { @MainActor in
+          NSLaunchAuroraWindowManager.shared.dismissImmediately()
+        }
+      }
+      promise.resolve(enabled)
+    }
+
     View(MediaContextMenuView.self) {
       Events("onMenuAction", "onMenuVisibilityChange")
 
@@ -3119,6 +3133,18 @@ private final class NSLaunchAuroraState: ObservableObject {
 @MainActor
 final class NSLaunchAuroraWindowManager {
   static let shared = NSLaunchAuroraWindowManager()
+  private static let launchEnabledKey = "__ns2_launch_animation_enabled"
+
+  nonisolated static func isLaunchAnimationEnabled() -> Bool {
+    if UserDefaults.standard.object(forKey: launchEnabledKey) == nil {
+      return true
+    }
+    return UserDefaults.standard.bool(forKey: launchEnabledKey)
+  }
+
+  nonisolated static func setLaunchAnimationEnabled(_ enabled: Bool) {
+    UserDefaults.standard.set(enabled, forKey: launchEnabledKey)
+  }
 
   private var hasPresentedColdLaunch = false
   private var window: NSLaunchAuroraWindow?
@@ -3139,7 +3165,12 @@ final class NSLaunchAuroraWindowManager {
   func presentOnColdLaunchIfNeeded() {
     guard !hasPresentedColdLaunch else { return }
     hasPresentedColdLaunch = true
+    guard Self.isLaunchAnimationEnabled() else { return }
     presentOverlay(autoDismissAfter: maximumSafetyDuration)
+  }
+
+  func dismissImmediately() {
+    tearDownImmediate()
   }
 
   func replayForPreview() {
@@ -4597,15 +4628,7 @@ private struct NSLaunchAuroraView: View {
             }
           }
 
-          // 2. 中心极简纯色剪影（与苹果标一致的无底框深海蓝/纯白矢量剪影，与 Storyboard 零位移衔接）
-          Image("SplashScreenLogo")
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(contentMode: .fit)
-            .frame(width: 82, height: 82)
-            .offset(y: -22)
-
-          // 3. 从拨开的粒子窝中弹性跃出的随机 3 款 VPS/AI 高清矢量圆章 + 账号头像圆章
+          // 2. 从拨开的粒子窝中弹性跃出的随机 3 款 VPS/AI 高清矢量圆章 + 账号头像圆章（中心留白无杂标，凸显纯净星环）
           ForEach(Array(activeHops.enumerated()), id: \.offset) { _, hop in
             renderMedallionContent(for: hop.spec.slot, elevation: hop.elevation)
               .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)

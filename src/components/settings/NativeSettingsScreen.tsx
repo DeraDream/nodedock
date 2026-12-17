@@ -77,9 +77,12 @@ import {
 } from '@/theme/ThemeProvider';
 import { ACCENT_COLOR_PRESETS, normalizeHexColor, type AccentColorValue } from '@/theme/tokens';
 import {
+  getNativeLaunchAnimationEnabled,
   getNativePrivacyLockState,
+  isLaunchAnimationSupported,
   isPrivacyLockSupported,
   setNativeBlurInAppSwitcher,
+  setNativeLaunchAnimationEnabled,
   setNativePrivacyLockGracePeriod,
   toggleNativePrivacyLock,
   type PrivacyLockGracePeriod,
@@ -200,6 +203,8 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
   const [togglingNotify, setTogglingNotify] = useState(false);
 
   const privacySupported = isPrivacyLockSupported();
+  const launchAnimSupported = isLaunchAnimationSupported();
+  const [launchAnimEnabled, setLaunchAnimEnabled] = useState(true);
   const [privacyLockEnabled, setPrivacyLockEnabled] = useState(false);
   const [privacyGracePeriod, setPrivacyGracePeriod] =
     useState<PrivacyLockGracePeriod>('immediate');
@@ -212,7 +217,10 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
       setCacheSizeLabel(formatBytes(inspectAppStorage(queryClient).clearableBytes));
       setCurrentAppIcon(getCurrentAppIconAsset());
       void getBackgroundNotificationsEnabled().then(setBgNotifyEnabled);
-    }, [queryClient]),
+      if (launchAnimSupported) {
+        void getNativeLaunchAnimationEnabled().then(setLaunchAnimEnabled);
+      }
+    }, [launchAnimSupported, queryClient]),
   );
 
   useFocusEffect(
@@ -483,6 +491,24 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               }
               onPress={() => router.push('/app-icon')}
             />
+
+            {launchAnimSupported ? (
+              <Toggle
+                isOn={launchAnimEnabled}
+                onIsOnChange={(next) => {
+                  selectionHaptic();
+                  setLaunchAnimEnabled(next);
+                  void setNativeLaunchAnimationEnabled(next);
+                }}
+              >
+                <SettingsIconTitle
+                  title="启动过渡动画"
+                  subtitle="打开应用时展示多彩粒子星环动效"
+                  systemName="sparkles"
+                  color="purple"
+                />
+              </Toggle>
+            ) : null}
           </Section>
 
           {/* MARK: 阅读 */}

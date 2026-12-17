@@ -76,6 +76,8 @@ interface CookieBridgeNativeModule {
   renderAnsiTerminalToPngFile?(ansi: string): Promise<NativeRenderedAnsiTerminalResult>;
   dismissLaunchAnimation?(): Promise<boolean>;
   replayLaunchAnimation?(): Promise<boolean>;
+  getLaunchAnimationEnabled?(): Promise<boolean>;
+  setLaunchAnimationEnabled?(enabled: boolean): Promise<boolean>;
   syncLaunchAccount?(
     username: string | null,
     avatarUrl: string | null,
@@ -394,6 +396,32 @@ export async function replayNativeLaunchAnimation(): Promise<void> {
     await nativeModule.replayLaunchAnimation();
   } catch {
     // ignore
+  }
+}
+
+export function isLaunchAnimationSupported(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.setLaunchAnimationEnabled === 'function';
+}
+
+export async function getNativeLaunchAnimationEnabled(): Promise<boolean> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.getLaunchAnimationEnabled !== 'function') {
+    return true;
+  }
+  try {
+    return await nativeModule.getLaunchAnimationEnabled();
+  } catch {
+    return true;
+  }
+}
+
+export async function setNativeLaunchAnimationEnabled(enabled: boolean): Promise<boolean> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.setLaunchAnimationEnabled !== 'function') {
+    return enabled;
+  }
+  try {
+    return await nativeModule.setLaunchAnimationEnabled(enabled);
+  } catch {
+    return enabled;
   }
 }
 
