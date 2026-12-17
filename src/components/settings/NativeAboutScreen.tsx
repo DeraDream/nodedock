@@ -51,9 +51,16 @@ export const ABOUT_CREDITS: CreditEntry[] = [
   {
     key: 'tyrad',
     name: 'tyrad',
-    desc: 'nodeseek（测评标签排版、终端报告与双栏思路致谢 · MIT）',
+    desc: 'nodeseek（三档热榜、测评标签排版、终端报告与双栏思路致谢 · MIT）',
     url: 'https://github.com/tyrad/nodeseek',
     avatarUrl: 'https://github.com/tyrad.png',
+  },
+  {
+    key: 'ns_hotlist',
+    name: 'NodeSeek 热榜',
+    desc: '社区开源实时 / 日榜 / 周榜热度数据支持（space/10539 · MIT）',
+    url: 'https://greasyfork.org/zh-CN/scripts/560065',
+    avatarUrl: 'https://www.nodeseek.com/avatar/10539.png',
   },
   {
     key: 'weishiair',

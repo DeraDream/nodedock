@@ -137,6 +137,13 @@ export function TabStackLayout() {
           headerBackButtonDisplayMode: 'minimal',
         }}
       />
+      <Stack.Screen
+        name="hot-list"
+        options={{
+          title: '社区热榜',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
     </Stack>
   );
 }

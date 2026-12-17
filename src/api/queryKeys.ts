@@ -4,6 +4,9 @@ export const queryKeys = {
   feeds: () => [...queryKeys.all, 'feed'] as const,
   feed: (feedKey: string, isAuthenticated: boolean) =>
     [...queryKeys.feeds(), feedKey, isAuthenticated ? 'authed' : 'anon'] as const,
+  trending: (limit = 10) => [...queryKeys.feeds(), 'trending', limit] as const,
+  hotLists: () => [...queryKeys.all, 'hotList'] as const,
+  hotList: (kind: 'realtime' | 'daily' | 'weekly') => [...queryKeys.hotLists(), kind] as const,
   nodes: () => [...queryKeys.all, 'node'] as const,
   allNodes: () => [...queryKeys.nodes(), 'all'] as const,
   node: (nodeName: string) => [...queryKeys.nodes(), nodeName] as const,

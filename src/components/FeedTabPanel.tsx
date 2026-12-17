@@ -17,7 +17,6 @@ import { useFeedUpdateCheck } from '@/hooks/useFeedUpdateCheck';
 import { useFillEmptyFilteredList } from '@/hooks/useFillEmptyFilteredList';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
-import { useAuth } from '@/store/AuthProvider';
 import { useDevicePrefs } from '@/store/devicePrefs';
 import { useModeration } from '@/store/ModerationProvider';
 import { filterTopicList } from '@/utils/topicListFilter';
@@ -39,7 +38,6 @@ export function FeedTabPanel({
   onSelectTopic,
 }: FeedTabPanelProps) {
   const { colors, viewMode } = useAppTheme();
-  const { isAuthenticated } = useAuth();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const { showPinnedTopics } = useDevicePrefs();
   const insets = useSafeAreaInsets();
@@ -63,23 +61,19 @@ export function FeedTabPanel({
   const handleRefresh = useCallback(async () => {
     const tasks: Promise<unknown>[] = [refetch()];
 
-    if (feedKey !== 'hot') {
-      const trendingKey = [...queryKeys.feeds(), 'trending'] as const;
-      const hotKey = queryKeys.feed('hot', isAuthenticated);
-      const hotState = queryClient.getQueryState(hotKey);
-      const isFetching = hotState?.fetchStatus === 'fetching';
-      const isCoolingDown =
-        hotState?.status === 'success' &&
-        Date.now() - hotState.dataUpdatedAt < HOT_PULL_REFRESH_COOLDOWN_MS;
+    const trendingKey = queryKeys.trending(10);
+    const trendingState = queryClient.getQueryState(trendingKey);
+    const isFetching = trendingState?.fetchStatus === 'fetching';
+    const isCoolingDown =
+      trendingState?.status === 'success' &&
+      Date.now() - trendingState.dataUpdatedAt < HOT_PULL_REFRESH_COOLDOWN_MS;
 
-      if (!isFetching && !isCoolingDown) {
-        tasks.push(queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' }));
-        tasks.push(queryClient.refetchQueries({ queryKey: hotKey, type: 'active' }));
-      }
+    if (!isFetching && !isCoolingDown) {
+      tasks.push(queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' }));
     }
 
     await Promise.allSettled(tasks);
-  }, [feedKey, isAuthenticated, queryClient, refetch]);
+  }, [queryClient, refetch]);
 
   const { refreshControl } = usePullToRefresh({
     onRefresh: handleRefresh,

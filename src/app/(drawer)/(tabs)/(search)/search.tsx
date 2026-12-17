@@ -1,5 +1,6 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { LegendList } from '@legendapp/list/react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -17,9 +18,15 @@ import {
 import type { SearchBarCommands } from 'react-native-screens';
 
 import {
+  HOT_LIST_KINDS,
+  HOT_LIST_META_MAP,
+  queryKeys,
+  topics as topicsApi,
   useAllNodes,
+  useHotList,
   useSearchTopics,
-  useTopicsFeed,
+  type HotListKind,
+  type HotListTopicItem,
   type NodeSummary,
   type SearchSortMode,
   type TopicSummary,
@@ -57,7 +64,7 @@ const SEARCH_SCOPES: FilterPillOption[] = [
 
 const MAX_HISTORY = 12;
 const HOT_NODES_LIMIT = 8;
-const HOT_TOPICS_LIMIT = 5;
+const HOT_TOPICS_LIMIT = 8;
 const NODES_PAGE_SIZE = 30;
 
 function extractTopicId(query: string): number {
@@ -83,6 +90,8 @@ export default function SearchScreen() {
   const [history, setHistory] = useState<string[]>([]);
   const [visibleNodeCount, setVisibleNodeCount] = useState(NODES_PAGE_SIZE);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [hotKind, setHotKind] = useState<HotListKind>('daily');
+  const queryClient = useQueryClient();
 
   // 深链 / 快捷指令传入的关键词（nodedock://search?q=xxx）。渲染期间同步，避免在 effect 里 setState。
   const { q: deepLinkQuery } = useLocalSearchParams<{ q?: string }>();
@@ -211,15 +220,15 @@ export default function SearchScreen() {
   const { data: allNodes = [], isLoading: isLoadingNodes, refetch: refetchNodes } = useAllNodes();
 
   const {
-    data: hotTopicsData,
+    data: hotListSnapshot,
     isLoading: isLoadingHotTopics,
     refetch: refetchHotTopics,
-  } = useTopicsFeed('hot');
+  } = useHotList(hotKind, activeQuery.length === 0);
 
   const hotNodes = useMemo<NodeSummary[]>(() => allNodes.slice(0, HOT_NODES_LIMIT), [allNodes]);
 
-  const hotTopics = useMemo<TopicSummary[]>(() => {
-    const items = hotTopicsData?.pages[0]?.items ?? [];
+  const hotTopics = useMemo<HotListTopicItem[]>(() => {
+    const items = hotListSnapshot?.items ?? [];
     const seen = new Set<number>();
     return items
       .filter((item) => {
@@ -231,7 +240,9 @@ export default function SearchScreen() {
         return true;
       })
       .slice(0, HOT_TOPICS_LIMIT);
-  }, [hotTopicsData, isTopicHidden, isUserBlocked, isTitleBlocked]);
+  }, [hotListSnapshot, isTopicHidden, isUserBlocked, isTitleBlocked]);
+
+  const totalHotCount = hotListSnapshot?.items.length ?? 0;
 
   const topics = useMemo<TopicSummary[]>(() => {
     const all = topicsData?.pages.flatMap((p) => p.items) ?? [];
@@ -306,7 +317,13 @@ export default function SearchScreen() {
   const bottomPadding = spacing.lg + keyboardHeight;
 
   const discoveryPullRefresh = usePullToRefresh({
-    onRefresh: () => Promise.allSettled([refetchHotTopics(), refetchNodes()]),
+    onRefresh: async () => {
+      const refreshHot = topicsApi
+        .hotList(hotKind, { userInitiated: true })
+        .then((snap) => queryClient.setQueryData(queryKeys.hotList(hotKind), snap))
+        .catch(() => refetchHotTopics());
+      await Promise.allSettled([refreshHot, refetchNodes()]);
+    },
   });
   const nodesPullRefresh = usePullToRefresh({
     onRefresh: () => {
@@ -449,13 +466,61 @@ export default function SearchScreen() {
             )}
           </View>
 
-          {/* 3. 今日热帖（精简单行榜单，键盘弹起即可看全） */}
+          {/* 3. 社区热榜（支持实时 / 日榜 / 周榜三档切换 + 完整榜单跳转） */}
           <View style={[styles.section, styles.sectionHorizontalPadding]}>
             <View style={styles.sectionHeaderRow}>
-              <View style={styles.sectionTitleGroup}>
-                <Ionicons name="flame" size={13} color={colors.brand} />
-                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>今日热帖</Text>
+              <View style={styles.hotHeaderLeft}>
+                <View style={styles.sectionTitleGroup}>
+                  <Ionicons name="flame" size={13} color={colors.brand} />
+                  <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                    社区热榜
+                  </Text>
+                </View>
+
+                <View style={[styles.hotKindSegment, { backgroundColor: colors.surface2 }]}>
+                  {HOT_LIST_KINDS.map((meta) => {
+                    const active = hotKind === meta.kind;
+                    return (
+                      <Pressable
+                        key={meta.kind}
+                        hitSlop={4}
+                        onPress={() => {
+                          if (active) return;
+                          void Haptics.selectionAsync();
+                          setHotKind(meta.kind);
+                        }}
+                        style={[
+                          styles.hotKindPill,
+                          active && [styles.hotKindPillActive, { backgroundColor: colors.card }],
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.hotKindText,
+                            { color: active ? colors.brand : colors.textSecondary },
+                            active && styles.hotKindTextActive,
+                          ]}
+                          maxFontSizeMultiplier={1.2}
+                        >
+                          {meta.shortLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
+
+              <Pressable
+                hitSlop={8}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  router.push({ pathname: '/hot-list', params: { kind: hotKind } });
+                }}
+                style={styles.sectionActionRow}
+              >
+                <Text style={[typography.metadata, { color: colors.textTertiary }]}>完整榜单</Text>
+                <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
+              </Pressable>
             </View>
 
             {isLoadingHotTopics && hotTopics.length === 0 ? (
@@ -481,7 +546,7 @@ export default function SearchScreen() {
                     onPress={() => handleOpenTopic(topic)}
                     style={({ pressed }) => [
                       styles.hotTopicRow,
-                      index < hotTopics.length - 1 && {
+                      (index < hotTopics.length - 1 || totalHotCount > hotTopics.length) && {
                         borderBottomWidth: StyleSheet.hairlineWidth,
                         borderBottomColor: colors.divider,
                       },
@@ -506,6 +571,17 @@ export default function SearchScreen() {
                     >
                       {topic.title}
                     </Text>
+                    {topic.node?.title ? (
+                      <View style={[styles.hotNodeBadge, { backgroundColor: colors.surface2 }]}>
+                        <Text
+                          style={[styles.hotNodeBadgeText, { color: colors.textSecondary }]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.2}
+                        >
+                          {topic.node.title}
+                        </Text>
+                      </View>
+                    ) : null}
                     <Text
                       style={[styles.hotReplies, { color: colors.textTertiary }]}
                       maxFontSizeMultiplier={1.35}
@@ -514,6 +590,24 @@ export default function SearchScreen() {
                     </Text>
                   </Pressable>
                 ))}
+
+                {totalHotCount > hotTopics.length ? (
+                  <Pressable
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      router.push({ pathname: '/hot-list', params: { kind: hotKind } });
+                    }}
+                    style={({ pressed }) => [
+                      styles.hotMoreFooter,
+                      { backgroundColor: pressed ? colors.surface2 : colors.card },
+                    ]}
+                  >
+                    <Text style={[styles.hotMoreText, { color: colors.brand }]}>
+                      查看全部 {totalHotCount} 条{HOT_LIST_META_MAP[hotKind].title}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={13} color={colors.brand} />
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
           </View>
@@ -857,6 +951,59 @@ const styles = StyleSheet.create({
   hotReplies: {
     fontSize: 11.5,
     fontVariant: ['tabular-nums'],
+    minWidth: 22,
+    textAlign: 'right',
+  },
+  hotHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  hotKindSegment: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 2,
+    borderRadius: 7,
+    gap: 1,
+  },
+  hotKindPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5.5,
+  },
+  hotKindPillActive: {
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 1.5,
+  },
+  hotKindText: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  hotKindTextActive: {
+    fontWeight: '600',
+  },
+  hotNodeBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+    maxWidth: 46,
+  },
+  hotNodeBadgeText: {
+    fontSize: 10,
+    lineHeight: 13,
+  },
+  hotMoreFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingVertical: 8.5,
+  },
+  hotMoreText: {
+    fontSize: 12.5,
+    fontWeight: '500',
   },
   memberShortcut: {
     flexDirection: 'row',

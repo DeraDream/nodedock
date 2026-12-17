@@ -18,6 +18,12 @@ import {
   getNodeSeekNodesList,
 } from '@/api/config';
 import {
+  buildLocalFallbackHotList,
+  fetchRemoteHotList,
+  type HotListKind,
+  type HotListSnapshot,
+} from '@/api/hotList';
+import {
   cleanNodeSeekMarkdown,
   parseBalanceFromHtml,
   parseIsoOrDateToUnixSeconds,
@@ -545,31 +551,52 @@ export const web = {
     },
 
     /**
-     * 「今日热议」：NodeSeek 没有官方热门榜，这里取按最新回复排序的前 3 页（约 90 个近期活跃主题），
-     * 去重后按「回复数为主、浏览量为辅」打分取前 N 条。旧实现误用了「新帖子」排序，所以回复几乎都是 0。
+     * 本地近 48 小时活跃热度回退算法：当远程社区热榜 CDN 不可达时自动无缝兜底。
      */
-    async trending(limit = 10): Promise<TopicSummary[]> {
-      // 第 1 页与首页列表共享同一次合并 GET 请求，仅额外拉第 2 页（约 60 条近期活跃帖），大幅降低冷启动并发请求数
+    async localTrendingSnapshot(kind: HotListKind = 'daily'): Promise<HotListSnapshot> {
       const pages = await Promise.allSettled(
         [1, 2].map((p) => web.topics.list(null, p, 'replyTime')),
       );
-      const seen = new Set<number>();
       const pool: TopicSummary[] = [];
       for (const res of pages) {
         if (res.status !== 'fulfilled') continue;
-        for (const item of res.value.items) {
-          if (seen.has(item.id) || item.isPinned || isLotteryTopicTitle(item.title)) continue;
-          seen.add(item.id);
-          pool.push(item);
-        }
+        pool.push(...res.value.items);
       }
       if (pool.length === 0) {
         const firstError = pages.find((r) => r.status === 'rejected');
         if (firstError && firstError.status === 'rejected') throw firstError.reason;
-        return [];
       }
-      const score = (t: TopicSummary) => (t.replies ?? 0) * 10 + (t.views ?? 0) / 20;
-      return pool.sort((a, b) => score(b) - score(a)).slice(0, limit);
+      return buildLocalFallbackHotList(pool, kind);
+    },
+
+    /**
+     * 社区三档真实热榜（实时榜 2h / 日榜 24h / 周榜 7d）+ 本地活跃打分双保险自动兜底。
+     * 远程接口走纯匿名 CDN JSON（无 Cookie、不占主站 429 配额），并自动过滤抽奖水帖。
+     */
+    async hotList(
+      kind: HotListKind = 'daily',
+      options?: { userInitiated?: boolean; signal?: AbortSignal },
+    ): Promise<HotListSnapshot> {
+      try {
+        return await fetchRemoteHotList(kind, {
+          userInitiated: options?.userInitiated,
+          excludeLottery: true,
+          signal: options?.signal,
+        });
+      } catch (err) {
+        if (isAbortError(err) || options?.signal?.aborted) {
+          throw err;
+        }
+        return web.topics.localTrendingSnapshot(kind);
+      }
+    },
+
+    /**
+     * 「今日热议」：优先使用 24 小时社区真实日榜，不可达时自动回退本地近 48h 热度算法。
+     */
+    async trending(limit = 10): Promise<TopicSummary[]> {
+      const snapshot = await web.topics.hotList('daily');
+      return snapshot.items.slice(0, limit);
     },
 
     byNode(

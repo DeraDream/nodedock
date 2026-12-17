@@ -2,6 +2,7 @@ export * from '@/api/api';
 export * from '@/api/client';
 export * from '@/api/config';
 export * from '@/api/hooks';
+export * from '@/api/hotList';
 export * from '@/api/parsers';
 export * from '@/api/queryKeys';
 export * from '@/api/types';

@@ -1,4 +1,5 @@
 import { getWebSession, hasWebSession, NodeSeekApiError } from '@/api/client';
+import type { HotListKind, HotListSnapshot } from '@/api/hotList';
 import type { BalanceInfo, DailyCheckinResult, DailyCheckinStatus } from '@/api/parsers';
 import type {
   EditReplyParams,
@@ -106,6 +107,17 @@ export const topics = {
       syncHotTopicsToWidget(items);
     }
     return items;
+  },
+
+  async hotList(
+    kind: HotListKind = 'daily',
+    options?: { userInitiated?: boolean; signal?: AbortSignal },
+  ): Promise<HotListSnapshot> {
+    const snapshot = await web.topics.hotList(kind, options);
+    if (kind === 'daily' && snapshot.items.length > 0) {
+      syncHotTopicsToWidget(snapshot.items);
+    }
+    return snapshot;
   },
 
   feed(

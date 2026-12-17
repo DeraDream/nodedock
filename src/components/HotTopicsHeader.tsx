@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
@@ -627,15 +627,32 @@ export function HotTopicsHeader({ getBackgroundUri, onSelectTopic }: HotTopicsHe
           >
             今日热议
           </Text>
+          {hotTopics.length > 1 ? (
+            <Text
+              style={[styles.counterText, { color: colors.textTertiary }]}
+              allowFontScaling={false}
+            >
+              · {displayIndex}/{hotTopics.length}
+            </Text>
+          ) : null}
         </View>
-        {hotTopics.length > 1 ? (
+        <Pressable
+          hitSlop={8}
+          onPress={() => {
+            if (isDrawerGestureBlockingTap()) return;
+            void Haptics.selectionAsync();
+            router.push('/hot-list');
+          }}
+          style={styles.moreHotListBtn}
+        >
           <Text
             style={[styles.counterText, { color: colors.textTertiary }]}
             allowFontScaling={false}
           >
-            {displayIndex} / {hotTopics.length}
+            热榜
           </Text>
-        ) : null}
+          <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
+        </Pressable>
       </View>
 
       {Platform.OS === 'ios' ? (
@@ -691,6 +708,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+  },
+  moreHotListBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   counterText: {
     fontSize: 12,

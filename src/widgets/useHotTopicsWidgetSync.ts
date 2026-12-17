@@ -1,14 +1,8 @@
-import { onlineManager, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import {
-  canPrefetchFeed,
-  topics,
-  queryKeys,
-  type PaginatedResult,
-  type TopicSummary,
-} from '@/api';
+import { canPrefetchFeed, queryKeys, topics, type TopicSummary } from '@/api';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 
@@ -18,12 +12,12 @@ import { syncHotTopicsToWidget } from './syncHotTopicsWidget';
 const HOT_FOREGROUND_REFRESH_MS = 5 * 60 * 1000;
 
 /**
- * 统一管理「今日热议」在应用启动及回到前台时的自动刷新：
- * 通过 React Query 缓存发起单次请求，自动同时更新首页顶部热议与桌面小组件，避免重复请求。
+ * 统一管理「今日热议 / 今日热帖」在应用启动及回到前台时的自动刷新：
+ * 通过 React Query 的真实热榜 `trending` 查询缓存单次同步首页热议与桌面小组件（不再误拉 0 回复新帖流）。
  */
 export function useHotTopicsWidgetSync(): void {
   const queryClient = useQueryClient();
-  const { isAuthenticated, isHydrated } = useAuth();
+  const { isHydrated } = useAuth();
   const { blockedUsers, hiddenTopics, isLoaded: moderationLoaded } = useModeration();
   const prevAppStateRef = useRef<string | null | undefined>(AppState.currentState);
 
@@ -32,14 +26,14 @@ export function useHotTopicsWidgetSync(): void {
       return;
     }
 
-    const hotKey = queryKeys.feed('hot', isAuthenticated);
+    const trendingKey = queryKeys.trending(10);
 
-    const refreshHotIfStale = () => {
+    const refreshTrendingIfStale = () => {
       if (!onlineManager.isOnline() || !canPrefetchFeed()) {
         return;
       }
 
-      const state = queryClient.getQueryState(hotKey);
+      const state = queryClient.getQueryState(trendingKey);
       if (state?.fetchStatus === 'fetching') {
         return;
       }
@@ -50,29 +44,27 @@ export function useHotTopicsWidgetSync(): void {
         return;
       }
 
-      const query = queryClient.getQueryCache().find({ queryKey: hotKey });
+      const query = queryClient.getQueryCache().find({ queryKey: trendingKey });
       if (query && query.getObserversCount() > 0) {
-        void queryClient.refetchQueries({ queryKey: hotKey, type: 'active' });
+        void queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' });
       } else {
-        void queryClient.prefetchInfiniteQuery({
-          queryKey: hotKey,
-          queryFn: () => topics.hot(),
-          initialPageParam: 1,
-          getNextPageParam: () => undefined,
+        void queryClient.prefetchQuery({
+          queryKey: trendingKey,
+          queryFn: () => topics.trending(10),
           staleTime: HOT_FOREGROUND_REFRESH_MS,
         });
       }
     };
 
-    // 冷启动延后 8 秒再兜底预热小组件缓存，避免与首屏列表及首次打开帖子争抢站点速率配额
-    const launchTimer = setTimeout(refreshHotIfStale, 8_000);
+    // 冷启动延后 8 秒再兜底预热小组件缓存，避免与首屏列表争抢网络带宽
+    const launchTimer = setTimeout(refreshTrendingIfStale, 8_000);
 
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       const prevState = prevAppStateRef.current;
       prevAppStateRef.current = nextState;
 
       if (prevState !== 'active' && nextState === 'active') {
-        refreshHotIfStale();
+        refreshTrendingIfStale();
       }
     });
 
@@ -80,18 +72,16 @@ export function useHotTopicsWidgetSync(): void {
       clearTimeout(launchTimer);
       subscription.remove();
     };
-  }, [isAuthenticated, isHydrated, queryClient]);
+  }, [isHydrated, queryClient]);
 
-  // Re-sync cached hot topics to widget immediately when moderation filters load or change
+  // 屏蔽词 / 隐藏主题加载或变更时，立即将真实热榜缓存重新同步给桌面小组件
   useEffect(() => {
     if (!isHydrated || !moderationLoaded) {
       return;
     }
-    const hotKey = queryKeys.feed('hot', isAuthenticated);
-    const cached = queryClient.getQueryData<InfiniteData<PaginatedResult<TopicSummary>>>(hotKey);
-    const items = cached?.pages[0]?.items;
-    if (items && items.length > 0) {
-      syncHotTopicsToWidget(items);
+    const cachedTrending = queryClient.getQueryData<TopicSummary[]>(queryKeys.trending(10));
+    if (cachedTrending && cachedTrending.length > 0) {
+      syncHotTopicsToWidget(cachedTrending);
     }
-  }, [blockedUsers, hiddenTopics, moderationLoaded, isAuthenticated, isHydrated, queryClient]);
+  }, [blockedUsers, hiddenTopics, moderationLoaded, isHydrated, queryClient]);
 }

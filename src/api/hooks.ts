@@ -8,6 +8,7 @@ import {
 
 import { auth, members, messages, nodes, notifications, search, topics } from '@/api/api';
 import { QUERY_STALE_TIME } from '@/api/config';
+import { HOT_LIST_META_MAP, type HotListKind } from '@/api/hotList';
 import type { BalanceInfo, DailyCheckinStatus } from '@/api/parsers';
 import { queryKeys } from '@/api/queryKeys';
 import { feedOptions, replyOptions, topicOptions } from '@/api/readingQueries';
@@ -52,14 +53,25 @@ export function useTopicsFeed(feedKey: string) {
   });
 }
 
-/** 首页顶部「今日热议」：近期活跃主题按回复数排序。 */
+/** 首页顶部「今日热议」：24 小时真实热榜 + 本地热度自动兜底。 */
 export function useTrendingTopics(limit = 10) {
   const { isHydrated } = useAuth();
   return useQuery({
-    queryKey: [...queryKeys.feeds(), 'trending', limit] as const,
+    queryKey: queryKeys.trending(limit),
     queryFn: () => topics.trending(limit),
     enabled: isHydrated,
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+/** 社区三档热榜（实时榜 2h / 日榜 24h / 周榜 7d）+ 本地自动兜底。 */
+export function useHotList(kind: HotListKind = 'daily', enabled = true) {
+  const { isHydrated } = useAuth();
+  return useQuery({
+    queryKey: queryKeys.hotList(kind),
+    queryFn: ({ signal }) => topics.hotList(kind, { signal }),
+    enabled: isHydrated && enabled,
+    staleTime: HOT_LIST_META_MAP[kind].cacheTtlMs,
   });
 }
 

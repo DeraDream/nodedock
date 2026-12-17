@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 import type { TopicSummary } from '@/api/types';
-import { v1 } from '@/api/v1';
+import { web } from '@/api/web';
 import { isTopicModeratedSnapshot } from '@/store/ModerationProvider';
 import { logger } from '@/utils/logger';
 
@@ -79,8 +79,8 @@ export function fetchAndSyncHotTopicsWidget(options?: { force?: boolean }): Prom
     return inFlightSync;
   }
 
-  inFlightSync = v1.topics
-    .hot()
+  inFlightSync = web.topics
+    .trending(MAX_WIDGET_TOPICS)
     .then((items) => {
       if (items.length > 0) {
         syncHotTopicsToWidget(items);
