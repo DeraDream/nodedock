@@ -3129,10 +3129,10 @@ final class NSLaunchAuroraWindowManager {
   private var retryCount = 0
   private var safetyWorkItem: DispatchWorkItem?
 
-  /// 舒缓从容的 Apple 原生慢节奏：让每枚 VPS / AI 圆章都有充足的浮现、停留欣赏与柔和收回时间
-  private let minimumDisplayDuration: TimeInterval = 5.20
+  /// 舒缓从容的 Apple 原生节奏：每次「粒子拨开 -> 弹性跳出 -> 从容停留 -> 缩回闭合呼吸」完整独立演绎
+  private let minimumDisplayDuration: TimeInterval = 6.20
   /// 安全兜底上限：即使 JS 未主动通知，也绝不卡住首屏
-  private let maximumSafetyDuration: TimeInterval = 6.00
+  private let maximumSafetyDuration: TimeInterval = 7.00
 
   private init() {}
 
@@ -3145,8 +3145,8 @@ final class NSLaunchAuroraWindowManager {
   func replayForPreview() {
     tearDownImmediate()
     dismissRequested = false
-    presentOverlay(autoDismissAfter: 5.65)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 5.20) { [weak self] in
+    presentOverlay(autoDismissAfter: 6.65)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6.20) { [weak self] in
       self?.requestDismissWhenReady()
     }
   }
@@ -3672,19 +3672,16 @@ private enum NSLaunchVPSBrandID: String, CaseIterable {
   case dmit
   case rackNerd
   case bandwagon
-  // 8 款热门 AI 大模型厂商
+  // 5 款头部热门 AI 大模型厂商
   case openAI
   case claude
   case gemini
   case deepSeek
   case grok
-  case qwen
-  case perplexity
-  case mistral
 
   var isAIBrand: Bool {
     switch self {
-    case .openAI, .claude, .gemini, .deepSeek, .grok, .qwen, .perplexity, .mistral:
+    case .openAI, .claude, .gemini, .deepSeek, .grok:
       return true
     default:
       return false
@@ -4226,7 +4223,7 @@ private enum NSLaunchVPSMedallionCatalog {
       bgTop: 0x1C2029,
       bgBottom: 0x0A0C10,
       rimHex: 0xFFFFFF,
-      rimAlpha: 0.90,
+      rimAlpha: 0.22,
       shadowHex: 0x0A0C10,
       shadowAlpha: 0.28,
       viewBox: CGSize(width: 24, height: 24),
@@ -4240,95 +4237,11 @@ private enum NSLaunchVPSMedallionCatalog {
         ),
       ]
     ),
-
-    // 15. Qwen 通义千问（瓷白底 + 官方紫蓝莫比乌斯三角环矢量标）
-    .qwen: build(
-      bgTop: 0xFFFFFF,
-      bgBottom: 0xF1F0FF,
-      rimHex: 0xE2E8F0,
-      rimAlpha: 0.95,
-      shadowHex: 0x0F172A,
-      shadowAlpha: 0.16,
-      viewBox: CGSize(width: 24, height: 24),
-      logoScale: 0.58,
-      rawLayers: [
-        (
-          d: "M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z",
-          top: 0x635BFF,
-          bottom: 0x1D28F2,
-          eoFill: false
-        ),
-      ]
-    ),
-
-    // 16. Perplexity（深青墨底 + 官方青碧几何晶星矢量标）
-    .perplexity: build(
-      bgTop: 0x182C33,
-      bgBottom: 0x0D191D,
-      rimHex: 0xFFFFFF,
-      rimAlpha: 0.90,
-      shadowHex: 0x0D191D,
-      shadowAlpha: 0.28,
-      viewBox: CGSize(width: 24, height: 24),
-      logoScale: 0.58,
-      rawLayers: [
-        (
-          d: "M19.785 0v7.272H22.5V17.62h-2.935V24l-7.037-6.194v6.145h-1.091v-6.152L4.392 24v-6.465H1.5V7.188h2.884V0l7.053 6.494V.19h1.09v6.49L19.786 0zm-7.257 9.044v7.319l5.946 5.234V14.44l-5.946-5.397zm-1.099-.08l-5.946 5.398v7.235l5.946-5.234V8.965zm8.136 7.58h1.844V8.349H13.46l6.105 5.54v2.655zm-8.982-8.28H2.59v8.195h1.8v-2.576l6.192-5.62zM5.475 2.476v4.71h5.115l-5.115-4.71zm13.219 0l-5.115 4.71h5.115v-4.71z",
-          top: 0x2CD4EB,
-          bottom: 0x1CA8BD,
-          eoFill: false
-        ),
-      ]
-    ),
-
-    // 17. Mistral AI（暖白玉底 + 官方五阶落日像素 M 矢量标）
-    .mistral: build(
-      bgTop: 0xFFFFFF,
-      bgBottom: 0xFFF8F2,
-      rimHex: 0xE2E8F0,
-      rimAlpha: 0.95,
-      shadowHex: 0x0F172A,
-      shadowAlpha: 0.16,
-      viewBox: CGSize(width: 24, height: 24),
-      logoScale: 0.56,
-      rawLayers: [
-        (
-          d: "M3.428 3.4h3.429v3.428H3.428V3.4zm13.714 0h3.43v3.428h-3.43V3.4z",
-          top: 0xFFD700,
-          bottom: 0xFFD700,
-          eoFill: false
-        ),
-        (
-          d: "M3.428 6.828h6.857v3.429H3.429V6.828zm10.286 0h6.857v3.429h-6.857V6.828z",
-          top: 0xFFAF00,
-          bottom: 0xFFAF00,
-          eoFill: false
-        ),
-        (
-          d: "M3.428 10.258h17.144v3.428H3.428v-3.428z",
-          top: 0xFF8205,
-          bottom: 0xFF8205,
-          eoFill: false
-        ),
-        (
-          d: "M3.428 13.686h3.429v3.428H3.428v-3.428zm6.858 0h3.429v3.428h-3.429v-3.428zm6.856 0h3.43v3.428h-3.43v-3.428z",
-          top: 0xFA500F,
-          bottom: 0xFA500F,
-          eoFill: false
-        ),
-        (
-          d: "M0 17.114h10.286v3.429H0v-3.429zm13.714 0H24v3.429H13.714v-3.429z",
-          top: 0xE10500,
-          bottom: 0xE10500,
-          eoFill: false
-        ),
-      ]
-    ),
   ]
 }
 
 private enum NSLaunchServiceHopSlot {
-  case vpsSlot(Int)  // 0, 1, 2 -> 依次展示本次启动随机抽出的 3 家 VPS / 云厂商高清矢量圆章
+  case vpsSlot(Int)  // 0, 1, 2 -> 依次展示本次启动随机抽出的 3 款 VPS / AI 高清矢量圆章
   case accountStatus // 第 4 跳固定保留当前登录账号真实圆形头像（或游客社区通行章）
 }
 
@@ -4342,7 +4255,9 @@ private struct NSLaunchHopSpec {
 private struct NSLaunchActiveHop {
   let spec: NSLaunchHopSpec
   let scale: Double
-  let presence: Double
+  let opacity: Double
+  let parting: Double
+  let elevation: Double
   let offsetX: CGFloat
   let offsetY: CGFloat
 }
@@ -4354,15 +4269,16 @@ private struct NSLaunchAuroraView: View {
   private static let ringRadii: [Double] = [74.0, 90.0, 107.0, 125.0]
   private static let ringDotDiameters: [Double] = [7.2, 9.5, 12.0, 14.6]
   private static let dotsPerRing: Int = 24
-  private static let badgeOrbitRadius: Double = 103.0
+  private static let badgeOrbitRadius: Double = 104.0
   private static let badgeDiameter: CGFloat = 66.0
+  private static let ringAngularSpeed: Double = 0.078
 
-  // 前 3 跳从 17 款 VPS + AI 高清 SVG 矢量圆章池中随机抽 3 个从容慢速跳出，第 4 跳固定弹出当前登录账号头像
+  // 还原 Apple 原生「拨开粒子跳出 -> 稳定悬停 -> 缩回闭合留白 -> 下一个方位再打开跳出」的非重叠呼吸节拍
   private static let hopSpecs: [NSLaunchHopSpec] = [
-    NSLaunchHopSpec(slot: .vpsSlot(0), angleRad: 126.0 * .pi / 180.0, enterAt: 0.52, exitAt: 1.62),
-    NSLaunchHopSpec(slot: .vpsSlot(1), angleRad: -40.0 * .pi / 180.0, enterAt: 1.72, exitAt: 2.82),
-    NSLaunchHopSpec(slot: .vpsSlot(2), angleRad: 210.0 * .pi / 180.0, enterAt: 2.92, exitAt: 4.02),
-    NSLaunchHopSpec(slot: .accountStatus, angleRad: 42.0 * .pi / 180.0, enterAt: 4.12, exitAt: nil),
+    NSLaunchHopSpec(slot: .vpsSlot(0), angleRad: 124.0 * .pi / 180.0, enterAt: 0.52, exitAt: 1.56),
+    NSLaunchHopSpec(slot: .vpsSlot(1), angleRad: -42.0 * .pi / 180.0, enterAt: 2.08, exitAt: 3.12),
+    NSLaunchHopSpec(slot: .vpsSlot(2), angleRad: 212.0 * .pi / 180.0, enterAt: 3.64, exitAt: 4.68),
+    NSLaunchHopSpec(slot: .accountStatus, angleRad: 42.0 * .pi / 180.0, enterAt: 5.18, exitAt: nil),
   ]
 
   // 1:1 采样自 Apple 账户星环 8 个圆周锚点色
@@ -4400,44 +4316,68 @@ private struct NSLaunchAuroraView: View {
     return Color(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
   }
 
-  /// 单个圆章的「温润慢弹簧浮现 -> 从容停留 -> 柔和融回粒子环」包络计算
-  private static func evaluateHop(_ spec: NSLaunchHopSpec, elapsed: Double) -> NSLaunchActiveHop? {
+  /// 还原 Apple 原生「单颗圆点膨胀跃出 + 周围粒子被径向推开让位 -> 弹性回弹悬停 -> 蓄力微胀缩回圆点」物理包络
+  private static func evaluateHop(
+    _ spec: NSLaunchHopSpec,
+    elapsed: Double,
+    orbitAngle: Double
+  ) -> NSLaunchActiveHop? {
     let dt = elapsed - spec.enterAt
     guard dt > 0 else { return nil }
 
-    var retractFactor = 1.0
+    // 1. 跃出阶段：从一颗星环圆点尺寸 (0.16x) 实体膨胀跃出（~14% 原生弹性过冲回弹，无拖泥带水的半透明雾化渐显）
+    let seedScale = 0.16
+    let omega = 13.4
+    let zeta = 0.53
+    let wd = omega * sqrt(1.0 - zeta * zeta)
+    let decay = exp(-zeta * omega * dt)
+    let rawSpring = max(0.0, 1.0 - decay * (cos(wd * dt) + (zeta * omega / wd) * sin(wd * dt)))
+
+    // 悬停期间带极轻微的呼吸浮动
+    let idleBreath = 1.0 + 0.014 * sin(max(0.0, dt - 0.45) * 3.6) * smoothstep(0.45, 0.75, dt)
+    let enterScale = (seedScale + (1.0 - seedScale) * rawSpring) * idleBreath
+    let enterOpacity = smoothstep(0.0, 0.075, dt)
+    let enterRadialSpring = min(1.10, rawSpring)
+
+    var finalScale = enterScale
+    var finalOpacity = enterOpacity
+    var finalParting = min(1.12, rawSpring)
+    var radialFactor = enterRadialSpring
+
+    // 2. 收回阶段：先做 ~4.8% 苹果标志性蓄力微胀 (Back-In)，再干脆利落缩回圆点，周围粒子同步回拢闭合
     if let exitAt = spec.exitAt {
-      let exitDuration = 0.46
+      let exitDuration = 0.34
       if elapsed >= exitAt + exitDuration {
         return nil
       }
       if elapsed > exitAt {
-        retractFactor = 1.0 - smoothstep(exitAt, exitAt + exitDuration, elapsed)
+        let u = min(1.0, max(0.0, (elapsed - exitAt) / exitDuration))
+        let s = 1.55
+        let backIn = u * u * ((s + 1.0) * u - s)
+        let shrinkFactor = max(0.0, 1.0 - backIn)
+        finalScale = seedScale + (enterScale - seedScale) * shrinkFactor
+        // 全程保持实体不透明，仅在最后缩回圆点尺寸的 80ms 内融入点阵
+        finalOpacity = enterOpacity * (1.0 - smoothstep(0.76, 1.0, u))
+        finalParting = finalParting * (1.0 - smoothstep(0.08, 0.96, u))
+        radialFactor = enterRadialSpring * (1.0 - smoothstep(0.08, 1.0, u))
       }
     }
 
-    // 放慢一倍的温润阻尼弹簧（约 0.48s 从容舒展至全尺寸，仅带 ~3.5% 柔和呼吸回弹，不急促突兀）
-    let omega = 6.8
-    let zeta = 0.74
-    let wd = omega * sqrt(1.0 - zeta * zeta)
-    let decay = exp(-zeta * omega * dt)
-    let springScale = max(0.0, 1.0 - decay * (cos(wd * dt) + (zeta * omega / wd) * sin(wd * dt)))
-    let enterPresence = smoothstep(0.0, 0.40, dt)
+    guard finalOpacity > 0.002 else { return nil }
 
-    let finalPresence = enterPresence * retractFactor
-    guard finalPresence > 0.002 else { return nil }
-
-    // 浮现时从星环内圈轻柔向外托出，收回时轻柔向星环回融，并随星环缓慢公转
-    let radialLift = 0.89 + 0.11 * enterPresence * (0.4 + 0.6 * retractFactor)
-    let liveRadius = badgeOrbitRadius * radialLift
-    let liveAngle = spec.angleRad + (dt * 0.042)
+    // 与星环公转完全锁相（圆章嵌在推开的粒子窝中同步旋转，不会与粒子错位穿模），同时从内圈 78pt 向外跃出至 104pt
+    let liveRadius = 78.0 + (badgeOrbitRadius - 78.0) * radialFactor
+    let liveAngle = spec.angleRad + orbitAngle
     let ox = CGFloat(cos(liveAngle) * liveRadius)
     let oy = CGFloat(sin(liveAngle) * liveRadius)
+    let elevation = min(1.15, max(0.0, (finalScale - seedScale) / (1.0 - seedScale)))
 
     return NSLaunchActiveHop(
       spec: spec,
-      scale: springScale * (0.42 + 0.58 * retractFactor),
-      presence: finalPresence,
+      scale: finalScale,
+      opacity: finalOpacity,
+      parting: finalParting,
+      elevation: elevation,
       offsetX: ox,
       offsetY: oy
     )
@@ -4449,8 +4389,12 @@ private struct NSLaunchAuroraView: View {
   }
 
   @ViewBuilder
-  private func renderVPSVectorMedallion(_ brand: NSLaunchVPSBrandID) -> some View {
+  private func renderVPSVectorMedallion(_ brand: NSLaunchVPSBrandID, elevation: Double) -> some View {
     if let spec = NSLaunchVPSMedallionCatalog.all[brand] {
+      let hairlineColor = (colorScheme == .dark)
+        ? Color.white.opacity(0.16)
+        : Color.black.opacity(0.06)
+
       ZStack {
         Circle()
           .fill(
@@ -4475,18 +4419,23 @@ private struct NSLaunchAuroraView: View {
       }
       .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
       .clipShape(Circle())
-      .overlay(Circle().strokeBorder(spec.rimColor, lineWidth: 1.8))
-      .shadow(color: spec.shadowColor, radius: 9, x: 0, y: 4)
+      .overlay(Circle().strokeBorder(hairlineColor, lineWidth: 0.6))
+      .shadow(
+        color: spec.shadowColor,
+        radius: CGFloat(2.0 + 10.0 * elevation),
+        x: 0,
+        y: CGFloat(1.0 + 5.0 * elevation)
+      )
     }
   }
 
   @ViewBuilder
-  private func renderMedallionContent(for slot: NSLaunchServiceHopSlot) -> some View {
+  private func renderMedallionContent(for slot: NSLaunchServiceHopSlot, elevation: Double) -> some View {
     switch slot {
     case .vpsSlot(let idx):
       let brands = state.selectedVPSBrands
       let brand = (idx >= 0 && idx < brands.count) ? brands[idx] : .oracle
-      renderVPSVectorMedallion(brand)
+      renderVPSVectorMedallion(brand, elevation: elevation)
 
     case .accountStatus:
       // 4. 动态状态身份圆章：已登录弹出当前账号真实圆形头像 + 右下角绿点；游客模式弹出紫罗兰社区通行章
@@ -4568,9 +4517,12 @@ private struct NSLaunchAuroraView: View {
       TimelineView(.animation) { timeline in
         let _ = timeline.date.timeIntervalSinceReferenceDate
         let elapsed = max(0.0, CACurrentMediaTime() - state.startTime)
-        let activeHops = Self.hopSpecs.compactMap { Self.evaluateHop($0, elapsed: elapsed) }
+        let orbitAngle = elapsed * Self.ringAngularSpeed
+        let activeHops = Self.hopSpecs.compactMap {
+          Self.evaluateHop($0, elapsed: elapsed, orbitAngle: orbitAngle)
+        }
         let captionAlpha = Self.smoothstep(0.16, 0.55, elapsed)
-        let showAccountGreeting = (elapsed >= 4.12)
+        let showAccountGreeting = (elapsed >= 5.18)
         let captionText: String = {
           if showAccountGreeting, let name = state.username, !name.isEmpty {
             return "欢迎回来，@\(name)"
@@ -4579,11 +4531,10 @@ private struct NSLaunchAuroraView: View {
         }()
 
         ZStack {
-          // 1. 120Hz 交错同心多彩点阵星环（舒缓慢速公转 + 柔和深呼吸波 + 多圆章实时避让光晕）
+          // 1. 120Hz 交错同心多彩点阵星环（圆章跃出时周围粒子被真实径向拨开让位，收回时粒子回拢愈合）
           Canvas { context, size in
             let cx = size.width * 0.5
             let cy = size.height * 0.5 - 22.0
-            let orbitAngle = elapsed * 0.078
             let isDark = (colorScheme == .dark)
 
             for ringIdx in 0..<Self.ringRadii.count {
@@ -4603,17 +4554,29 @@ private struct NSLaunchAuroraView: View {
                 let wave = sin(worldAngle * 3.0 - elapsed * 1.45 - Double(ringIdx) * 0.55)
                 let currentRadius = baseRadius * (0.74 + 0.26 * bloomEase) + wave * 1.25
 
-                let px = cx + CGFloat(cos(worldAngle) * currentRadius)
-                let py = cy + CGFloat(sin(worldAngle) * currentRadius)
+                var px = cx + CGFloat(cos(worldAngle) * currentRadius)
+                var py = cy + CGFloat(sin(worldAngle) * currentRadius)
 
-                // 对每一枚正在跳出或缩回的服务圆章计算平滑圆形避让光晕
+                // 对正在跳出或缩回的圆章施加「径向拨开力场 + 贴边留白光晕」：
+                // 邻近粒子像水滴一样向四周弹性退让环绕在圆章外围，正下方的粒子平滑隐入圆章内
                 var clearanceScale = 1.0
                 for hop in activeHops {
                   let bx = cx + hop.offsetX
                   let by = cy + hop.offsetY
-                  let dist = hypot(Double(px - bx), Double(py - by))
-                  let halo = Self.smoothstep(35.0, 52.0, dist)
-                  let factor = 1.0 - hop.presence * (1.0 - halo)
+                  let dx = Double(px - bx)
+                  let dy = Double(py - by)
+                  let rawDist = hypot(dx, dy)
+
+                  if rawDist > 0.5 && rawDist < 92.0 {
+                    let pushFalloff = pow(1.0 - Self.smoothstep(18.0, 92.0, rawDist), 1.35)
+                    let pushAmount = hop.parting * pushFalloff * 17.5
+                    px += CGFloat((dx / rawDist) * pushAmount)
+                    py += CGFloat((dy / rawDist) * pushAmount)
+                  }
+
+                  let pushedDist = hypot(Double(px - bx), Double(py - by))
+                  let moat = Self.smoothstep(35.0, 48.5, pushedDist)
+                  let factor = 1.0 - min(1.0, hop.parting) * (1.0 - moat)
                   clearanceScale = min(clearanceScale, factor)
                 }
 
@@ -4628,7 +4591,7 @@ private struct NSLaunchAuroraView: View {
                   height: CGFloat(diameter)
                 )
                 let dotColor = Self.sampleAuroraColor(angleRad: worldAngle, isDark: isDark)
-                context.opacity = min(1.0, bloomT * 1.35) * min(1.0, clearanceScale * 1.15)
+                context.opacity = min(1.0, bloomT * 1.35) * min(1.0, clearanceScale * 1.18)
                 context.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
               }
             }
@@ -4642,12 +4605,12 @@ private struct NSLaunchAuroraView: View {
             .frame(width: 82, height: 82)
             .offset(y: -22)
 
-          // 3. 依次围绕星环弹簧跳出的随机 3 款 VPS 厂商高清矢量圆章 + 账号头像圆章
+          // 3. 从拨开的粒子窝中弹性跃出的随机 3 款 VPS/AI 高清矢量圆章 + 账号头像圆章
           ForEach(Array(activeHops.enumerated()), id: \.offset) { _, hop in
-            renderMedallionContent(for: hop.spec.slot)
+            renderMedallionContent(for: hop.spec.slot, elevation: hop.elevation)
               .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
               .scaleEffect(CGFloat(hop.scale))
-              .opacity(hop.presence)
+              .opacity(hop.opacity)
               .offset(x: hop.offsetX, y: -22 + hop.offsetY)
           }
 
