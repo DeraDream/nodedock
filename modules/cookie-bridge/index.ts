@@ -48,6 +48,12 @@ export interface NativeRenderedAnsiTerminalResult {
   text: string;
 }
 
+export interface NativeSeekMailState {
+  configured: boolean;
+  unreadCount: number;
+  badgeEnabled: boolean;
+}
+
 interface CookieBridgeNativeModule {
   syncWebViewCookiesToNative(domain: string): Promise<number>;
   syncNativeCookiesToWebView(domain: string): Promise<number>;
@@ -90,6 +96,9 @@ interface CookieBridgeNativeModule {
   showToast?(options: NativeOdysseusToastOptions): void;
   dismissToast?(): void;
   requestStoreReview?(): Promise<boolean>;
+  getSeekMailStateAsync?(): Promise<NativeSeekMailState>;
+  presentSeekMail?(colorScheme?: string | null): Promise<NativeSeekMailState>;
+  clearSeekMailData?(): Promise<boolean>;
 }
 
 const nativeModule =
@@ -435,6 +444,51 @@ export async function syncNativeLaunchAccount(
   }
   try {
     await nativeModule.syncLaunchAccount(username ?? null, avatarUrl ?? null, userAgent ?? null);
+  } catch {
+    // ignore
+  }
+}
+
+export function isNativeSeekMailSupported(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.presentSeekMail === 'function';
+}
+
+export async function getNativeSeekMailState(): Promise<NativeSeekMailState> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.getSeekMailStateAsync !== 'function') {
+    return { configured: false, unreadCount: 0, badgeEnabled: true };
+  }
+  try {
+    const raw = await nativeModule.getSeekMailStateAsync();
+    return {
+      configured: Boolean(raw?.configured),
+      unreadCount: typeof raw?.unreadCount === 'number' ? Math.max(0, raw.unreadCount) : 0,
+      badgeEnabled: raw?.badgeEnabled !== false,
+    };
+  } catch {
+    return { configured: false, unreadCount: 0, badgeEnabled: true };
+  }
+}
+
+export async function presentNativeSeekMail(
+  colorScheme?: 'light' | 'dark' | null,
+): Promise<NativeSeekMailState> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.presentSeekMail !== 'function') {
+    return { configured: false, unreadCount: 0, badgeEnabled: true };
+  }
+  const raw = await nativeModule.presentSeekMail(colorScheme ?? null);
+  return {
+    configured: Boolean(raw?.configured),
+    unreadCount: typeof raw?.unreadCount === 'number' ? Math.max(0, raw.unreadCount) : 0,
+    badgeEnabled: raw?.badgeEnabled !== false,
+  };
+}
+
+export async function clearNativeSeekMailData(): Promise<void> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.clearSeekMailData !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.clearSeekMailData();
   } catch {
     // ignore
   }

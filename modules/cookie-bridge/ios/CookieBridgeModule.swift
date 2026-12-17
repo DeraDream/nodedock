@@ -455,6 +455,18 @@ public class CookieBridgeModule: Module {
       promise.resolve(enabled)
     }
 
+    AsyncFunction("getSeekMailStateAsync") { (promise: Promise) in
+      Self.handleGetSeekMailState(promise: promise)
+    }
+
+    AsyncFunction("presentSeekMail") { (colorScheme: String?, promise: Promise) in
+      Self.handlePresentSeekMail(colorScheme: colorScheme, promise: promise)
+    }
+
+    AsyncFunction("clearSeekMailData") { (promise: Promise) in
+      Self.handleClearSeekMailData(promise: promise)
+    }
+
     View(MediaContextMenuView.self) {
       Events("onMenuAction", "onMenuVisibilityChange")
 
@@ -654,6 +666,82 @@ public class CookieBridgeModule: Module {
       current = presented
     }
     return current
+  }
+
+  @MainActor
+  private static func currentSeekMailStatePayload() -> [String: Any] {
+    [
+      "configured": SeekMailAPIKeyStore.shared.hasAPIKey,
+      "unreadCount": SeekMailUnreadMonitor.shared.totalUnread ?? 0,
+      "badgeEnabled": SeekMailTabBadgeSetting.isEnabled(),
+    ]
+  }
+
+  private static func handleGetSeekMailState(promise: Promise) {
+    Task { @MainActor in
+      SeekMailUnreadMonitor.shared.start()
+      if SeekMailAPIKeyStore.shared.hasAPIKey, SeekMailUnreadMonitor.shared.totalUnread == nil {
+        let provider = SeekMailProvider<SeekMailAPI>(apiKey: {
+          SeekMailAPIKeyStore.shared.apiKey()
+        })
+        if let counts = try? await provider.unreadCounts() {
+          SeekMailUnreadMonitor.shared.applyCounts(counts)
+        }
+      }
+      promise.resolve(Self.currentSeekMailStatePayload())
+    }
+  }
+
+  private static func handlePresentSeekMail(colorScheme: String?, promise: Promise) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        SeekMailUnreadMonitor.shared.start()
+        guard let presenter = Self.topViewController() else {
+          promise.reject("NO_VIEW_CONTROLLER", "无法找到当前页面容器")
+          return
+        }
+
+        let homeVC = SeekMailHomeViewController()
+        let nav = SeekMailNavigationController(rootViewController: homeVC)
+        nav.modalPresentationStyle = .fullScreen
+        if colorScheme == "dark" {
+          nav.overrideUserInterfaceStyle = .dark
+        } else if colorScheme == "light" {
+          nav.overrideUserInterfaceStyle = .light
+        }
+
+        var settled = false
+        let finish: @MainActor () -> Void = {
+          guard !settled else { return }
+          settled = true
+          promise.resolve(Self.currentSeekMailStatePayload())
+        }
+
+        homeVC.onClose = { [weak nav] in
+          nav?.dismiss(animated: true) {
+            finish()
+          }
+        }
+        nav.onDismissed = {
+          finish()
+        }
+
+        presenter.present(nav, animated: true)
+      }
+    }
+  }
+
+  private static func handleClearSeekMailData(promise: Promise) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated {
+        SeekMailSelectionStore().clear()
+        SeekMailListCache().clear()
+        SeekMailMemoryCache.shared.clear()
+        SeekMailAPIKeyStore.shared.clear()
+        SeekMailUnreadMonitor.shared.check(force: true)
+        promise.resolve(true)
+      }
+    }
   }
 }
 

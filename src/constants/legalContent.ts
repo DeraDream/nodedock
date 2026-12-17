@@ -33,7 +33,7 @@ export const PRIVACY_SECTIONS: SectionBlock[] = [
   },
   {
     heading: '5. 第三方与扩展服务',
-    body: '• NodeSeek 社区（nodeseek.com / rss.nodeseek.com）：当你浏览、登录、搜索或参与社区互动时，请求将直接发送至 NodeSeek 服务器，受 NodeSeek 自身的隐私政策与服务条款约束。\n• 封面生图服务：如启用内置或自定义封面生图服务（iOS 仅支持 HTTPS 地址），客户端仅传递公开的帖子 ID，不附带任何账号凭证或个人身份信息；你可随时在「设置 → 生图服务」中关闭或切换为纯文字模式。',
+    body: '• NodeSeek 社区（nodeseek.com / rss.nodeseek.com）：当你浏览、登录、搜索或参与社区互动时，请求将直接发送至 NodeSeek 服务器，受 NodeSeek 自身的隐私政策与服务条款约束。\n• NodeSeek 邮箱（seek.li）与 NodeImage 图床：仅在你主动配置 API Key 后启用，密钥仅加密保存在本机系统钥匙串中，所有收发邮件或图片上传请求均由设备直连对应官方接口，不经过任何开发者中转服务。\n• 封面生图服务：如启用内置或自定义封面生图服务（iOS 仅支持 HTTPS 地址），客户端仅传递公开的帖子 ID，不附带任何账号凭证或个人身份信息；你可随时在「设置 → 生图服务」中关闭或切换为纯文字模式。',
   },
 ];
 

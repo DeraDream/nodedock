@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { Alert } from 'react-native';
 
+import { resetSeekMailEntryData } from '@/hooks/useSeekMailEntry';
 import { clearAllCaches } from '@/utils/storageCache';
 import { clearAllStorage, deleteSecureItem, STORAGE_KEYS } from '@/store/storage';
 
@@ -48,6 +49,7 @@ export async function eraseLocalAccount(options: {
   await options.logout();
   await clearAllCaches(options.queryClient);
   await deleteSecureItem(STORAGE_KEYS.NODEIMAGE_API_KEY);
+  await resetSeekMailEntryData();
   await clearAllStorage();
   await options.clearModeration();
   if (!options.deferResetEula) {

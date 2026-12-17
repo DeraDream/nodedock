@@ -23,6 +23,7 @@ import {
 } from '@/components/drawer/DrawerSheets';
 import { QingboMenuRow } from '@/components/drawer/QingboMenuRow';
 import { styles } from '@/components/drawer/styles';
+import { openNativeSeekMailModal, useSeekMailEntry } from '@/hooks/useSeekMailEntry';
 import { markDailyCheckinCompleted } from '@/services/autoCheckin';
 import { useAuth } from '@/store/AuthProvider';
 import { useReadLater } from '@/store/readLater';
@@ -70,6 +71,7 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
     myBalance?.stardust ?? myBalance?.gold ?? member?.stardust ?? webSession?.stardust;
   const unreadNotifications = isAuthenticated ? (myBalance?.unreadNotifications ?? 0) : 0;
   const readLaterCount = useReadLater().items.length;
+  const seekMail = useSeekMailEntry(isDrawerOpen);
 
   useEffect(() => {
     if (!hasWebSession || !checkinStatus) return;
@@ -246,6 +248,14 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
             badge={unreadNotifications > 0 ? (unreadNotifications > 99 ? '99+' : String(unreadNotifications)) : undefined}
             onPress={() => closeAndRun(() => router.navigate('/notifications'))}
           />
+          {seekMail.supported ? (
+            <QingboMenuRow
+              icon="mail-outline"
+              title="NodeSeek 邮箱"
+              badge={seekMail.drawerBadge}
+              onPress={() => closeAndRun(() => void openNativeSeekMailModal(colors.isDark))}
+            />
+          ) : null}
           <QingboMenuRow
             icon="grid-outline"
             title="全部节点"

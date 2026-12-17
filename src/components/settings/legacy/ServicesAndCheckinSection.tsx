@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Pressable, Switch, Text, View } from 'react-native';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
+import { openNativeSeekMailModal, useSeekMailEntry } from '@/hooks/useSeekMailEntry';
 import { typography, type AppColors } from '@/theme/tokens';
 
 import { styles } from './styles';
@@ -35,6 +36,8 @@ export function ServicesAndCheckinSection({
   onToggleAutoCheckin,
   onToggleAutoCheckinRandom,
 }: ServicesAndCheckinSectionProps) {
+  const seekMail = useSeekMailEntry();
+
   return (
     <>
       {/* Image Service */}
@@ -84,6 +87,29 @@ export function ServicesAndCheckinSection({
               </Text>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
                 {nodeImageConfigured ? '已授权' : '未配置'}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+          </>
+        ) : null}
+
+        {seekMail.supported ? (
+          <>
+            <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                void openNativeSeekMailModal(colors.isDark);
+              }}
+              style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Ionicons name="mail-outline" size={18} color={colors.textSecondary} />
+              <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+                NodeSeek 邮箱
+              </Text>
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                {seekMail.settingsValue}
               </Text>
               <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
             </Pressable>

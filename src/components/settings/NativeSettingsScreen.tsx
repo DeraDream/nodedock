@@ -42,6 +42,11 @@ import {
   SettingsIconTitle,
   SettingsLinkRow,
 } from '@/components/settings/SettingsRows';
+import {
+  openNativeSeekMailModal,
+  refreshSeekMailEntryState,
+  useSeekMailEntry,
+} from '@/hooks/useSeekMailEntry';
 import { getCurrentUpdateLabel } from '@/services/appUpdates';
 import { useAutoCheckinPreference } from '@/services/autoCheckin';
 import {
@@ -204,6 +209,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
 
   const privacySupported = isPrivacyLockSupported();
   const launchAnimSupported = isLaunchAnimationSupported();
+  const seekMail = useSeekMailEntry();
   const [launchAnimEnabled, setLaunchAnimEnabled] = useState(true);
   const [privacyLockEnabled, setPrivacyLockEnabled] = useState(false);
   const [privacyGracePeriod, setPrivacyGracePeriod] =
@@ -220,7 +226,10 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
       if (launchAnimSupported) {
         void getNativeLaunchAnimationEnabled().then(setLaunchAnimEnabled);
       }
-    }, [launchAnimSupported, queryClient]),
+      if (seekMail.supported) {
+        void refreshSeekMailEntryState();
+      }
+    }, [launchAnimSupported, queryClient, seekMail.supported]),
   );
 
   useFocusEffect(
@@ -759,6 +768,18 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 color="mint"
                 value={nodeImageConfigured ? '已授权' : '未配置'}
                 onPress={() => router.push('/nodeimage-config')}
+              />
+            ) : null}
+            {seekMail.supported ? (
+              <SettingsLinkRow
+                title="NodeSeek 邮箱"
+                systemName="envelope.fill"
+                color="blue"
+                value={seekMail.settingsValue}
+                onPress={() => {
+                  selectionHaptic();
+                  void openNativeSeekMailModal(colors.isDark);
+                }}
               />
             ) : null}
           </Section>
