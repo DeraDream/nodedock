@@ -76,6 +76,11 @@ interface CookieBridgeNativeModule {
   renderAnsiTerminalToPngFile?(ansi: string): Promise<NativeRenderedAnsiTerminalResult>;
   dismissLaunchAnimation?(): Promise<boolean>;
   replayLaunchAnimation?(): Promise<boolean>;
+  syncLaunchAccount?(
+    username: string | null,
+    avatarUrl: string | null,
+    userAgent: string | null,
+  ): Promise<boolean>;
   getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
   togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
   setPrivacyLockGracePeriod?(rawPeriod: PrivacyLockGracePeriod): Promise<NativePrivacyLockState>;
@@ -387,6 +392,21 @@ export async function replayNativeLaunchAnimation(): Promise<void> {
   }
   try {
     await nativeModule.replayLaunchAnimation();
+  } catch {
+    // ignore
+  }
+}
+
+export async function syncNativeLaunchAccount(
+  username?: string | null,
+  avatarUrl?: string | null,
+  userAgent?: string | null,
+): Promise<void> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.syncLaunchAccount !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.syncLaunchAccount(username ?? null, avatarUrl ?? null, userAgent ?? null);
   } catch {
     // ignore
   }

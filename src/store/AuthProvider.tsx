@@ -17,6 +17,7 @@ import {
   isWithinUnreadMutationCooldown,
   members,
   queryKeys,
+  WEB_USER_AGENT,
   type ApiHost,
   type AuthMode,
   type BalanceInfo,
@@ -36,6 +37,7 @@ import {
   STORAGE_KEYS,
 } from '@/store/storage';
 import { logger } from '@/utils/logger';
+import { syncNativeLaunchAccount } from '@/utils/cookieBridge';
 import { refreshNodeSeekCookieCache } from '@/utils/nodeseekImage';
 import { toastError } from '@/utils/toast';
 
@@ -248,11 +250,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     })();
 
-    return () => {
+  return () => {
       active = false;
       cancelPendingSessionPersist();
     };
   }, [cancelPendingSessionPersist, queryClient, scheduleSessionPersist]);
+
+  // 同步当前登录账号名与头像至原生启动星环角标缓存（未登录/退出时自动清除回退为游客圆章）
+  useEffect(() => {
+    if (!isHydrated) return;
+    void syncNativeLaunchAccount(
+      webSession?.username ?? null,
+      webSession?.avatar ?? null,
+      WEB_USER_AGENT,
+    );
+  }, [isHydrated, webSession?.username, webSession?.avatar]);
 
   const loginWithWebSession = useCallback(
     async (input: Omit<WebSession, 'loggedInAt'>): Promise<Member> => {

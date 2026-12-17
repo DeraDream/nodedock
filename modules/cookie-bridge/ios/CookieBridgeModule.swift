@@ -430,6 +430,17 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("syncLaunchAccount") { (username: String?, avatarUrl: String?, userAgent: String?, promise: Promise) in
+      Task {
+        await NSLaunchAccountAvatarStore.shared.sync(
+          username: username,
+          avatarUrlString: avatarUrl,
+          userAgent: userAgent ?? ""
+        )
+        promise.resolve(true)
+      }
+    }
+
     View(MediaContextMenuView.self) {
       Events("onMenuAction", "onMenuVisibilityChange")
 
@@ -2957,14 +2968,119 @@ private final class NSTerminalSnapshotRenderer {
   }
 }
 
-// MARK: - 1:1 Apple Account Aurora Particle Ring + Spring Badge Launch Overlay (120Hz SwiftUI Canvas)
+// MARK: - 1:1 Apple Account Aurora Particle Ring + Multi-Service Hopping Medallions Launch Overlay
 
 private final class NSLaunchAuroraWindow: UIWindow {}
+
+private actor NSLaunchAccountAvatarStore {
+  static let shared = NSLaunchAccountAvatarStore()
+
+  private static let usernameKey = "__ns2_launch_username"
+  private static let avatarUrlKey = "__ns2_launch_avatar_url"
+
+  private static var avatarFileURL: URL {
+    let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return caches.appendingPathComponent("ns2-launch-account-avatar.png")
+  }
+
+  nonisolated static func loadCachedSnapshot() -> (username: String?, avatar: UIImage?) {
+    let rawName = UserDefaults.standard.string(forKey: usernameKey)?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let username = (rawName?.isEmpty == false) ? rawName : nil
+    var image: UIImage? = nil
+    if username != nil,
+       FileManager.default.fileExists(atPath: avatarFileURL.path),
+       let data = try? Data(contentsOf: avatarFileURL) {
+      image = UIImage(data: data)
+    }
+    return (username, image)
+  }
+
+  func sync(username: String?, avatarUrlString: String?, userAgent: String) async {
+    let cleanName = username?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard !cleanName.isEmpty else {
+      UserDefaults.standard.removeObject(forKey: Self.usernameKey)
+      UserDefaults.standard.removeObject(forKey: Self.avatarUrlKey)
+      try? FileManager.default.removeItem(at: Self.avatarFileURL)
+      await MainActor.run {
+        NSLaunchAuroraWindowManager.shared.updateLiveAccount(username: nil, avatar: nil)
+      }
+      return
+    }
+
+    UserDefaults.standard.set(cleanName, forKey: Self.usernameKey)
+    let existing = Self.loadCachedSnapshot()
+    await MainActor.run {
+      NSLaunchAuroraWindowManager.shared.updateLiveAccount(
+        username: cleanName,
+        avatar: existing.avatar
+      )
+    }
+
+    let cleanUrl = avatarUrlString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard !cleanUrl.isEmpty, let remoteURL = URL(string: cleanUrl) else { return }
+
+    let prevUrl = UserDefaults.standard.string(forKey: Self.avatarUrlKey) ?? ""
+    if prevUrl == cleanUrl, existing.avatar != nil {
+      return
+    }
+
+    do {
+      var req = URLRequest(url: remoteURL, timeoutInterval: 12)
+      req.setValue("image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+      if !userAgent.isEmpty {
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+      }
+      let (data, _) = try await URLSession.shared.data(for: req)
+      var finalImage: UIImage? = nil
+      let headStr = String(data: data.prefix(400), encoding: .utf8)?.lowercased() ?? ""
+      if !headStr.contains("<svg"), let img = UIImage(data: data), img.size.width > 1 {
+        finalImage = img
+        if let png = img.pngData() {
+          try? png.write(to: Self.avatarFileURL, options: .atomic)
+        }
+      } else if headStr.contains("<svg") || cleanUrl.lowercased().hasSuffix(".svg") {
+        let raster = try await NSSvgWebSnapshotRenderer.shared.render(
+          svgUrlString: cleanUrl,
+          userAgent: userAgent
+        )
+        if let uriStr = raster["uri"] as? String,
+           let fileURL = URL(string: uriStr),
+           let pngData = try? Data(contentsOf: fileURL),
+           let img = UIImage(data: pngData) {
+          finalImage = img
+          try? pngData.write(to: Self.avatarFileURL, options: .atomic)
+        }
+      }
+
+      if let finalImage {
+        UserDefaults.standard.set(cleanUrl, forKey: Self.avatarUrlKey)
+        await MainActor.run {
+          NSLaunchAuroraWindowManager.shared.updateLiveAccount(
+            username: cleanName,
+            avatar: finalImage
+          )
+        }
+      }
+    } catch {
+      // 忽略头像预缓存网络错误，下次启动自动重试
+    }
+  }
+}
 
 @MainActor
 private final class NSLaunchAuroraState: ObservableObject {
   @Published var isExiting: Bool = false
+  @Published var username: String?
+  @Published var avatarImage: UIImage?
   let startTime: TimeInterval = CACurrentMediaTime()
+
+  init() {
+    let cached = NSLaunchAccountAvatarStore.loadCachedSnapshot()
+    self.username = cached.username
+    self.avatarImage = cached.avatar
+  }
 }
 
 @MainActor
@@ -2980,10 +3096,10 @@ final class NSLaunchAuroraWindowManager {
   private var retryCount = 0
   private var safetyWorkItem: DispatchWorkItem?
 
-  /// 最短展示时长：完整覆盖 4 圈多彩星环绽放 (0~0.42s) + 左下角角标弹簧浮现 (0.32~0.82s) + 星环呼吸流转
-  private let minimumDisplayDuration: TimeInterval = 1.15
+  /// 从容舒展的 Apple 原生节奏：完整演绎 4 枚内置服务/身份圆章依次弹簧跳出与呼吸流转
+  private let minimumDisplayDuration: TimeInterval = 2.95
   /// 安全兜底上限：即使 JS 未主动通知，也绝不卡住首屏
-  private let maximumSafetyDuration: TimeInterval = 2.15
+  private let maximumSafetyDuration: TimeInterval = 3.65
 
   private init() {}
 
@@ -2996,9 +3112,19 @@ final class NSLaunchAuroraWindowManager {
   func replayForPreview() {
     tearDownImmediate()
     dismissRequested = false
-    presentOverlay(autoDismissAfter: 1.55)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) { [weak self] in
+    presentOverlay(autoDismissAfter: 3.25)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.95) { [weak self] in
       self?.requestDismissWhenReady()
+    }
+  }
+
+  func updateLiveAccount(username: String?, avatar: UIImage?) {
+    guard let state else { return }
+    state.username = username
+    if let avatar {
+      state.avatarImage = avatar
+    } else if username == nil {
+      state.avatarImage = nil
     }
   }
 
@@ -3073,11 +3199,11 @@ final class NSLaunchAuroraWindowManager {
     safetyWorkItem?.cancel()
     safetyWorkItem = nil
 
-    withAnimation(.easeOut(duration: 0.28)) {
+    withAnimation(.easeOut(duration: 0.34)) {
       state?.isExiting = true
     }
     UIView.animate(
-      withDuration: 0.28,
+      withDuration: 0.34,
       delay: 0,
       options: [.curveEaseOut, .beginFromCurrentState]
     ) { [weak self] in
@@ -3098,7 +3224,7 @@ final class NSLaunchAuroraWindowManager {
   }
 }
 
-/// 左下角弹簧角标内的纯白矢量信号标志（对应 NodeDock 图标中企鹅托举的 NodeSeek 社区信号球 `(( ⚉ ))`）
+/// 纯白矢量 NodeSeek 社区信号标志 `(( ⚉ ))`
 private struct NSLaunchSignalBadgeGlyph: View {
   var body: some View {
     Canvas { context, size in
@@ -3106,12 +3232,10 @@ private struct NSLaunchSignalBadgeGlyph: View {
       let cy = size.height * 0.5
       let rCore = size.width * 0.195
 
-      // 中心圆核
       let coreRect = CGRect(x: cx - rCore, y: cy - rCore, width: rCore * 2, height: rCore * 2)
       var coreLayer = context
       coreLayer.fill(Path(ellipseIn: coreRect), with: .color(.white))
 
-      // 中心双竖胶囊眸子（挖成蓝色）
       let eyeW = size.width * 0.044
       let eyeH = size.width * 0.115
       let eyeOffset = size.width * 0.055
@@ -3121,7 +3245,6 @@ private struct NSLaunchSignalBadgeGlyph: View {
       coreLayer.fill(Path(roundedRect: leftEye, cornerRadius: eyeW * 0.5), with: .color(.black))
       coreLayer.fill(Path(roundedRect: rightEye, cornerRadius: eyeW * 0.5), with: .color(.black))
 
-      // 左右双层电波圆弧
       let strokeStyle = StrokeStyle(lineWidth: size.width * 0.058, lineCap: .round)
       for (radiusFactor, alpha) in [(0.305, 0.95), (0.415, 0.72)] {
         let arcR = size.width * radiusFactor
@@ -3150,6 +3273,28 @@ private struct NSLaunchSignalBadgeGlyph: View {
   }
 }
 
+private enum NSLaunchServiceHopKind: CaseIterable {
+  case appBrand      // 1. 7:30 左下：彩色 NodeDock 应用圆章
+  case filesCloud    // 2. 1:30 右上：文件与图床圆章（Apple Files 同款天空蓝）
+  case terminalBench // 3. 10:00 左上：测评终端与热议圆章（翡翠绿）
+  case accountStatus // 4. 4:30 右下：当前登录账号圆形头像（或游客社区通行章）
+}
+
+private struct NSLaunchHopSpec {
+  let kind: NSLaunchServiceHopKind
+  let angleRad: Double
+  let enterAt: Double
+  let exitAt: Double?
+}
+
+private struct NSLaunchActiveHop {
+  let spec: NSLaunchHopSpec
+  let scale: Double
+  let presence: Double
+  let offsetX: CGFloat
+  let offsetY: CGFloat
+}
+
 private struct NSLaunchAuroraView: View {
   @ObservedObject var state: NSLaunchAuroraState
   @Environment(\.colorScheme) private var colorScheme
@@ -3157,8 +3302,18 @@ private struct NSLaunchAuroraView: View {
   private static let ringRadii: [Double] = [74.0, 90.0, 107.0, 125.0]
   private static let ringDotDiameters: [Double] = [7.2, 9.5, 12.0, 14.6]
   private static let dotsPerRing: Int = 24
+  private static let badgeOrbitRadius: Double = 103.0
+  private static let badgeDiameter: CGFloat = 66.0
 
-  // 1:1 采样自 Apple 账户星环 8 个圆周锚点色（0°=3点钟方向，顺时针至 270°=12点钟珊瑚粉）
+  // 4 枚内置服务与身份圆章依次在星环不同方位弹簧跳出（还原 Apple 账户登录中多个内置服务图标接力跳出的灵动节奏）
+  private static let hopSpecs: [NSLaunchHopSpec] = [
+    NSLaunchHopSpec(kind: .appBrand, angleRad: 126.0 * .pi / 180.0, enterAt: 0.32, exitAt: 0.98),
+    NSLaunchHopSpec(kind: .filesCloud, angleRad: -40.0 * .pi / 180.0, enterAt: 0.92, exitAt: 1.58),
+    NSLaunchHopSpec(kind: .terminalBench, angleRad: 210.0 * .pi / 180.0, enterAt: 1.52, exitAt: 2.18),
+    NSLaunchHopSpec(kind: .accountStatus, angleRad: 42.0 * .pi / 180.0, enterAt: 2.12, exitAt: nil),
+  ]
+
+  // 1:1 采样自 Apple 账户星环 8 个圆周锚点色
   private static let paletteStops: [(r: Double, g: Double, b: Double)] = [
     (0.671, 0.329, 0.851), //   0° (3:00)  洋红兰紫 #AB54D9
     (0.518, 0.427, 0.910), //  45° (4:30)  鸢尾蓝紫 #846DE8
@@ -3170,17 +3325,12 @@ private struct NSLaunchAuroraView: View {
     (0.812, 0.278, 0.678), // 315° (1:30)  莓果品红 #CF47AD
   ]
 
-  // 左下角业务角标固定在约 7 点钟圆弧处 (124°, 半径 102pt)，与参考图二完全一致
-  private static let badgeAngleRad: Double = 124.0 * .pi / 180.0
-  private static let badgeOrbitRadius: Double = 102.0
-  private static let badgeDiameter: CGFloat = 66.0
-
-  private let activeLogoImage: UIImage? = {
+  private let colorfulAppBadgeImage: UIImage? = {
     if let altName = UIApplication.shared.alternateIconName,
        let altImg = UIImage(named: altName) {
       return altImg
     }
-    return UIImage(named: "SplashScreenLogo") ?? UIImage(named: "AppIcon60x60")
+    return UIImage(named: "SplashAppBadge") ?? UIImage(named: "AppIcon60x60")
   }()
 
   private static func sampleAuroraColor(angleRad: Double, isDark: Bool) -> Color {
@@ -3190,7 +3340,7 @@ private struct NSLaunchAuroraView: View {
     let idx0 = Int(floor(scaled)) % paletteStops.count
     let idx1 = (idx0 + 1) % paletteStops.count
     let frac = scaled - floor(scaled)
-    let t = frac * frac * (3.0 - 2.0 * frac) // Hermite smoothstep
+    let t = frac * frac * (3.0 - 2.0 * frac)
 
     let c0 = paletteStops[idx0]
     let c1 = paletteStops[idx1]
@@ -3206,22 +3356,212 @@ private struct NSLaunchAuroraView: View {
     return Color(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
   }
 
-  /// 二阶欠阻尼弹簧曲线（用于 0.32s 时左下角业务角标的 Q 弹浮现与圆点避让光晕）
-  private static func springProgress(elapsed: Double, delay: Double) -> (scale: Double, presence: Double) {
-    let dt = elapsed - delay
-    guard dt > 0 else { return (0.0, 0.0) }
-    let omega = 15.5
-    let zeta = 0.63
+  /// 单个服务圆章的「二阶弹簧跳出 -> 悬停 -> 柔和缩回粒子环」包络计算
+  private static func evaluateHop(_ spec: NSLaunchHopSpec, elapsed: Double) -> NSLaunchActiveHop? {
+    let dt = elapsed - spec.enterAt
+    guard dt > 0 else { return nil }
+
+    var retractFactor = 1.0
+    if let exitAt = spec.exitAt {
+      let exitDuration = 0.24
+      if elapsed >= exitAt + exitDuration {
+        return nil
+      }
+      if elapsed > exitAt {
+        retractFactor = 1.0 - smoothstep(exitAt, exitAt + exitDuration, elapsed)
+      }
+    }
+
+    let omega = 14.2
+    let zeta = 0.62
     let wd = omega * sqrt(1.0 - zeta * zeta)
     let decay = exp(-zeta * omega * dt)
-    let scale = 1.0 - decay * (cos(wd * dt) + (zeta * omega / wd) * sin(wd * dt))
-    let presence = min(1.0, max(0.0, dt / 0.20))
-    return (max(0.0, scale), presence)
+    let springScale = max(0.0, 1.0 - decay * (cos(wd * dt) + (zeta * omega / wd) * sin(wd * dt)))
+    let enterPresence = min(1.0, max(0.0, dt / 0.20))
+
+    let finalPresence = enterPresence * retractFactor
+    guard finalPresence > 0.002 else { return nil }
+    // 随星环微幅浮动，增强灵动感
+    let liveAngle = spec.angleRad + (dt * 0.06)
+    let ox = CGFloat(cos(liveAngle) * badgeOrbitRadius)
+    let oy = CGFloat(sin(liveAngle) * badgeOrbitRadius)
+
+    return NSLaunchActiveHop(
+      spec: spec,
+      scale: springScale * (0.35 + 0.65 * retractFactor),
+      presence: finalPresence,
+      offsetX: ox,
+      offsetY: oy
+    )
   }
 
   private static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
     let t = min(1.0, max(0.0, (x - edge0) / (edge1 - edge0)))
     return t * t * (3.0 - 2.0 * t)
+  }
+
+  @ViewBuilder
+  private func renderMedallionContent(for kind: NSLaunchServiceHopKind) -> some View {
+    switch kind {
+    case .appBrand:
+      // 1. 彩色 NodeDock 主图标圆形勋章
+      ZStack {
+        if let appImg = colorfulAppBadgeImage {
+          Image(uiImage: appImg)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fill)
+            .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
+            .clipShape(Circle())
+        } else {
+          Circle()
+            .fill(
+              LinearGradient(
+                colors: [
+                  Color(.sRGB, red: 0.16, green: 0.74, blue: 1.00, opacity: 1.0),
+                  Color(.sRGB, red: 0.00, green: 0.42, blue: 0.99, opacity: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+              )
+            )
+          NSLaunchSignalBadgeGlyph()
+            .frame(width: 42, height: 42)
+        }
+      }
+      .overlay(Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 1.2))
+      .shadow(
+        color: Color(.sRGB, red: 0.05, green: 0.40, blue: 0.92, opacity: 0.28),
+        radius: 9,
+        x: 0,
+        y: 4
+      )
+
+    case .filesCloud:
+      // 2. 苹果「文件 Files」风格天空蓝立体圆章（图床相册与附件服务）
+      ZStack {
+        Circle()
+          .fill(
+            LinearGradient(
+              colors: [
+                Color(.sRGB, red: 0.24, green: 0.79, blue: 1.00, opacity: 1.0),
+                Color(.sRGB, red: 0.00, green: 0.48, blue: 1.00, opacity: 1.0),
+              ],
+              startPoint: .top,
+              endPoint: .bottom
+            )
+          )
+          .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1.0))
+          .shadow(
+            color: Color(.sRGB, red: 0.00, green: 0.46, blue: 0.98, opacity: 0.26),
+            radius: 9,
+            x: 0,
+            y: 4
+          )
+
+        Image(systemName: "folder.fill")
+          .font(.system(size: 29, weight: .semibold))
+          .foregroundStyle(.white)
+          .shadow(color: .black.opacity(0.12), radius: 2, x: 0, y: 1)
+      }
+
+    case .terminalBench:
+      // 3. 苹果翡翠绿立体圆章（NodeQuality 测评终端与社区热议服务）
+      ZStack {
+        Circle()
+          .fill(
+            LinearGradient(
+              colors: [
+                Color(.sRGB, red: 0.21, green: 0.87, blue: 0.48, opacity: 1.0),
+                Color(.sRGB, red: 0.05, green: 0.61, blue: 0.29, opacity: 1.0),
+              ],
+              startPoint: .top,
+              endPoint: .bottom
+            )
+          )
+          .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1.0))
+          .shadow(
+            color: Color(.sRGB, red: 0.05, green: 0.60, blue: 0.28, opacity: 0.26),
+            radius: 9,
+            x: 0,
+            y: 4
+          )
+
+        Image(systemName: "terminal.fill")
+          .font(.system(size: 27, weight: .semibold))
+          .foregroundStyle(.white)
+          .shadow(color: .black.opacity(0.12), radius: 2, x: 0, y: 1)
+      }
+
+    case .accountStatus:
+      // 4. 动态状态身份圆章：已登录弹出当前账号真实圆形头像 + 右下角绿点；游客模式弹出紫罗兰社区通行章
+      if let username = state.username, !username.isEmpty {
+        ZStack(alignment: .bottomTrailing) {
+          Group {
+            if let avatar = state.avatarImage {
+              Image(uiImage: avatar)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fill)
+            } else {
+              ZStack {
+                LinearGradient(
+                  colors: [
+                    Color(.sRGB, red: 0.36, green: 0.56, blue: 0.98, opacity: 1.0),
+                    Color(.sRGB, red: 0.24, green: 0.38, blue: 0.88, opacity: 1.0),
+                  ],
+                  startPoint: .topLeading,
+                  endPoint: .bottomTrailing
+                )
+                Text(String(username.prefix(1)).uppercased())
+                  .font(.system(size: 28, weight: .bold, design: .rounded))
+                  .foregroundStyle(.white)
+              }
+            }
+          }
+          .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
+          .clipShape(Circle())
+          .overlay(Circle().strokeBorder(Color.white.opacity(0.92), lineWidth: 2.2))
+          .shadow(color: .black.opacity(0.20), radius: 9, x: 0, y: 4)
+
+          // 右下角绿色在线小圆章
+          Circle()
+            .fill(Color(.sRGB, red: 0.19, green: 0.82, blue: 0.35, opacity: 1.0))
+            .frame(width: 18, height: 18)
+            .overlay(
+              Image(systemName: "checkmark")
+                .font(.system(size: 9.5, weight: .black))
+                .foregroundStyle(.white)
+            )
+            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.8))
+            .offset(x: 1, y: 1)
+        }
+      } else {
+        ZStack {
+          Circle()
+            .fill(
+              LinearGradient(
+                colors: [
+                  Color(.sRGB, red: 0.62, green: 0.42, blue: 1.00, opacity: 1.0),
+                  Color(.sRGB, red: 0.38, green: 0.22, blue: 0.94, opacity: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+              )
+            )
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1.0))
+            .shadow(
+              color: Color(.sRGB, red: 0.40, green: 0.24, blue: 0.94, opacity: 0.26),
+              radius: 9,
+              x: 0,
+              y: 4
+            )
+
+          NSLaunchSignalBadgeGlyph()
+            .frame(width: 44, height: 44)
+        }
+      }
+    }
   }
 
   var body: some View {
@@ -3231,28 +3571,29 @@ private struct NSLaunchAuroraView: View {
       bgColor.ignoresSafeArea()
 
       TimelineView(.animation) { timeline in
-        let now = timeline.date.timeIntervalSinceReferenceDate
-        // 使用 CACurrentMediaTime 对齐启动起点
-        let _ = now
+        let _ = timeline.date.timeIntervalSinceReferenceDate
         let elapsed = max(0.0, CACurrentMediaTime() - state.startTime)
-        let badgeAnim = Self.springProgress(elapsed: elapsed, delay: 0.32)
-        let badgeOffsetX = CGFloat(cos(Self.badgeAngleRad) * Self.badgeOrbitRadius)
-        let badgeOffsetY = CGFloat(sin(Self.badgeAngleRad) * Self.badgeOrbitRadius)
-        let captionAlpha = Self.smoothstep(0.10, 0.36, elapsed)
+        let activeHops = Self.hopSpecs.compactMap { Self.evaluateHop($0, elapsed: elapsed) }
+        let captionAlpha = Self.smoothstep(0.12, 0.40, elapsed)
+        let showAccountGreeting = (elapsed >= 2.12)
+        let captionText: String = {
+          if showAccountGreeting, let name = state.username, !name.isEmpty {
+            return "欢迎回来，@\(name)"
+          }
+          return "正在载入..."
+        }()
 
         ZStack {
-          // 1. 120Hz 交错同心多彩点阵星环（带外扩绽放、顺时针公转、正弦呼吸波与角标圆形避让光晕）
+          // 1. 120Hz 交错同心多彩点阵星环（从容慢速公转 + 柔和呼吸波 + 多圆章实时避让光晕）
           Canvas { context, size in
             let cx = size.width * 0.5
             let cy = size.height * 0.5 - 22.0
-            let badgeCenterX = cx + badgeOffsetX
-            let badgeCenterY = cy + badgeOffsetY
-            let orbitAngle = elapsed * 0.24
+            let orbitAngle = elapsed * 0.115
             let isDark = (colorScheme == .dark)
 
             for ringIdx in 0..<Self.ringRadii.count {
-              let ringDelay = Double(ringIdx) * 0.036
-              let bloomT = min(1.0, max(0.0, (elapsed - ringDelay) / 0.40))
+              let ringDelay = Double(ringIdx) * 0.045
+              let bloomT = min(1.0, max(0.0, (elapsed - ringDelay) / 0.48))
               guard bloomT > 0.001 else { continue }
               let bloomEase = 1.0 - pow(1.0 - bloomT, 3.0)
 
@@ -3264,24 +3605,24 @@ private struct NSLaunchAuroraView: View {
                 let slotFrac = (Double(dotIdx) + staggerOffset) / Double(Self.dotsPerRing)
                 let worldAngle = slotFrac * 2.0 * .pi + orbitAngle
 
-                // 相位正弦呼吸波（圆点轻微缩放与径向呼吸）
-                let wave = sin(worldAngle * 3.0 - elapsed * 3.6 - Double(ringIdx) * 0.55)
-                let currentRadius = baseRadius * (0.72 + 0.28 * bloomEase) + wave * 1.35
+                let wave = sin(worldAngle * 3.0 - elapsed * 2.15 - Double(ringIdx) * 0.55)
+                let currentRadius = baseRadius * (0.74 + 0.26 * bloomEase) + wave * 1.25
 
                 let px = cx + CGFloat(cos(worldAngle) * currentRadius)
                 let py = cy + CGFloat(sin(worldAngle) * currentRadius)
 
-                // 左下角业务角标弹出时的平滑圆形避让光晕（拒绝生硬半截遮挡）
+                // 对每一枚正在跳出或缩回的服务圆章计算平滑圆形避让光晕
                 var clearanceScale = 1.0
-                if badgeAnim.presence > 0.001 {
-                  let dx = Double(px - badgeCenterX)
-                  let dy = Double(py - badgeCenterY)
-                  let dist = hypot(dx, dy)
+                for hop in activeHops {
+                  let bx = cx + hop.offsetX
+                  let by = cy + hop.offsetY
+                  let dist = hypot(Double(px - bx), Double(py - by))
                   let halo = Self.smoothstep(35.0, 52.0, dist)
-                  clearanceScale = 1.0 - badgeAnim.presence * (1.0 - halo)
+                  let factor = 1.0 - hop.presence * (1.0 - halo)
+                  clearanceScale = min(clearanceScale, factor)
                 }
 
-                let dotScale = bloomEase * (1.0 + 0.125 * wave) * clearanceScale
+                let dotScale = bloomEase * (1.0 + 0.115 * wave) * clearanceScale
                 let diameter = baseDiameter * dotScale
                 guard diameter > 0.6 else { continue }
 
@@ -3298,64 +3639,29 @@ private struct NSLaunchAuroraView: View {
             }
           }
 
-          // 2. 中心 NodeDock 图标（与 SplashScreen.storyboard 坐标 1:1 零位移衔接）
-          Group {
-            if let logo = activeLogoImage {
-              Image(uiImage: logo)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 76, height: 76)
-                .clipShape(RoundedRectangle(cornerRadius: 17.5, style: .continuous))
-                .shadow(
-                  color: .black.opacity(colorScheme == .dark ? 0.36 : 0.10),
-                  radius: 10,
-                  x: 0,
-                  y: 4
-                )
-            }
-          }
-          .offset(y: -22)
+          // 2. 中心极简纯色剪影（与苹果标一致的无底框深海蓝/纯白矢量剪影，与 Storyboard 零位移衔接）
+          Image("SplashScreenLogo")
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: 82, height: 82)
+            .offset(y: -22)
 
-          // 3. 左下角业务角标弹簧浮现（1:1 苹果蓝立体圆章 + NodeSeek 信号标志）
-          if badgeAnim.presence > 0.001 {
-            ZStack {
-              Circle()
-                .fill(
-                  LinearGradient(
-                    colors: [
-                      Color(.sRGB, red: 0.16, green: 0.74, blue: 1.00, opacity: 1.0),
-                      Color(.sRGB, red: 0.00, green: 0.42, blue: 0.99, opacity: 1.0),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                  )
-                )
-                .overlay(
-                  Circle()
-                    .strokeBorder(Color.white.opacity(0.26), lineWidth: 1.0)
-                )
-                .shadow(
-                  color: Color(.sRGB, red: 0.0, green: 0.40, blue: 0.95, opacity: 0.28),
-                  radius: 9,
-                  x: 0,
-                  y: 4
-                )
-
-              NSLaunchSignalBadgeGlyph()
-                .frame(width: 44, height: 44)
-            }
-            .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
-            .scaleEffect(CGFloat(badgeAnim.scale))
-            .opacity(badgeAnim.presence)
-            .offset(x: badgeOffsetX, y: -22 + badgeOffsetY)
+          // 3. 依次围绕星环弹簧跳出的内置服务与账号头像圆章
+          ForEach(Array(activeHops.enumerated()), id: \.offset) { _, hop in
+            renderMedallionContent(for: hop.spec.kind)
+              .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
+              .scaleEffect(CGFloat(hop.scale))
+              .opacity(hop.presence)
+              .offset(x: hop.offsetX, y: -22 + hop.offsetY)
           }
 
-          // 4. 底部轻量提示文案（与参考图「正在登录...」同坐标节奏）
-          Text("正在载入...")
-            .font(.system(size: 16, weight: .regular))
+          // 4. 底部轻量提示文案（跳出账号头像时自然变为「欢迎回来，@用户名」）
+          Text(captionText)
+            .font(.system(size: 16, weight: showAccountGreeting && state.username != nil ? .medium : .regular))
             .foregroundStyle(.secondary)
             .opacity(captionAlpha)
+            .animation(.easeInOut(duration: 0.22), value: captionText)
             .offset(y: 168)
         }
         .scaleEffect(state.isExiting ? 1.05 : 1.0)
