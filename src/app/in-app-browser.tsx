@@ -1,6 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
+import { useQueryClient } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -15,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewNavigation } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
-import { WEB_USER_AGENT } from '@/api';
+import { clearWebGetMicroCache, WEB_USER_AGENT } from '@/api';
 import { useAuth } from '@/store/AuthProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing, typography } from '@/theme/tokens';
@@ -41,10 +42,15 @@ interface BrowserWebViewHandle {
 }
 
 export default function InAppBrowserScreen() {
-  const { url: rawParamUrl } = useLocalSearchParams<{ url?: string | string[] }>();
+  const { url: rawParamUrl, verify: rawVerify } = useLocalSearchParams<{
+    url?: string | string[];
+    verify?: string | string[];
+  }>();
   const { colors } = useAppTheme();
   const { webSession } = useAuth();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const isVerifyMode = (Array.isArray(rawVerify) ? rawVerify[0] : rawVerify) === '1';
 
   const initialUrl = useMemo(() => {
     const raw = Array.isArray(rawParamUrl) ? rawParamUrl[0] : rawParamUrl;
@@ -59,6 +65,14 @@ export default function InAppBrowserScreen() {
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
 
+  const syncCookiesAndRetryFailedQueries = useCallback(async () => {
+    await syncWebViewCookies('nodeseek.com');
+    clearWebGetMicroCache();
+    void queryClient.refetchQueries({
+      predicate: (query) => query.state.status === 'error',
+    });
+  }, [queryClient]);
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -70,9 +84,9 @@ export default function InAppBrowserScreen() {
     })();
     return () => {
       active = false;
-      void syncWebViewCookies('nodeseek.com');
+      void syncCookiesAndRetryFailedQueries();
     };
-  }, [webSession?.cookie]);
+  }, [syncCookiesAndRetryFailedQueries, webSession?.cookie]);
 
   const hostLabel = useMemo(() => {
     try {
@@ -163,11 +177,13 @@ export default function InAppBrowserScreen() {
           accessibilityRole="button"
           accessibilityLabel="关闭浏览器"
           onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace('/');
-            }
+            void syncCookiesAndRetryFailedQueries().finally(() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace('/');
+              }
+            });
           }}
           style={({ pressed }) => [styles.headerSideBtn, pressed && { opacity: 0.6 }]}
         >
@@ -205,6 +221,23 @@ export default function InAppBrowserScreen() {
           <Ionicons name="compass-outline" size={21} color={colors.brand} />
         </Pressable>
       </View>
+
+      {isVerifyMode ? (
+        <View
+          style={[
+            styles.verifyHintBar,
+            {
+              backgroundColor: `${colors.brand}14`,
+              borderBottomColor: colors.divider,
+            },
+          ]}
+        >
+          <Ionicons name="shield-checkmark-outline" size={15} color={colors.brand} />
+          <Text style={[styles.verifyHintText, { color: colors.textPrimary }]}>
+            完成页面验证并显示正常网页后，点左上角「完成」将自动返回并刷新
+          </Text>
+        </View>
+      ) : null}
 
       {/* Main Authenticated WKWebView */}
       <View style={styles.webWrap}>
@@ -336,6 +369,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
+  },
+  verifyHintBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  verifyHintText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
   },
   webWrap: {
     flex: 1,

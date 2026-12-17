@@ -1,17 +1,28 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassContainer, GlassView } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Keyboard,
   Pressable,
+  Text,
   TextInput,
+  useWindowDimensions,
   View,
+  type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, { type AnimatedStyle } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSpring,
+  withTiming,
+  type AnimatedStyle,
+} from 'react-native-reanimated';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
 import { DrumstickIcon } from '@/components/DrumstickIcon';
@@ -26,6 +37,8 @@ export interface TopicComposerBarProps {
   useLiquidGlass: boolean;
   glassColorScheme: 'light' | 'dark';
   composerOpen: boolean;
+  /** 向上滑动阅读正文/评论时展开为「写评论...」长胶囊，回到顶部时收为圆形按钮 */
+  replyBarExpanded?: boolean;
   stickerPanelOpen: boolean;
   replyText: string;
   /** 有未发送的回复草稿：收起状态下的回复按钮高亮提示。 */
@@ -59,6 +72,7 @@ export function TopicComposerBar({
   useLiquidGlass,
   glassColorScheme,
   composerOpen,
+  replyBarExpanded = false,
   stickerPanelOpen,
   replyText,
   hasReplyDraft = false,
@@ -90,6 +104,105 @@ export function TopicComposerBar({
   const replyIconName = hasReplyDraft ? 'chatbubble-ellipses' : 'chatbubble-outline';
   const replyIconColor = hasReplyDraft ? colors.brand : colors.textPrimary;
   const replyA11yLabel = hasReplyDraft ? '继续回复（有草稿）' : '回复';
+
+  const { width: windowWidth } = useWindowDimensions();
+  const [measuredRowWidth, setMeasuredRowWidth] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (active) setReduceMotion(Boolean(enabled));
+    });
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, []);
+
+  const handleIdleRowLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextW = Math.round(event.nativeEvent.layout.width);
+    if (nextW > 0) {
+      setMeasuredRowWidth((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
+    }
+  }, []);
+
+  const collapsedSize = useLiquidGlass ? 44 : 40;
+  const rightClusterWidth = useLiquidGlass ? 90 : 84;
+  const effectiveRowWidth = measuredRowWidth > 0 ? measuredRowWidth : Math.max(240, windowWidth - 24);
+  const expandedCapsuleWidth = Math.max(148, effectiveRowWidth - rightClusterWidth - 10);
+  const draftPreview = hasReplyDraft ? replyText.trim().replace(/\s+/g, ' ') : '';
+
+  const capsuleWidth = useSharedValue(collapsedSize);
+  const collapsedIconOpacity = useSharedValue(1);
+  const expandedContentOpacity = useSharedValue(0);
+  const expandedContentShift = useSharedValue(-4);
+  const pressScale = useSharedValue(1);
+
+  useEffect(() => {
+    const targetWidth = replyBarExpanded ? expandedCapsuleWidth : collapsedSize;
+    if (reduceMotion) {
+      capsuleWidth.value = withTiming(targetWidth, { duration: 180 });
+      collapsedIconOpacity.value = withTiming(replyBarExpanded ? 0 : 1, { duration: 160 });
+      expandedContentOpacity.value = withTiming(replyBarExpanded ? 1 : 0, { duration: 160 });
+      expandedContentShift.value = 0;
+      return;
+    }
+
+    // 复刻 iOS 原生弹簧胶囊拉伸（阻尼约 0.86）：文字不随胶囊挤压，先淡出旧态、形变过半再淡入新态
+    capsuleWidth.value = withSpring(targetWidth, {
+      damping: 23,
+      stiffness: 210,
+      mass: 0.9,
+    });
+
+    if (replyBarExpanded) {
+      collapsedIconOpacity.value = withTiming(0, { duration: 100 });
+      expandedContentOpacity.value = withDelay(130, withTiming(1, { duration: 210 }));
+      expandedContentShift.value = withDelay(
+        115,
+        withSpring(0, { damping: 20, stiffness: 240 }),
+      );
+    } else {
+      expandedContentOpacity.value = withTiming(0, { duration: 95 });
+      expandedContentShift.value = withTiming(-4, { duration: 110 });
+      collapsedIconOpacity.value = withDelay(145, withTiming(1, { duration: 190 }));
+    }
+  }, [
+    capsuleWidth,
+    collapsedIconOpacity,
+    collapsedSize,
+    expandedCapsuleWidth,
+    expandedContentOpacity,
+    expandedContentShift,
+    reduceMotion,
+    replyBarExpanded,
+  ]);
+
+  const handleReplyPressIn = useCallback(() => {
+    pressScale.value = withTiming(0.97, { duration: 110 });
+  }, [pressScale]);
+
+  const handleReplyPressOut = useCallback(() => {
+    pressScale.value = withSpring(1, { damping: 16, stiffness: 280 });
+  }, [pressScale]);
+
+  const morphCapsuleAnimatedStyle = useAnimatedStyle(() => ({
+    width: capsuleWidth.value,
+    transform: [{ scale: pressScale.value }],
+  }));
+
+  const collapsedIconAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: collapsedIconOpacity.value,
+  }));
+
+  const expandedRowAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: expandedContentOpacity.value,
+    transform: [{ translateX: expandedContentShift.value }],
+  }));
 
   const expandedComposerContent = (
     <>
@@ -248,74 +361,104 @@ export function TopicComposerBar({
             ) : null}
           </>
         ) : (
-          <GlassContainer spacing={8} style={styles.glassIdleRow}>
-            <GlassView
-              glassEffectStyle="regular"
-              isInteractive
-              colorScheme={glassColorScheme}
-              style={styles.glassCircleBtn}
-            >
-              <Pressable
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onOpenComposer();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={replyA11yLabel}
-                style={({ pressed }) => [
-                  styles.glassCirclePress,
-                  { opacity: pressed ? 0.72 : 1 },
-                ]}
-              >
-                <Ionicons name={replyIconName} size={20} color={replyIconColor} />
-              </Pressable>
-            </GlassView>
+          <View onLayout={handleIdleRowLayout} style={styles.glassIdleRowWrap}>
+            <GlassContainer spacing={8} style={styles.glassIdleRow}>
+              <Animated.View style={[styles.glassMorphReplyOuter, morphCapsuleAnimatedStyle]}>
+                <GlassView
+                  glassEffectStyle="regular"
+                  isInteractive
+                  colorScheme={glassColorScheme}
+                  style={styles.glassMorphReplyFill}
+                >
+                  <Pressable
+                    onPressIn={handleReplyPressIn}
+                    onPressOut={handleReplyPressOut}
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      onOpenComposer();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={replyA11yLabel}
+                    style={styles.morphReplyPress}
+                  >
+                    <Animated.View
+                      pointerEvents="none"
+                      style={[styles.morphCollapsedIconLayer, collapsedIconAnimatedStyle]}
+                    >
+                      <Ionicons name={replyIconName} size={20} color={replyIconColor} />
+                    </Animated.View>
 
-            <GlassView
-              glassEffectStyle="regular"
-              isInteractive
-              colorScheme={glassColorScheme}
-              style={styles.glassActionsPill}
-            >
-              <Pressable
-                hitSlop={6}
-                disabled={isTogglingFavorite}
-                onPress={onToggleFavorite}
-                accessibilityRole="button"
-                accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
-                style={({ pressed }) => [
-                  styles.glassActionItem,
-                  { opacity: pressed ? 0.65 : 1 },
-                ]}
+                    <Animated.View
+                      pointerEvents="none"
+                      style={[
+                        styles.morphExpandedRowLayer,
+                        { width: expandedCapsuleWidth },
+                        expandedRowAnimatedStyle,
+                      ]}
+                    >
+                      <Ionicons name={replyIconName} size={19} color={replyIconColor} />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.morphPlaceholderText,
+                          {
+                            color: hasReplyDraft ? colors.textPrimary : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        {draftPreview || '写评论...'}
+                      </Text>
+                    </Animated.View>
+                  </Pressable>
+                </GlassView>
+              </Animated.View>
+
+              <GlassView
+                glassEffectStyle="regular"
+                isInteractive
+                colorScheme={glassColorScheme}
+                style={styles.glassActionsPill}
               >
-                <Ionicons
-                  name={isCollected ? 'bookmark' : 'bookmark-outline'}
-                  size={20}
-                  color={isCollected ? colors.brand : colors.textPrimary}
-                />
-              </Pressable>
-              <Pressable
-                hitSlop={6}
-                disabled={isTopicThanked || isThankingTopic}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onThankTopic();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
-                style={({ pressed }) => [
-                  styles.glassActionItem,
-                  { opacity: pressed && !isTopicThanked ? 0.65 : 1 },
-                ]}
-              >
-                <DrumstickIcon
-                  active={isTopicThanked}
-                  size={21}
-                  color={isTopicThanked ? colors.brand : colors.textPrimary}
-                />
-              </Pressable>
-            </GlassView>
-          </GlassContainer>
+                <Pressable
+                  hitSlop={6}
+                  disabled={isTogglingFavorite}
+                  onPress={onToggleFavorite}
+                  accessibilityRole="button"
+                  accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
+                  style={({ pressed }) => [
+                    styles.glassActionItem,
+                    { opacity: pressed ? 0.65 : 1 },
+                  ]}
+                >
+                  <Ionicons
+                    name={isCollected ? 'bookmark' : 'bookmark-outline'}
+                    size={20}
+                    color={isCollected ? colors.brand : colors.textPrimary}
+                  />
+                </Pressable>
+                <Pressable
+                  hitSlop={6}
+                  disabled={isTopicThanked || isThankingTopic}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    onThankTopic();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
+                  style={({ pressed }) => [
+                    styles.glassActionItem,
+                    { opacity: pressed && !isTopicThanked ? 0.65 : 1 },
+                  ]}
+                >
+                  <DrumstickIcon
+                    active={isTopicThanked}
+                    size={21}
+                    color={isTopicThanked ? colors.brand : colors.textPrimary}
+                  />
+                </Pressable>
+              </GlassView>
+            </GlassContainer>
+          </View>
         )}
       </Animated.View>
     );
@@ -348,25 +491,60 @@ export function TopicComposerBar({
         </>
       ) : (
         <View style={styles.composerRow}>
-          <View style={styles.solidIdleRow}>
-            <Pressable
-              hitSlop={6}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                onOpenComposer();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={replyA11yLabel}
-              style={({ pressed }) => [
-                styles.bottomActionBtn,
-                {
-                  backgroundColor: colors.surface2,
-                  opacity: pressed ? 0.72 : 1,
-                },
+          <View onLayout={handleIdleRowLayout} style={styles.solidIdleRow}>
+            <Animated.View
+              style={[
+                styles.solidMorphReplyOuter,
+                { backgroundColor: colors.surface2 },
+                morphCapsuleAnimatedStyle,
               ]}
             >
-              <Ionicons name={replyIconName} size={20} color={replyIconColor} />
-            </Pressable>
+              <Pressable
+                hitSlop={6}
+                onPressIn={handleReplyPressIn}
+                onPressOut={handleReplyPressOut}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  onOpenComposer();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={replyA11yLabel}
+                style={styles.morphReplyPress}
+              >
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.morphCollapsedIconLayer,
+                    styles.morphCollapsedIconLayerSolid,
+                    collapsedIconAnimatedStyle,
+                  ]}
+                >
+                  <Ionicons name={replyIconName} size={20} color={replyIconColor} />
+                </Animated.View>
+
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.morphExpandedRowLayer,
+                    { width: expandedCapsuleWidth },
+                    expandedRowAnimatedStyle,
+                  ]}
+                >
+                  <Ionicons name={replyIconName} size={19} color={replyIconColor} />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.morphPlaceholderText,
+                      {
+                        color: hasReplyDraft ? colors.textPrimary : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {draftPreview || '写评论...'}
+                  </Text>
+                </Animated.View>
+              </Pressable>
+            </Animated.View>
             <View style={styles.solidIdleRight}>
               <Pressable
                 hitSlop={6}

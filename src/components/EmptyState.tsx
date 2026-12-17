@@ -11,6 +11,8 @@ interface EmptyStateProps {
   description?: string;
   actionLabel?: string;
   onAction?: () => void;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
   loading?: boolean;
   align?: 'center' | 'top';
 }
@@ -21,6 +23,8 @@ export function EmptyState({
   description,
   actionLabel,
   onAction,
+  secondaryActionLabel,
+  onSecondaryAction,
   loading = false,
   align = 'center',
 }: EmptyStateProps) {
@@ -51,16 +55,36 @@ export function EmptyState({
           {description}
         </Text>
       ) : null}
-      {actionLabel && onAction ? (
-        <Pressable
-          onPress={onAction}
-          style={({ pressed }) => [
-            styles.button,
-            { backgroundColor: pressed ? colors.brandPressed : colors.brand },
-          ]}
-        >
-          <Text style={[typography.button, styles.buttonText]}>{actionLabel}</Text>
-        </Pressable>
+      {(actionLabel && onAction) || (secondaryActionLabel && onSecondaryAction) ? (
+        <View style={styles.actionsRow}>
+          {actionLabel && onAction ? (
+            <Pressable
+              onPress={onAction}
+              style={({ pressed }) => [
+                styles.button,
+                { backgroundColor: pressed ? colors.brandPressed : colors.brand },
+              ]}
+            >
+              <Text style={[typography.button, styles.buttonText]}>{actionLabel}</Text>
+            </Pressable>
+          ) : null}
+          {secondaryActionLabel && onSecondaryAction ? (
+            <Pressable
+              onPress={onSecondaryAction}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                {
+                  backgroundColor: pressed ? colors.divider : colors.surface2,
+                  borderColor: colors.divider,
+                },
+              ]}
+            >
+              <Text style={[typography.button, { color: colors.textPrimary }]}>
+                {secondaryActionLabel}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -96,11 +120,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: spacing.xs,
   },
-  button: {
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
     marginTop: spacing.lg,
+  },
+  button: {
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: radius.pill,
+  },
+  secondaryButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   buttonText: {
     color: '#FFFFFF',

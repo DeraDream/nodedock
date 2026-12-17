@@ -49,6 +49,10 @@ import { useModeration } from '@/store/ModerationProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
+import {
+  isChallengeRequiredError,
+  openChallengeVerificationPage,
+} from '@/utils/challengeRecovery';
 import { formatCount } from '@/utils/format';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
@@ -753,8 +757,16 @@ export default function SearchScreen() {
                 icon="cloud-offline-outline"
                 title="搜索失败"
                 description={topicsError instanceof Error ? topicsError.message : '请稍后重试'}
-                actionLabel="重试"
-                onAction={() => void refetchTopics()}
+                actionLabel={isChallengeRequiredError(topicsError) ? '打开网页完成验证' : '重试'}
+                onAction={
+                  isChallengeRequiredError(topicsError)
+                    ? () => openChallengeVerificationPage('/')
+                    : () => void refetchTopics()
+                }
+                secondaryActionLabel={isChallengeRequiredError(topicsError) ? '重试' : undefined}
+                onSecondaryAction={
+                  isChallengeRequiredError(topicsError) ? () => void refetchTopics() : undefined
+                }
               />
             ) : (
               <EmptyState

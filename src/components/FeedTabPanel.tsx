@@ -20,6 +20,10 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useDevicePrefs } from '@/store/devicePrefs';
 import { useModeration } from '@/store/ModerationProvider';
 import { filterTopicList } from '@/utils/topicListFilter';
+import {
+  isChallengeRequiredError,
+  openChallengeVerificationPage,
+} from '@/utils/challengeRecovery';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 
@@ -171,8 +175,14 @@ export function FeedTabPanel({
             icon="cloud-offline-outline"
             title="加载失败"
             description={error instanceof Error ? error.message : '请检查网络后重试'}
-            actionLabel="重新加载"
-            onAction={() => void refetch()}
+            actionLabel={isChallengeRequiredError(error) ? '打开网页完成验证' : '重新加载'}
+            onAction={
+              isChallengeRequiredError(error)
+                ? () => openChallengeVerificationPage('/')
+                : () => void refetch()
+            }
+            secondaryActionLabel={isChallengeRequiredError(error) ? '重试' : undefined}
+            onSecondaryAction={isChallengeRequiredError(error) ? () => void refetch() : undefined}
           />
         ) : emptyFill.capped ? (
           <EmptyState

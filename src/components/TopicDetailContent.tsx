@@ -37,6 +37,10 @@ import {
   type Reply,
 } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
+import {
+  isChallengeRequiredError,
+  openChallengeVerificationPage,
+} from '@/utils/challengeRecovery';
 import { EditContentModal, type EditContentModalTarget } from '@/components/EditContentModal';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
@@ -170,6 +174,9 @@ export function TopicDetailContent({
   const [prevTopicId, setPrevTopicId] = useState(topicId);
   const [replyText, setReplyText] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
+  const [replyBarExpanded, setReplyBarExpanded] = useState(false);
+  const replyBarExpandedRef = useRef(false);
+  const replyScrollAnchorYRef = useRef<number | null>(null);
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
   const [encodeModalOpen, setEncodeModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<EditContentModalTarget | null>(null);
@@ -177,10 +184,19 @@ export function TopicDetailContent({
   const [replyDraftReadyKey, setReplyDraftReadyKey] = useState<string | null>(null);
   const { promptFloor, promptText, floorPromptElement } = useFloorPrompt();
 
+  const updateReplyBarExpanded = useCallback((next: boolean) => {
+    if (replyBarExpandedRef.current === next) return;
+    replyBarExpandedRef.current = next;
+    setReplyBarExpanded(next);
+  }, []);
+
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
     setReplyText('');
     setComposerOpen(false);
+    setReplyBarExpanded(false);
+    replyBarExpandedRef.current = false;
+    replyScrollAnchorYRef.current = null;
     setStickerPanelOpen(false);
     setEditTarget(null);
     setCollapsedThreadIds(new Set());
@@ -455,15 +471,50 @@ export function TopicDetailContent({
 
   const handleTopicScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (embedded) return;
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const y = contentOffset.y;
-      const expectedRestY = useFrostedIosHeader
-        ? -(insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT)
-        : 0;
-      const restY = restScrollOffsetYRef.current ?? expectedRestY;
+      const expectedRestY =
+        !embedded && useFrostedIosHeader ? -(insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT) : 0;
+      const restY = (!embedded ? restScrollOffsetYRef.current : null) ?? expectedRestY;
       const topInset = Math.max(0, -restY);
       const scrolledY = y - restY;
+
+      // 1. 底部评论胶囊拉伸/收起：忽略顶部与底部的橡皮筋回弹越界，向上滑阅读正文/评论时拉长成「写评论...」，回顶或大幅下滑时收为圆钮
+      const maxScrollableSpan = Math.max(
+        0,
+        contentSize.height + topInset - layoutMeasurement.height + insets.bottom,
+      );
+      if (contentSize.height + topInset <= layoutMeasurement.height + 24) {
+        replyScrollAnchorYRef.current = 0;
+        updateReplyBarExpanded(false);
+      } else {
+        const clampedScrolledY = Math.min(Math.max(0, scrolledY), maxScrollableSpan);
+        if (clampedScrolledY <= 24) {
+          replyScrollAnchorYRef.current = clampedScrolledY;
+          updateReplyBarExpanded(false);
+        } else if (replyScrollAnchorYRef.current === null) {
+          replyScrollAnchorYRef.current = clampedScrolledY;
+        } else {
+          const replyDelta = clampedScrolledY - replyScrollAnchorYRef.current;
+          if (!replyBarExpandedRef.current) {
+            if (replyDelta >= 32) {
+              replyScrollAnchorYRef.current = clampedScrolledY;
+              updateReplyBarExpanded(true);
+            } else if (replyDelta < 0) {
+              replyScrollAnchorYRef.current = clampedScrolledY;
+            }
+          } else {
+            if (replyDelta <= -56) {
+              replyScrollAnchorYRef.current = clampedScrolledY;
+              updateReplyBarExpanded(false);
+            } else if (replyDelta > 0) {
+              replyScrollAnchorYRef.current = clampedScrolledY;
+            }
+          }
+        }
+      }
+
+      if (embedded) return;
 
       if (contentSize.height + topInset <= layoutMeasurement.height + 24) {
         isScrolledPastTopRef.current = false;
@@ -545,18 +596,27 @@ export function TopicDetailContent({
       insets.top,
       setHeaderTitleHidden,
       syncHeaderBackdropVisibility,
+      updateReplyBarExpanded,
       useFrostedIosHeader,
     ],
   );
 
   const handleTopicScrollToTop = useCallback(() => {
+    replyScrollAnchorYRef.current = 0;
+    updateReplyBarExpanded(false);
     if (embedded) return;
     scrollDeltaRef.current = 0;
     isScrolledPastTopRef.current = false;
     headerTitleModeStore.setShowTopicTitle(false);
     setHeaderTitleHidden(false);
     syncHeaderBackdropVisibility();
-  }, [embedded, headerTitleModeStore, setHeaderTitleHidden, syncHeaderBackdropVisibility]);
+  }, [
+    embedded,
+    headerTitleModeStore,
+    setHeaderTitleHidden,
+    syncHeaderBackdropVisibility,
+    updateReplyBarExpanded,
+  ]);
 
   const headerTitleText = topic?.node?.title || '主题详情';
   const topicTitleText = topic?.title;
@@ -971,8 +1031,16 @@ export function TopicDetailContent({
           icon="cloud-offline-outline"
           title="加载主题失败"
           description={topicError instanceof Error ? topicError.message : '请稍后重试'}
-          actionLabel="重试"
-          onAction={() => void refetchTopic()}
+          actionLabel={isChallengeRequiredError(topicError) ? '打开网页完成验证' : '重试'}
+          onAction={
+            isChallengeRequiredError(topicError)
+              ? () => openChallengeVerificationPage(`/post-${topicId}-1`)
+              : () => void refetchTopic()
+          }
+          secondaryActionLabel={isChallengeRequiredError(topicError) ? '重试' : undefined}
+          onSecondaryAction={
+            isChallengeRequiredError(topicError) ? () => void refetchTopic() : undefined
+          }
         />
       ) : (
         <LegendList
@@ -989,10 +1057,10 @@ export function TopicDetailContent({
           contentInsetAdjustmentBehavior={embedded ? 'never' : 'automatic'}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          onScroll={embedded ? undefined : handleTopicScroll}
+          onScroll={handleTopicScroll}
           onScrollBeginDrag={embedded ? undefined : handleTopicScrollBeginDrag}
-          onScrollToTop={embedded ? undefined : handleTopicScrollToTop}
-          scrollEventThrottle={embedded ? undefined : 16}
+          onScrollToTop={handleTopicScrollToTop}
+          scrollEventThrottle={16}
           ListHeaderComponent={headerComponent}
           contentContainerStyle={[
             styles.listContent,
@@ -1051,8 +1119,16 @@ export function TopicDetailContent({
                 icon="cloud-offline-outline"
                 title="加载回复失败"
                 description={repliesError instanceof Error ? repliesError.message : '请稍后重试'}
-                actionLabel="重试"
-                onAction={() => void refetchReplies()}
+                actionLabel={isChallengeRequiredError(repliesError) ? '打开网页完成验证' : '重试'}
+                onAction={
+                  isChallengeRequiredError(repliesError)
+                    ? () => openChallengeVerificationPage(`/post-${topicId}-1`)
+                    : () => void refetchReplies()
+                }
+                secondaryActionLabel={isChallengeRequiredError(repliesError) ? '重试' : undefined}
+                onSecondaryAction={
+                  isChallengeRequiredError(repliesError) ? () => void refetchReplies() : undefined
+                }
               />
             ) : opOnly && replies.length > 0 ? (
               opOnlyCapped ? (
@@ -1129,6 +1205,7 @@ export function TopicDetailContent({
           useLiquidGlass={useLiquidGlass}
           glassColorScheme={glassColorScheme}
           composerOpen={composerOpen}
+          replyBarExpanded={replyBarExpanded}
           stickerPanelOpen={stickerPanelOpen}
           replyText={replyText}
           isUploadingImage={isUploadingImage}
