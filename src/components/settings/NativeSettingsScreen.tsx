@@ -184,7 +184,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
   const { isConfigured: nodeImageConfigured } = useNodeImageConfig();
   const { blockedUsers, hiddenTopics } = useModeration();
   const moderationCount = blockedUsers.length + hiddenTopics.length;
-  const appVersion = Constants.expoConfig?.version ?? '1.0.0';
+  const appVersion = Constants.expoConfig?.version ?? '1.0.3';
   const appStoreId =
     (Constants.expoConfig?.extra as { appStoreId?: string } | undefined)?.appStoreId ||
     '6846087574';

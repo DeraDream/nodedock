@@ -51,14 +51,14 @@ export const ABOUT_CREDITS: CreditEntry[] = [
   {
     key: 'tyrad',
     name: 'tyrad',
-    desc: 'nodeseek（三档热榜、测评标签排版、终端报告与双栏思路致谢 · MIT）',
+    desc: 'nodeseek（三档热榜、邮箱、测评标签排版、终端报告与双栏思路致谢 · MIT）',
     url: 'https://github.com/tyrad/nodeseek',
     avatarUrl: 'https://github.com/tyrad.png',
   },
   {
     key: 'ns_hotlist',
     name: 'NodeSeek 热榜',
-    desc: '社区开源实时 / 日榜 / 周榜热度数据支持（space/10539 · MIT）',
+    desc: '社区开源实时 / 日榜 / 周榜热度数据支持（MIT 协议）',
     url: 'https://greasyfork.org/zh-CN/scripts/560065',
     avatarUrl: 'https://www.nodeseek.com/avatar/10539.png',
   },
@@ -86,7 +86,7 @@ export const ABOUT_CREDITS: CreditEntry[] = [
   {
     key: 'altgallery',
     name: 'AltGallery',
-    desc: '精选开源项目画廊 (dododook.github.io/AltGallery)',
+    desc: '精选开源项目画廊',
     url: 'https://dododook.github.io/AltGallery/',
     avatarUrl: 'https://dododook.github.io/AltGallery/icon.png',
     isSquareIcon: true,
@@ -109,18 +109,18 @@ export const ABOUT_CREDITS: CreditEntry[] = [
   {
     key: 'nodedock',
     name: 'NodeDock',
-    desc: '开源仓库与问题追踪 (yaog6700-bit/nodedock)',
+    desc: '开源仓库与问题追踪',
     url: 'https://github.com/yaog6700-bit/nodedock',
     avatarUrl: 'https://github.com/yaog6700-bit.png',
   },
 ];
 
 export const ABOUT_INTRO_TEXT =
-  'NodeDock 是由 dododook 开发维护的 NodeSeek 第三方原生社区客户端。基于 lusfern/v2pal（MIT 协议）独立构建，部分功能设计与交互思路致敬 tyrad/nodeseek、nodyssey、doer、Odysseus 与 zhdsmy 的探索成果。开源地址：github.com/yaog6700-bit/nodedock';
+  'NodeDock 是由 dododook 开发维护的 NodeSeek 第三方原生社区客户端。基于上游开源项目 v2pal（MIT 协议）独立构建，部分功能设计与交互思路致敬 tyrad、nodyssey、doer、Odysseus 与 zhdsmy 的探索成果。';
 
 export function NativeAboutScreen() {
   const { colors } = useAppTheme();
-  const appVersion = Constants.expoConfig?.version ?? '1.2.0';
+  const appVersion = Constants.expoConfig?.version ?? '1.0.3';
   const updateLabel = getCurrentUpdateLabel();
   const currentAppIcon = getCurrentAppIconAsset();
 

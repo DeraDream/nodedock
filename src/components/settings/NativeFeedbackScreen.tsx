@@ -103,7 +103,7 @@ export function buildDeviceSummaryLines(opts: {
   viewMode: string;
   replyDisplayMode: string;
 }): string[] {
-  const appVersion = Constants.expoConfig?.version ?? '1.2.0';
+  const appVersion = Constants.expoConfig?.version ?? '1.0.3';
   const updateLabel = getCurrentUpdateLabel();
   const modelName = Device.modelName ?? Platform.OS;
   const osName = Device.osName ?? (Platform.OS === 'ios' ? 'iOS' : 'Android');
@@ -327,7 +327,7 @@ export function NativeFeedbackScreen() {
     setExportingLog(true);
     void Haptics.selectionAsync();
     try {
-      const appVersion = Constants.expoConfig?.version ?? '1.2.0';
+      const appVersion = Constants.expoConfig?.version ?? '1.0.3';
       const osVersion = Device.osVersion ?? String(Platform.Version);
       const header = `NodeDock v${appVersion} — iOS ${osVersion}\n${deviceLines.join('\n')}`;
       const text = getFullDiagnosticSessionLog(header);

@@ -248,14 +248,6 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
             badge={unreadNotifications > 0 ? (unreadNotifications > 99 ? '99+' : String(unreadNotifications)) : undefined}
             onPress={() => closeAndRun(() => router.navigate('/notifications'))}
           />
-          {seekMail.supported ? (
-            <QingboMenuRow
-              icon="mail-outline"
-              title="NodeSeek 邮箱"
-              badge={seekMail.drawerBadge}
-              onPress={() => closeAndRun(() => void openNativeSeekMailModal(colors.isDark))}
-            />
-          ) : null}
           <QingboMenuRow
             icon="grid-outline"
             title="全部节点"
@@ -277,6 +269,14 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
             title="内容屏蔽"
             onPress={() => closeAndRun(() => router.push('/moderation'))}
           />
+          {seekMail.supported ? (
+            <QingboMenuRow
+              icon="mail-outline"
+              title="NodeSeek 邮箱"
+              badge={seekMail.drawerBadge}
+              onPress={() => closeAndRun(() => void openNativeSeekMailModal(colors.isDark))}
+            />
+          ) : null}
         </View>
 
         <View style={[styles.insetDivider, { backgroundColor: colors.divider }]} />
