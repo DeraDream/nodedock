@@ -3071,15 +3071,32 @@ private actor NSLaunchAccountAvatarStore {
 
 @MainActor
 private final class NSLaunchAuroraState: ObservableObject {
+  private static let lastFirstBrandKey = "__ns2_launch_last_first_vps_brand"
+
   @Published var isExiting: Bool = false
   @Published var username: String?
   @Published var avatarImage: UIImage?
+  let selectedVPSBrands: [NSLaunchVPSBrandID]
   let startTime: TimeInterval = CACurrentMediaTime()
 
   init() {
     let cached = NSLaunchAccountAvatarStore.loadCachedSnapshot()
     self.username = cached.username
     self.avatarImage = cached.avatar
+
+    let lastFirstRaw = UserDefaults.standard.string(forKey: Self.lastFirstBrandKey)
+    var shuffled = NSLaunchVPSBrandID.allCases.shuffled()
+    // 避免连续两次冷启动第 1 跳出现同一家厂商，每次打开都有新鲜感
+    if let lastFirstRaw,
+       shuffled.first?.rawValue == lastFirstRaw,
+       shuffled.count > 1 {
+      shuffled.swapAt(0, Int.random(in: 1..<shuffled.count))
+    }
+    let picked = Array(shuffled.prefix(3))
+    if let first = picked.first {
+      UserDefaults.standard.set(first.rawValue, forKey: Self.lastFirstBrandKey)
+    }
+    self.selectedVPSBrands = picked
   }
 }
 
@@ -3273,15 +3290,687 @@ private struct NSLaunchSignalBadgeGlyph: View {
   }
 }
 
-private enum NSLaunchServiceHopKind: CaseIterable {
-  case appBrand      // 1. 7:30 左下：彩色 NodeDock 应用圆章
-  case filesCloud    // 2. 1:30 右上：文件与图床圆章（Apple Files 同款天空蓝）
-  case terminalBench // 3. 10:00 左上：测评终端与热议圆章（翡翠绿）
-  case accountStatus // 4. 4:30 右下：当前登录账号圆形头像（或游客社区通行章）
+// MARK: - W3C SVG Path -> Native CGPath / SwiftUI Vector Renderer
+
+private enum NSSVGPathBuilder {
+  static func cgPath(from d: String, transform: CGAffineTransform = .identity) -> CGPath {
+    let path = CGMutablePath()
+    var scanner = NSSVGTokenScanner(d)
+
+    var current = CGPoint.zero
+    var subpathStart = CGPoint.zero
+    var lastCubicControl: CGPoint? = nil
+    var lastQuadControl: CGPoint? = nil
+    var currentCmd: Character = " "
+
+    while true {
+      scanner.skipSeparators()
+      if scanner.isAtEnd { break }
+
+      if let cmd = scanner.readCommandLetter() {
+        currentCmd = cmd
+      } else if currentCmd == " " {
+        break
+      }
+
+      let isRel = currentCmd.isLowercase
+      let upper = Character(currentCmd.uppercased())
+
+      switch upper {
+      case "M":
+        guard let x = scanner.readNumber(), let y = scanner.readNumber() else { break }
+        let pt = isRel ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+        path.move(to: pt, transform: transform)
+        current = pt
+        subpathStart = pt
+        lastCubicControl = nil
+        lastQuadControl = nil
+        currentCmd = isRel ? "l" : "L"
+
+      case "L":
+        guard let x = scanner.readNumber(), let y = scanner.readNumber() else { break }
+        let pt = isRel ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+        path.addLine(to: pt, transform: transform)
+        current = pt
+        lastCubicControl = nil
+        lastQuadControl = nil
+
+      case "H":
+        guard let x = scanner.readNumber() else { break }
+        let pt = CGPoint(x: isRel ? current.x + x : x, y: current.y)
+        path.addLine(to: pt, transform: transform)
+        current = pt
+        lastCubicControl = nil
+        lastQuadControl = nil
+
+      case "V":
+        guard let y = scanner.readNumber() else { break }
+        let pt = CGPoint(x: current.x, y: isRel ? current.y + y : y)
+        path.addLine(to: pt, transform: transform)
+        current = pt
+        lastCubicControl = nil
+        lastQuadControl = nil
+
+      case "C":
+        guard
+          let x1 = scanner.readNumber(), let y1 = scanner.readNumber(),
+          let x2 = scanner.readNumber(), let y2 = scanner.readNumber(),
+          let x = scanner.readNumber(), let y = scanner.readNumber()
+        else { break }
+        let c1 = isRel ? CGPoint(x: current.x + x1, y: current.y + y1) : CGPoint(x: x1, y: y1)
+        let c2 = isRel ? CGPoint(x: current.x + x2, y: current.y + y2) : CGPoint(x: x2, y: y2)
+        let pt = isRel ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+        path.addCurve(to: pt, control1: c1, control2: c2, transform: transform)
+        lastCubicControl = c2
+        lastQuadControl = nil
+        current = pt
+
+      case "S":
+        guard
+          let x2 = scanner.readNumber(), let y2 = scanner.readNumber(),
+          let x = scanner.readNumber(), let y = scanner.readNumber()
+        else { break }
+        let c1: CGPoint
+        if let prev = lastCubicControl {
+          c1 = CGPoint(x: 2 * current.x - prev.x, y: 2 * current.y - prev.y)
+        } else {
+          c1 = current
+        }
+        let c2 = isRel ? CGPoint(x: current.x + x2, y: current.y + y2) : CGPoint(x: x2, y: y2)
+        let pt = isRel ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+        path.addCurve(to: pt, control1: c1, control2: c2, transform: transform)
+        lastCubicControl = c2
+        lastQuadControl = nil
+        current = pt
+
+      case "Q":
+        guard
+          let x1 = scanner.readNumber(), let y1 = scanner.readNumber(),
+          let x = scanner.readNumber(), let y = scanner.readNumber()
+        else { break }
+        let c1 = isRel ? CGPoint(x: current.x + x1, y: current.y + y1) : CGPoint(x: x1, y: y1)
+        let pt = isRel ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+        path.addQuadCurve(to: pt, control: c1, transform: transform)
+        lastQuadControl = c1
+        lastCubicControl = nil
+        current = pt
+
+      case "T":
+        guard let x = scanner.readNumber(), let y = scanner.readNumber() else { break }
+        let c1: CGPoint
+        if let prev = lastQuadControl {
+          c1 = CGPoint(x: 2 * current.x - prev.x, y: 2 * current.y - prev.y)
+        } else {
+          c1 = current
+        }
+        let pt = isRel ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+        path.addQuadCurve(to: pt, control: c1, transform: transform)
+        lastQuadControl = c1
+        lastCubicControl = nil
+        current = pt
+
+      case "A":
+        guard
+          let rx = scanner.readNumber(),
+          let ry = scanner.readNumber(),
+          let phi = scanner.readNumber(),
+          let largeArc = scanner.readFlag(),
+          let sweep = scanner.readFlag(),
+          let x = scanner.readNumber(),
+          let y = scanner.readNumber()
+        else { break }
+        let pt = isRel ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+        addSVGArc(
+          to: path,
+          from: current,
+          end: pt,
+          rx: abs(rx),
+          ry: abs(ry),
+          xAxisRotationDeg: phi,
+          largeArc: largeArc,
+          sweep: sweep,
+          transform: transform
+        )
+        current = pt
+        lastCubicControl = nil
+        lastQuadControl = nil
+
+      case "Z":
+        path.closeSubpath()
+        current = subpathStart
+        lastCubicControl = nil
+        lastQuadControl = nil
+        currentCmd = " "
+
+      default:
+        currentCmd = " "
+      }
+    }
+    return path
+  }
+
+  private static func addSVGArc(
+    to path: CGMutablePath,
+    from p1: CGPoint,
+    end p2: CGPoint,
+    rx rawRx: CGFloat,
+    ry rawRy: CGFloat,
+    xAxisRotationDeg: CGFloat,
+    largeArc: Bool,
+    sweep: Bool,
+    transform: CGAffineTransform
+  ) {
+    if p1 == p2 { return }
+    if rawRx == 0 || rawRy == 0 {
+      path.addLine(to: p2, transform: transform)
+      return
+    }
+
+    let phi = xAxisRotationDeg * .pi / 180.0
+    let cosPhi = cos(phi)
+    let sinPhi = sin(phi)
+
+    let dx2 = (p1.x - p2.x) / 2.0
+    let dy2 = (p1.y - p2.y) / 2.0
+    let x1p = cosPhi * dx2 + sinPhi * dy2
+    let y1p = -sinPhi * dx2 + cosPhi * dy2
+
+    var rx = rawRx
+    var ry = rawRy
+    let lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
+    if lambda > 1.0 {
+      let s = sqrt(lambda)
+      rx *= s
+      ry *= s
+    }
+
+    let rx2 = rx * rx
+    let ry2 = ry * ry
+    let x1p2 = x1p * x1p
+    let y1p2 = y1p * y1p
+
+    let num = max(0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2)
+    let den = rx2 * y1p2 + ry2 * x1p2
+    let coefSign: CGFloat = (largeArc == sweep) ? -1.0 : 1.0
+    let coef = coefSign * sqrt(den > 0 ? num / den : 0)
+
+    let cxp = coef * (rx * y1p / ry)
+    let cyp = coef * (-ry * x1p / rx)
+
+    let cx = cosPhi * cxp - sinPhi * cyp + (p1.x + p2.x) / 2.0
+    let cy = sinPhi * cxp + cosPhi * cyp + (p1.y + p2.y) / 2.0
+
+    func vectorAngle(_ ux: CGFloat, _ uy: CGFloat, _ vx: CGFloat, _ vy: CGFloat) -> CGFloat {
+      let dot = ux * vx + uy * vy
+      let len = sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy))
+      let clamped = max(-1.0, min(1.0, len > 0 ? dot / len : 1.0))
+      let sign: CGFloat = (ux * vy - uy * vx) < 0 ? -1.0 : 1.0
+      return sign * acos(clamped)
+    }
+
+    let ux = (x1p - cxp) / rx
+    let uy = (y1p - cyp) / ry
+    let vx = (-x1p - cxp) / rx
+    let vy = (-y1p - cyp) / ry
+
+    let theta1 = vectorAngle(1, 0, ux, uy)
+    var dTheta = vectorAngle(ux, uy, vx, vy)
+    if !sweep && dTheta > 0 {
+      dTheta -= 2 * .pi
+    } else if sweep && dTheta < 0 {
+      dTheta += 2 * .pi
+    }
+
+    let segments = max(1, Int(ceil(abs(dTheta) / (.pi / 2.0))))
+    let delta = dTheta / CGFloat(segments)
+    let alpha = (4.0 / 3.0) * tan(delta / 4.0)
+
+    var t = theta1
+    for _ in 0..<segments {
+      let t2 = t + delta
+      let cos1 = cos(t), sin1 = sin(t)
+      let cos2 = cos(t2), sin2 = sin(t2)
+
+      let q1x = rx * (cos1 - alpha * sin1)
+      let q1y = ry * (sin1 + alpha * cos1)
+      let q2x = rx * (cos2 + alpha * sin2)
+      let q2y = ry * (sin2 - alpha * cos2)
+      let endX = rx * cos2
+      let endY = ry * sin2
+
+      let c1 = CGPoint(
+        x: cx + cosPhi * q1x - sinPhi * q1y,
+        y: cy + sinPhi * q1x + cosPhi * q1y
+      )
+      let c2 = CGPoint(
+        x: cx + cosPhi * q2x - sinPhi * q2y,
+        y: cy + sinPhi * q2x + cosPhi * q2y
+      )
+      let endPt = CGPoint(
+        x: cx + cosPhi * endX - sinPhi * endY,
+        y: cy + sinPhi * endX + cosPhi * endY
+      )
+      path.addCurve(to: endPt, control1: c1, control2: c2, transform: transform)
+      t = t2
+    }
+  }
+}
+
+private struct NSSVGTokenScanner {
+  private let chars: [Character]
+  private var idx: Int = 0
+
+  init(_ str: String) {
+    self.chars = Array(str)
+  }
+
+  var isAtEnd: Bool { idx >= chars.count }
+
+  mutating func skipSeparators() {
+    while idx < chars.count {
+      let c = chars[idx]
+      if c == " " || c == "," || c == "\n" || c == "\t" || c == "\r" {
+        idx += 1
+      } else {
+        break
+      }
+    }
+  }
+
+  mutating func readCommandLetter() -> Character? {
+    skipSeparators()
+    guard idx < chars.count else { return nil }
+    let c = chars[idx]
+    if c.isASCII && c.isLetter && c != "e" && c != "E" {
+      idx += 1
+      return c
+    }
+    return nil
+  }
+
+  mutating func readFlag() -> Bool? {
+    skipSeparators()
+    guard idx < chars.count else { return nil }
+    let c = chars[idx]
+    if c == "0" { idx += 1; return false }
+    if c == "1" { idx += 1; return true }
+    return nil
+  }
+
+  mutating func readNumber() -> CGFloat? {
+    skipSeparators()
+    guard idx < chars.count else { return nil }
+    let start = idx
+    var hasDot = false
+
+    if chars[idx] == "+" || chars[idx] == "-" {
+      idx += 1
+    }
+    var hasDigits = false
+    while idx < chars.count {
+      let c = chars[idx]
+      if c.isASCII && c.isNumber {
+        hasDigits = true
+        idx += 1
+      } else if c == "." && !hasDot {
+        hasDot = true
+        idx += 1
+      } else {
+        break
+      }
+    }
+    guard hasDigits else {
+      idx = start
+      return nil
+    }
+    if idx < chars.count && (chars[idx] == "e" || chars[idx] == "E") {
+      let expSave = idx
+      idx += 1
+      if idx < chars.count && (chars[idx] == "+" || chars[idx] == "-") {
+        idx += 1
+      }
+      var expDigits = false
+      while idx < chars.count && chars[idx].isASCII && chars[idx].isNumber {
+        expDigits = true
+        idx += 1
+      }
+      if !expDigits {
+        idx = expSave
+      }
+    }
+    let str = String(chars[start..<idx])
+    return Double(str).map { CGFloat($0) }
+  }
+}
+
+private enum NSLaunchVPSBrandID: String, CaseIterable {
+  case oracle
+  case aws
+  case digitalOcean
+  case hetzner
+  case googleCloud
+  case azure
+  case dmit
+  case rackNerd
+  case bandwagon
+}
+
+private struct NSLaunchPrecompiledSVGLayer {
+  let path: Path
+  let colorTop: Color
+  let colorBottom: Color
+  let eoFill: Bool
+}
+
+private struct NSLaunchPrecompiledVPSMedallion {
+  let bgTop: Color
+  let bgBottom: Color
+  let rimColor: Color
+  let shadowColor: Color
+  let layers: [NSLaunchPrecompiledSVGLayer]
+}
+
+private enum NSLaunchVPSMedallionCatalog {
+  static let medallionSize: CGFloat = 66.0
+
+  private static func srgb(_ hex: UInt32, alpha: Double = 1.0) -> Color {
+    let r = Double((hex >> 16) & 0xFF) / 255.0
+    let g = Double((hex >> 8) & 0xFF) / 255.0
+    let b = Double(hex & 0xFF) / 255.0
+    return Color(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+  }
+
+  private static func build(
+    bgTop: UInt32,
+    bgBottom: UInt32,
+    rimHex: UInt32,
+    rimAlpha: Double,
+    shadowHex: UInt32,
+    shadowAlpha: Double,
+    viewBox: CGSize,
+    logoScale: CGFloat,
+    offset: CGPoint = .zero,
+    rawLayers: [(d: String, top: UInt32, bottom: UInt32, eoFill: Bool)]
+  ) -> NSLaunchPrecompiledVPSMedallion {
+    let targetMax = medallionSize * logoScale
+    let scale = min(targetMax / viewBox.width, targetMax / viewBox.height)
+    let drawW = viewBox.width * scale
+    let drawH = viewBox.height * scale
+    let ox = (medallionSize - drawW) * 0.5 + offset.x
+    let oy = (medallionSize - drawH) * 0.5 + offset.y
+    let transform = CGAffineTransform(translationX: ox, y: oy).scaledBy(x: scale, y: scale)
+
+    let compiled = rawLayers.map { item in
+      NSLaunchPrecompiledSVGLayer(
+        path: Path(NSSVGPathBuilder.cgPath(from: item.d, transform: transform)),
+        colorTop: srgb(item.top),
+        colorBottom: srgb(item.bottom),
+        eoFill: item.eoFill
+      )
+    }
+
+    return NSLaunchPrecompiledVPSMedallion(
+      bgTop: srgb(bgTop),
+      bgBottom: srgb(bgBottom),
+      rimColor: srgb(rimHex, alpha: rimAlpha),
+      shadowColor: srgb(shadowHex, alpha: shadowAlpha),
+      layers: compiled
+    )
+  }
+
+  // 所有 SVG 矢量路径在首次访问时一次性预编译为原生 CGPath，120Hz 动画帧内零解析开销
+  static let all: [NSLaunchVPSBrandID: NSLaunchPrecompiledVPSMedallion] = [
+    // 1. Oracle Cloud（甲骨文红底经典 O 标）
+    .oracle: build(
+      bgTop: 0xF13B27,
+      bgBottom: 0xC73422,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0xC73422,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.62,
+      rawLayers: [
+        (
+          d: "M16.412 4.412h-8.82a7.588 7.588 0 0 0-.008 15.176h8.828a7.588 7.588 0 0 0 0-15.176zm-.193 12.502H7.786a4.915 4.915 0 0 1 0-9.828h8.433a4.914 4.914 0 1 1 0 9.828z",
+          top: 0xFFFFFF,
+          bottom: 0xFFFFFF,
+          eoFill: true
+        ),
+      ]
+    ),
+
+    // 2. AWS（藏青底 + 官方纯白 aws + 橙色微笑箭头）
+    .aws: build(
+      bgTop: 0x2A384B,
+      bgBottom: 0x18212D,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0x111827,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 256, height: 153),
+      logoScale: 0.60,
+      offset: CGPoint(x: 0, y: 1.0),
+      rawLayers: [
+        (
+          d: "M72.392053,55.4384106 C72.392053,58.5748344 72.7311258,61.1178808 73.3245033,62.9827815 C74.002649,64.8476821 74.8503311,66.8821192 76.0370861,69.0860927 C76.4609272,69.7642384 76.6304636,70.4423841 76.6304636,71.0357616 C76.6304636,71.8834437 76.1218543,72.7311258 75.0198675,73.5788079 L69.6794702,77.1390728 C68.9165563,77.6476821 68.1536424,77.9019868 67.4754967,77.9019868 C66.6278146,77.9019868 65.7801325,77.4781457 64.9324503,76.7152318 C63.7456954,75.4437086 62.7284768,74.0874172 61.8807947,72.7311258 C61.0331126,71.2900662 60.1854305,69.6794702 59.2529801,67.7298013 C52.6410596,75.5284768 44.3337748,79.4278146 34.3311258,79.4278146 C27.210596,79.4278146 21.5311258,77.3933775 17.3774834,73.3245033 C13.2238411,69.2556291 11.1046358,63.8304636 11.1046358,57.0490066 C11.1046358,49.8437086 13.6476821,43.994702 18.818543,39.586755 C23.989404,35.1788079 30.8556291,32.9748344 39.586755,32.9748344 C42.4688742,32.9748344 45.4357616,33.2291391 48.5721854,33.6529801 C51.7086093,34.0768212 54.9298013,34.7549669 58.3205298,35.5178808 L58.3205298,29.3298013 C58.3205298,22.8874172 56.9642384,18.394702 54.3364238,15.7668874 C51.6238411,13.1390728 47.0463576,11.8675497 40.5192053,11.8675497 C37.5523179,11.8675497 34.5006623,12.2066225 31.3642384,12.9695364 C28.2278146,13.7324503 25.1761589,14.6649007 22.2092715,15.8516556 C20.8529801,16.4450331 19.8357616,16.784106 19.2423841,16.9536424 C18.6490066,17.1231788 18.2251656,17.207947 17.8860927,17.207947 C16.6993377,17.207947 16.1059603,16.3602649 16.1059603,14.5801325 L16.1059603,10.4264901 C16.1059603,9.07019868 16.2754967,8.05298013 16.6993377,7.45960265 C17.1231788,6.86622517 17.8860927,6.27284768 19.0728477,5.6794702 C22.0397351,4.15364238 25.6,2.88211921 29.7536424,1.86490066 C33.9072848,0.762913907 38.3152318,0.254304636 42.9774834,0.254304636 C53.0649007,0.254304636 60.4397351,2.54304636 65.186755,7.1205298 C69.8490066,11.6980132 72.2225166,18.6490066 72.2225166,27.9735099 L72.2225166,55.4384106 L72.392053,55.4384106 Z M37.9761589,68.3231788 C40.7735099,68.3231788 43.6556291,67.8145695 46.7072848,66.797351 C49.7589404,65.7801325 52.4715232,63.9152318 54.7602649,61.3721854 C56.1165563,59.7615894 57.1337748,57.981457 57.6423841,55.9470199 C58.1509934,53.9125828 58.4900662,51.4543046 58.4900662,48.5721854 L58.4900662,45.0119205 C56.0317881,44.418543 53.4039735,43.9099338 50.6913907,43.5708609 C47.9788079,43.2317881 45.3509934,43.0622517 42.7231788,43.0622517 C37.0437086,43.0622517 32.8900662,44.1642384 30.0927152,46.4529801 C27.2953642,48.7417219 25.9390728,51.9629139 25.9390728,56.2013245 C25.9390728,60.1854305 26.9562914,63.1523179 29.0754967,65.186755 C31.1099338,67.3059603 34.0768212,68.3231788 37.9761589,68.3231788 Z M106.045033,77.4781457 C104.519205,77.4781457 103.501987,77.2238411 102.823841,76.6304636 C102.145695,76.1218543 101.552318,74.9350993 101.043709,73.3245033 L81.1231788,7.7986755 C80.6145695,6.10331126 80.3602649,5.0013245 80.3602649,4.40794702 C80.3602649,3.05165563 81.0384106,2.28874172 82.394702,2.28874172 L90.7019868,2.28874172 C92.3125828,2.28874172 93.4145695,2.54304636 94.007947,3.13642384 C94.6860927,3.64503311 95.194702,4.83178808 95.7033113,6.44238411 L109.944371,62.5589404 L123.168212,6.44238411 C123.592053,4.74701987 124.100662,3.64503311 124.778808,3.13642384 C125.456954,2.62781457 126.643709,2.28874172 128.169536,2.28874172 L134.950993,2.28874172 C136.561589,2.28874172 137.663576,2.54304636 138.341722,3.13642384 C139.019868,3.64503311 139.613245,4.83178808 139.952318,6.44238411 L153.345695,63.2370861 L168.010596,6.44238411 C168.519205,4.74701987 169.112583,3.64503311 169.70596,3.13642384 C170.384106,2.62781457 171.486093,2.28874172 173.011921,2.28874172 L180.895364,2.28874172 C182.251656,2.28874172 183.01457,2.96688742 183.01457,4.40794702 C183.01457,4.83178808 182.929801,5.25562914 182.845033,5.76423841 C182.760265,6.27284768 182.590728,6.95099338 182.251656,7.88344371 L161.822517,73.4092715 C161.313907,75.1046358 160.72053,76.2066225 160.042384,76.7152318 C159.364238,77.2238411 158.262252,77.5629139 156.821192,77.5629139 L149.531126,77.5629139 C147.92053,77.5629139 146.818543,77.3086093 146.140397,76.7152318 C145.462252,76.1218543 144.868874,75.0198675 144.529801,73.3245033 L131.390728,18.6490066 L118.336424,73.2397351 C117.912583,74.9350993 117.403974,76.0370861 116.725828,76.6304636 C116.047682,77.2238411 114.860927,77.4781457 113.335099,77.4781457 L106.045033,77.4781457 Z M214.972185,79.7668874 C210.564238,79.7668874 206.156291,79.2582781 201.917881,78.2410596 C197.67947,77.2238411 194.37351,76.1218543 192.169536,74.8503311 C190.813245,74.0874172 189.880795,73.2397351 189.541722,72.4768212 C189.202649,71.7139073 189.033113,70.8662252 189.033113,70.1033113 L189.033113,65.7801325 C189.033113,64 189.711258,63.1523179 190.982781,63.1523179 C191.491391,63.1523179 192,63.2370861 192.508609,63.4066225 C193.017219,63.5761589 193.780132,63.9152318 194.627815,64.2543046 C197.509934,65.5258278 200.646358,66.5430464 203.952318,67.2211921 C207.343046,67.8993377 210.649007,68.2384106 214.039735,68.2384106 C219.380132,68.2384106 223.533775,67.3059603 226.415894,65.4410596 C229.298013,63.5761589 230.823841,60.8635762 230.823841,57.3880795 C230.823841,55.0145695 230.060927,53.0649007 228.535099,51.4543046 C227.009272,49.8437086 224.127152,48.402649 219.97351,47.0463576 L207.682119,43.2317881 C201.49404,41.2821192 196.916556,38.4 194.119205,34.5854305 C191.321854,30.8556291 189.880795,26.7019868 189.880795,22.2940397 C189.880795,18.7337748 190.643709,15.597351 192.169536,12.8847682 C193.695364,10.1721854 195.729801,7.7986755 198.272848,5.93377483 C200.815894,3.98410596 203.698013,2.54304636 207.088742,1.52582781 C210.47947,0.508609272 214.039735,0.0847682119 217.769536,0.0847682119 C219.634437,0.0847682119 221.584106,0.169536424 223.449007,0.42384106 C225.398675,0.678145695 227.178808,1.01721854 228.95894,1.35629139 C230.654305,1.78013245 232.264901,2.20397351 233.790728,2.71258278 C235.316556,3.22119205 236.503311,3.72980132 237.350993,4.2384106 C238.537748,4.91655629 239.38543,5.59470199 239.89404,6.35761589 C240.402649,7.03576159 240.656954,7.96821192 240.656954,9.15496689 L240.656954,13.1390728 C240.656954,14.9192053 239.978808,15.8516556 238.707285,15.8516556 C238.029139,15.8516556 236.927152,15.5125828 235.486093,14.8344371 C230.654305,12.6304636 225.229139,11.5284768 219.210596,11.5284768 C214.378808,11.5284768 210.564238,12.2913907 207.936424,13.9019868 C205.308609,15.5125828 203.952318,17.9708609 203.952318,21.4463576 C203.952318,23.8198675 204.8,25.8543046 206.495364,27.4649007 C208.190728,29.0754967 211.327152,30.6860927 215.819868,32.1271523 L227.856954,35.9417219 C233.960265,37.8913907 238.368212,40.6039735 240.996026,44.0794702 C243.623841,47.5549669 244.895364,51.5390728 244.895364,55.9470199 C244.895364,59.592053 244.13245,62.8980132 242.691391,65.7801325 C241.165563,68.6622517 239.131126,71.205298 236.503311,73.2397351 C233.875497,75.3589404 230.739073,76.8847682 227.09404,77.986755 C223.27947,79.1735099 219.295364,79.7668874 214.972185,79.7668874 Z",
+          top: 0xFFFFFF,
+          bottom: 0xFFFFFF,
+          eoFill: false
+        ),
+        (
+          d: "M230.993377,120.964238 C203.104636,141.562914 162.58543,152.498013 127.745695,152.498013 C78.9192053,152.498013 34.9245033,134.442384 1.69536424,104.434437 C-0.932450331,102.060927 1.4410596,98.8397351 4.57748344,100.704636 C40.5192053,121.557616 84.8529801,134.188079 130.712583,134.188079 C161.65298,134.188079 195.645033,127.745695 226.924503,114.521854 C231.586755,112.402649 235.570861,117.57351 230.993377,120.964238 Z M242.606623,107.740397 C239.046358,103.162914 219.04106,105.536424 209.970861,106.638411 C207.258278,106.977483 206.834437,104.603974 209.292715,102.823841 C225.229139,91.6344371 251.422517,94.8556291 254.474172,98.5854305 C257.525828,102.4 253.62649,128.593377 238.707285,141.139073 C236.418543,143.088742 234.21457,142.071523 235.231788,139.528477 C238.622517,131.136424 246.166887,112.233113 242.606623,107.740397 Z",
+          top: 0xFF9900,
+          bottom: 0xFF9900,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 3. DigitalOcean（海洋蓝底 + 官方像素缺口环）
+    .digitalOcean: build(
+      bgTop: 0x1D8BFF,
+      bgBottom: 0x0066EE,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0x0066EE,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.56,
+      rawLayers: [
+        (
+          d: "M12.04 0C5.408-.02.005 5.37.005 11.992h4.638c0-4.923 4.882-8.731 10.064-6.855a6.95 6.95 0 014.147 4.148c1.889 5.177-1.924 10.055-6.84 10.064v-4.61H7.391v4.623h4.61V24c7.86 0 13.967-7.588 11.397-15.83-1.115-3.59-3.985-6.446-7.575-7.575A12.8 12.8 0 0012.039 0zM7.39 19.362H3.828v3.564H7.39zm-3.563 0v-2.978H.85v2.978z",
+          top: 0xFFFFFF,
+          bottom: 0xFFFFFF,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 4. Hetzner（赫兹纳红底 + 官方纯白 H 标）
+    .hetzner: build(
+      bgTop: 0xE31538,
+      bgBottom: 0xBD0826,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0xBD0826,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 24, height: 24),
+      logoScale: 0.56,
+      rawLayers: [
+        (
+          d: "M4.602 4.025h2.244c.509 0 .716.215.716.717v5.64h8.883v-5.64c0-.509.215-.717.717-.717h2.229c.5 0 .71.23.724.717v14.516c0 .509-.215.717-.717.717h-2.23c-.51 0-.717-.215-.717-.717v-5.735H7.562v5.735c0 .516-.215.717-.716.717H4.602c-.51 0-.717-.208-.717-.717V4.742c0-.509.207-.717.717-.717z",
+          top: 0xFFFFFF,
+          bottom: 0xFFFFFF,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 5. Google Cloud（玉白底 + 官方四色云环）
+    .googleCloud: build(
+      bgTop: 0xFFFFFF,
+      bgBottom: 0xF3F6FB,
+      rimHex: 0xE2E8F0,
+      rimAlpha: 0.95,
+      shadowHex: 0x0F172A,
+      shadowAlpha: 0.16,
+      viewBox: CGSize(width: 256, height: 206),
+      logoScale: 0.58,
+      rawLayers: [
+        (
+          d: "M170.2517,56.8186 L192.5047,34.5656 L193.9877,25.1956 C153.4367,-11.6774 88.9757,-7.4964 52.4207,33.9196 C42.2667,45.4226 34.7337,59.7636 30.7167,74.5726 L38.6867,73.4496 L83.1917,66.1106 L86.6277,62.5966 C106.4247,40.8546 139.8977,37.9296 162.7557,56.4286 L170.2517,56.8186 Z",
+          top: 0xEA4335,
+          bottom: 0xEA4335,
+          eoFill: false
+        ),
+        (
+          d: "M224.2048,73.9182 C219.0898,55.0822 208.5888,38.1492 193.9878,25.1962 L162.7558,56.4282 C175.9438,67.2042 183.4568,83.4382 183.1348,100.4652 L183.1348,106.0092 C198.4858,106.0092 210.9318,118.4542 210.9318,133.8052 C210.9318,149.1572 198.4858,161.2902 183.1348,161.2902 L127.4638,161.2902 L121.9978,167.2242 L121.9978,200.5642 L127.4638,205.7952 L183.1348,205.7952 C223.0648,206.1062 255.6868,174.3012 255.9978,134.3712 C256.1858,110.1682 244.2528,87.4782 224.2048,73.9182",
+          top: 0x4285F4,
+          bottom: 0x4285F4,
+          eoFill: false
+        ),
+        (
+          d: "M71.8704,205.7957 L127.4634,205.7957 L127.4634,161.2897 L71.8704,161.2897 C67.9094,161.2887 64.0734,160.4377 60.4714,158.7917 L52.5844,161.2117 L30.1754,183.4647 L28.2234,191.0387 C40.7904,200.5277 56.1234,205.8637 71.8704,205.7957",
+          top: 0x34A853,
+          bottom: 0x34A853,
+          eoFill: false
+        ),
+        (
+          d: "M71.8704,61.4255 C31.9394,61.6635 -0.2366,94.2275 0.0014,134.1575 C0.1344,156.4555 10.5484,177.4455 28.2234,191.0385 L60.4714,158.7915 C46.4804,152.4705 40.2634,136.0055 46.5844,122.0155 C52.9044,108.0255 69.3704,101.8085 83.3594,108.1285 C89.5244,110.9135 94.4614,115.8515 97.2464,122.0155 L129.4944,89.7685 C115.7734,71.8315 94.4534,61.3445 71.8704,61.4255",
+          top: 0xFBBC05,
+          bottom: 0xFBBC05,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 6. Microsoft Azure（冰白底 + 官方多面渐变蓝折纸 A 标）
+    .azure: build(
+      bgTop: 0xFFFFFF,
+      bgBottom: 0xEEF5FC,
+      rimHex: 0xE2E8F0,
+      rimAlpha: 0.95,
+      shadowHex: 0x0F172A,
+      shadowAlpha: 0.16,
+      viewBox: CGSize(width: 256, height: 242),
+      logoScale: 0.54,
+      offset: CGPoint(x: 0, y: -1.0),
+      rawLayers: [
+        (
+          d: "M85.3432536,0.00290931225 L161.095926,0.00290931225 L82.4572158,233.000999 C80.7999506,237.910266 76.1963409,241.216897 71.0148908,241.216897 L12.0605874,241.216897 C8.17631708,241.216897 4.52963465,239.346777 2.26398956,236.191716 C-0.00165554136,233.036655 -0.608845705,228.983428 0.632808896,225.302959 L73.8980192,8.2188071 C75.5546242,3.30737742 80.1599649,0 85.3432536,0 L85.3432536,0.00290931225 Z",
+          top: 0x114A8B,
+          bottom: 0x0669BC,
+          eoFill: false
+        ),
+        (
+          d: "M195.422901,156.282432 L75.2973984,156.282432 C73.0119231,156.279908 70.9577304,157.676287 70.1192383,159.802395 C69.2807461,161.928503 69.8287946,164.351151 71.5007459,165.909349 L148.690618,237.955558 C150.937998,240.051977 153.897138,241.216897 156.970521,241.216897 L224.990241,241.216897 L195.422901,156.282432 Z",
+          top: 0x0078D4,
+          bottom: 0x0078D4,
+          eoFill: false
+        ),
+        (
+          d: "M182.098251,8.20716985 C180.443985,3.30365177 175.845517,0.00290931225 170.670472,0.00290931225 L86.2451404,0.00290931225 C91.4198966,0.00290931225 96.0178956,3.30421162 97.6729189,8.20716985 L170.941039,225.30005 C172.18363,228.981191 171.576996,233.035501 169.311351,236.191716 C167.045705,239.34793 163.398467,241.219806 159.51326,241.219806 L243.941501,241.219806 C247.826196,241.219806 251.472566,239.346605 253.737531,236.190534 C256.002496,233.034464 256.608798,228.980705 255.366371,225.30005 L182.098251,8.20716985 Z",
+          top: 0x3CCBF4,
+          bottom: 0x2892DF,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 7. DMIT（暗夜极客底 + 标志性 >_DMIT 镂空终端矢量标）
+    .dmit: build(
+      bgTop: 0x162238,
+      bgBottom: 0x0B1322,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0x0B1322,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 240, height: 100),
+      logoScale: 0.68,
+      rawLayers: [
+        (
+          d: "M10 22 L21 22 L44 46 L21 70 L10 70 L32 46 Z M40 73 H74 V83 H40 Z",
+          top: 0x38BDF8,
+          bottom: 0x1D9BF0,
+          eoFill: false
+        ),
+        (
+          d: "M84 23 H96 V72 H84 Z M102 23 H110 C125 23 135 33 135 47.5 C135 62 125 72 110 72 H102 V61 H109 C118 61 123 55.5 123 47.5 C123 39.5 118 34 109 34 H102 Z M141 23 L163 44 L185 23 V38 L163 58 L141 38 Z M141 46 L153 57 V72 H141 Z M185 46 V72 H173 V57 Z M193 23 H205 V72 H193 Z M210 23 H236 V34 H210 Z M217 39 H229 V72 H217 Z",
+          top: 0xFFFFFF,
+          bottom: 0xE2E8F0,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 8. RackNerd（冰白底 + 官方双蓝服务器机架横条 + 深蓝极客墨镜）
+    .rackNerd: build(
+      bgTop: 0xFFFFFF,
+      bgBottom: 0xF1F6FC,
+      rimHex: 0xE2E8F0,
+      rimAlpha: 0.95,
+      shadowHex: 0x0F172A,
+      shadowAlpha: 0.16,
+      viewBox: CGSize(width: 256, height: 256),
+      logoScale: 0.56,
+      rawLayers: [
+        (
+          d: "M38 18 H218 A22 22 0 0 1 240 40 V48 A22 22 0 0 1 218 70 H38 A22 22 0 0 1 16 48 V40 A22 22 0 0 1 38 18 Z M38 186 H218 A22 22 0 0 1 240 208 V216 A22 22 0 0 1 218 238 H38 A22 22 0 0 1 16 216 V208 A22 22 0 0 1 38 186 Z",
+          top: 0x0B84CE,
+          bottom: 0x006EB5,
+          eoFill: false
+        ),
+        (
+          d: "M46 88 H82 A28 28 0 0 1 110 116 V140 A28 28 0 0 1 82 168 H46 A30 30 0 0 1 16 138 V118 A30 30 0 0 1 46 88 Z M174 88 H210 A30 30 0 0 1 240 118 V138 A30 30 0 0 1 210 168 H174 A28 28 0 0 1 146 140 V116 A28 28 0 0 1 174 88 Z M104 115 Q128 92 152 115 L152 135 Q128 109 104 135 Z",
+          top: 0x031D56,
+          bottom: 0x01123B,
+          eoFill: false
+        ),
+      ]
+    ),
+
+    // 9. BandwagonHost / 搬瓦工（深灰蓝底 + 经典琥珀金 BW + 银灰 H + 蓝地球网格冠）
+    .bandwagon: build(
+      bgTop: 0x1E293B,
+      bgBottom: 0x0F172A,
+      rimHex: 0xFFFFFF,
+      rimAlpha: 0.90,
+      shadowHex: 0x0F172A,
+      shadowAlpha: 0.28,
+      viewBox: CGSize(width: 240, height: 160),
+      logoScale: 0.66,
+      rawLayers: [
+        (
+          d: "M76 46 A48 44 0 0 1 164 46 L156 49 A40 36 0 0 0 84 49 Z M96 47 A26 36 0 0 1 144 47 L137 49 A19 28 0 0 0 103 49 Z M117 20 H123 V48 H117 Z M84 36 H156 V41 H84 Z",
+          top: 0x60A5FA,
+          bottom: 0x3B82F6,
+          eoFill: false
+        ),
+        (
+          d: "M16 60 H52 C66 60 75 67 75 78 C75 85 71 90 64 93 C73 96 78 102 78 111 C78 124 67 132 51 132 H16 Z M31 72 V88 H49 C56 88 60 85 60 80 C60 75 56 72 49 72 Z M31 99 V119 H50 C58 119 63 116 63 109 C63 103 58 99 50 99 Z M84 60 H99 L109 109 L120 60 H134 L145 109 L155 60 H170 L153 132 H138 L127 85 L116 132 H101 Z",
+          top: 0xFFCA28,
+          bottom: 0xEB8C00,
+          eoFill: true
+        ),
+        (
+          d: "M176 60 H191 V89 H213 V60 H228 V132 H213 V102 H191 V132 H176 Z",
+          top: 0xF1F5F9,
+          bottom: 0xCBD5E1,
+          eoFill: false
+        ),
+      ]
+    ),
+  ]
+}
+
+private enum NSLaunchServiceHopSlot {
+  case vpsSlot(Int)  // 0, 1, 2 -> 依次展示本次启动随机抽出的 3 家 VPS / 云厂商高清矢量圆章
+  case accountStatus // 第 4 跳固定保留当前登录账号真实圆形头像（或游客社区通行章）
 }
 
 private struct NSLaunchHopSpec {
-  let kind: NSLaunchServiceHopKind
+  let slot: NSLaunchServiceHopSlot
   let angleRad: Double
   let enterAt: Double
   let exitAt: Double?
@@ -3305,12 +3994,12 @@ private struct NSLaunchAuroraView: View {
   private static let badgeOrbitRadius: Double = 103.0
   private static let badgeDiameter: CGFloat = 66.0
 
-  // 4 枚内置服务与身份圆章依次在星环不同方位弹簧跳出（还原 Apple 账户登录中多个内置服务图标接力跳出的灵动节奏）
+  // 前 3 跳从 9 家热门 VPS / 云厂商高清 SVG 矢量圆章池中随机抽 3 个依次跳出，第 4 跳固定弹出当前登录账号头像
   private static let hopSpecs: [NSLaunchHopSpec] = [
-    NSLaunchHopSpec(kind: .appBrand, angleRad: 126.0 * .pi / 180.0, enterAt: 0.32, exitAt: 0.98),
-    NSLaunchHopSpec(kind: .filesCloud, angleRad: -40.0 * .pi / 180.0, enterAt: 0.92, exitAt: 1.58),
-    NSLaunchHopSpec(kind: .terminalBench, angleRad: 210.0 * .pi / 180.0, enterAt: 1.52, exitAt: 2.18),
-    NSLaunchHopSpec(kind: .accountStatus, angleRad: 42.0 * .pi / 180.0, enterAt: 2.12, exitAt: nil),
+    NSLaunchHopSpec(slot: .vpsSlot(0), angleRad: 126.0 * .pi / 180.0, enterAt: 0.32, exitAt: 0.98),
+    NSLaunchHopSpec(slot: .vpsSlot(1), angleRad: -40.0 * .pi / 180.0, enterAt: 0.92, exitAt: 1.58),
+    NSLaunchHopSpec(slot: .vpsSlot(2), angleRad: 210.0 * .pi / 180.0, enterAt: 1.52, exitAt: 2.18),
+    NSLaunchHopSpec(slot: .accountStatus, angleRad: 42.0 * .pi / 180.0, enterAt: 2.12, exitAt: nil),
   ]
 
   // 1:1 采样自 Apple 账户星环 8 个圆周锚点色
@@ -3324,14 +4013,6 @@ private struct NSLaunchAuroraView: View {
     (0.910, 0.325, 0.510), // 270° (12:00) 苹果玫瑰粉 #E85382
     (0.812, 0.278, 0.678), // 315° (1:30)  莓果品红 #CF47AD
   ]
-
-  private let colorfulAppBadgeImage: UIImage? = {
-    if let altName = UIApplication.shared.alternateIconName,
-       let altImg = UIImage(named: altName) {
-      return altImg
-    }
-    return UIImage(named: "SplashAppBadge") ?? UIImage(named: "AppIcon60x60")
-  }()
 
   private static func sampleAuroraColor(angleRad: Double, isDark: Bool) -> Color {
     var norm = angleRad.truncatingRemainder(dividingBy: 2.0 * .pi)
@@ -3356,7 +4037,7 @@ private struct NSLaunchAuroraView: View {
     return Color(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
   }
 
-  /// 单个服务圆章的「二阶弹簧跳出 -> 悬停 -> 柔和缩回粒子环」包络计算
+  /// 单个圆章的「二阶弹簧跳出 -> 悬停 -> 柔和缩回粒子环」包络计算
   private static func evaluateHop(_ spec: NSLaunchHopSpec, elapsed: Double) -> NSLaunchActiveHop? {
     let dt = elapsed - spec.enterAt
     guard dt > 0 else { return nil }
@@ -3401,97 +4082,44 @@ private struct NSLaunchAuroraView: View {
   }
 
   @ViewBuilder
-  private func renderMedallionContent(for kind: NSLaunchServiceHopKind) -> some View {
-    switch kind {
-    case .appBrand:
-      // 1. 彩色 NodeDock 主图标圆形勋章
+  private func renderVPSVectorMedallion(_ brand: NSLaunchVPSBrandID) -> some View {
+    if let spec = NSLaunchVPSMedallionCatalog.all[brand] {
       ZStack {
-        if let appImg = colorfulAppBadgeImage {
-          Image(uiImage: appImg)
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(contentMode: .fill)
-            .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
-            .clipShape(Circle())
-        } else {
-          Circle()
+        Circle()
+          .fill(
+            LinearGradient(
+              colors: [spec.bgTop, spec.bgBottom],
+              startPoint: .topLeading,
+              endPoint: .bottomTrailing
+            )
+          )
+
+        ForEach(Array(spec.layers.enumerated()), id: \.offset) { _, layer in
+          layer.path
             .fill(
               LinearGradient(
-                colors: [
-                  Color(.sRGB, red: 0.16, green: 0.74, blue: 1.00, opacity: 1.0),
-                  Color(.sRGB, red: 0.00, green: 0.42, blue: 0.99, opacity: 1.0),
-                ],
+                colors: [layer.colorTop, layer.colorBottom],
                 startPoint: .top,
                 endPoint: .bottom
-              )
+              ),
+              style: FillStyle(eoFill: layer.eoFill)
             )
-          NSLaunchSignalBadgeGlyph()
-            .frame(width: 42, height: 42)
         }
       }
-      .overlay(Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 1.2))
-      .shadow(
-        color: Color(.sRGB, red: 0.05, green: 0.40, blue: 0.92, opacity: 0.28),
-        radius: 9,
-        x: 0,
-        y: 4
-      )
+      .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
+      .clipShape(Circle())
+      .overlay(Circle().strokeBorder(spec.rimColor, lineWidth: 1.8))
+      .shadow(color: spec.shadowColor, radius: 9, x: 0, y: 4)
+    }
+  }
 
-    case .filesCloud:
-      // 2. 苹果「文件 Files」风格天空蓝立体圆章（图床相册与附件服务）
-      ZStack {
-        Circle()
-          .fill(
-            LinearGradient(
-              colors: [
-                Color(.sRGB, red: 0.24, green: 0.79, blue: 1.00, opacity: 1.0),
-                Color(.sRGB, red: 0.00, green: 0.48, blue: 1.00, opacity: 1.0),
-              ],
-              startPoint: .top,
-              endPoint: .bottom
-            )
-          )
-          .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1.0))
-          .shadow(
-            color: Color(.sRGB, red: 0.00, green: 0.46, blue: 0.98, opacity: 0.26),
-            radius: 9,
-            x: 0,
-            y: 4
-          )
-
-        Image(systemName: "folder.fill")
-          .font(.system(size: 29, weight: .semibold))
-          .foregroundStyle(.white)
-          .shadow(color: .black.opacity(0.12), radius: 2, x: 0, y: 1)
-      }
-
-    case .terminalBench:
-      // 3. 苹果翡翠绿立体圆章（NodeQuality 测评终端与社区热议服务）
-      ZStack {
-        Circle()
-          .fill(
-            LinearGradient(
-              colors: [
-                Color(.sRGB, red: 0.21, green: 0.87, blue: 0.48, opacity: 1.0),
-                Color(.sRGB, red: 0.05, green: 0.61, blue: 0.29, opacity: 1.0),
-              ],
-              startPoint: .top,
-              endPoint: .bottom
-            )
-          )
-          .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1.0))
-          .shadow(
-            color: Color(.sRGB, red: 0.05, green: 0.60, blue: 0.28, opacity: 0.26),
-            radius: 9,
-            x: 0,
-            y: 4
-          )
-
-        Image(systemName: "terminal.fill")
-          .font(.system(size: 27, weight: .semibold))
-          .foregroundStyle(.white)
-          .shadow(color: .black.opacity(0.12), radius: 2, x: 0, y: 1)
-      }
+  @ViewBuilder
+  private func renderMedallionContent(for slot: NSLaunchServiceHopSlot) -> some View {
+    switch slot {
+    case .vpsSlot(let idx):
+      let brands = state.selectedVPSBrands
+      let brand = (idx >= 0 && idx < brands.count) ? brands[idx] : .oracle
+      renderVPSVectorMedallion(brand)
 
     case .accountStatus:
       // 4. 动态状态身份圆章：已登录弹出当前账号真实圆形头像 + 右下角绿点；游客模式弹出紫罗兰社区通行章
@@ -3647,9 +4275,9 @@ private struct NSLaunchAuroraView: View {
             .frame(width: 82, height: 82)
             .offset(y: -22)
 
-          // 3. 依次围绕星环弹簧跳出的内置服务与账号头像圆章
+          // 3. 依次围绕星环弹簧跳出的随机 3 款 VPS 厂商高清矢量圆章 + 账号头像圆章
           ForEach(Array(activeHops.enumerated()), id: \.offset) { _, hop in
-            renderMedallionContent(for: hop.spec.kind)
+            renderMedallionContent(for: hop.spec.slot)
               .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
               .scaleEffect(CGFloat(hop.scale))
               .opacity(hop.presence)
