@@ -13,6 +13,7 @@ import { AgreementGate } from '@/components/AgreementGate';
 import { Base64DecodeHost } from '@/components/Base64DecodeModal';
 import { ClipboardLinkDetector } from '@/components/ClipboardLinkDetector';
 import { CloudflareSilentVerifier } from '@/components/CloudflareSilentVerifier';
+import { HomeSnapshotSync } from '@/components/HomeSnapshotSync';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
 import { useDuo } from '@/hooks/useDuo';
 import { useKeywordAlertForegroundCheck } from '@/hooks/useKeywordAlertForegroundCheck';
@@ -25,11 +26,13 @@ import { AuthProvider } from '@/store/AuthProvider';
 import { BrowsingHistoryProvider } from '@/store/BrowsingHistoryProvider';
 import { HomeTabsProvider } from '@/store/HomeTabsProvider';
 import { ImageServiceProvider } from '@/store/ImageServiceProvider';
-import { NodeImageProvider } from '@/store/NodeImageProvider';
 import { ModerationProvider } from '@/store/ModerationProvider';
+import { NodeHistoryProvider } from '@/store/NodeHistoryProvider';
+import { NodeImageProvider } from '@/store/NodeImageProvider';
 import { ReadLaterProvider } from '@/store/readLater';
 import { AppThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 import { dismissNativeLaunchAnimation } from '@/utils/cookieBridge';
+import { preloadHomeSnapshot } from '@/utils/homeSnapshotCache';
 import { useHotTopicsWidgetSync, useNodeTopicsWidgetSync } from '@/widgets';
 
 configureReanimatedLogger({
@@ -38,6 +41,7 @@ configureReanimatedLogger({
 });
 
 void SplashScreen.preventAutoHideAsync();
+void preloadHomeSnapshot();
 SplashScreen.setOptions({
   fade: Platform.OS !== 'ios',
   duration: Platform.OS === 'ios' ? 0 : 220,
@@ -185,6 +189,7 @@ function RootNavigator() {
       <CloudflareSilentVerifier />
       <AgreementGate />
       <ClipboardLinkDetector />
+      <HomeSnapshotSync />
       <AppBackgroundEffects />
     </ThemeProvider>
   );
@@ -230,19 +235,21 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <BrowsingHistoryProvider>
-              <ReadLaterProvider>
-                <HomeTabsProvider>
-                  <ImageServiceProvider>
-                    <NodeImageProvider>
-                      <ModerationProvider>
-                        <AppThemeProvider>
-                          <RootNavigator />
-                        </AppThemeProvider>
-                      </ModerationProvider>
-                    </NodeImageProvider>
-                  </ImageServiceProvider>
-                </HomeTabsProvider>
-              </ReadLaterProvider>
+              <NodeHistoryProvider>
+                <ReadLaterProvider>
+                  <HomeTabsProvider>
+                    <ImageServiceProvider>
+                      <NodeImageProvider>
+                        <ModerationProvider>
+                          <AppThemeProvider>
+                            <RootNavigator />
+                          </AppThemeProvider>
+                        </ModerationProvider>
+                      </NodeImageProvider>
+                    </ImageServiceProvider>
+                  </HomeTabsProvider>
+                </ReadLaterProvider>
+              </NodeHistoryProvider>
             </BrowsingHistoryProvider>
           </AuthProvider>
         </QueryClientProvider>

@@ -2,6 +2,8 @@ import type { QueryClient } from '@tanstack/react-query';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 
+import { clearHomeSnapshot } from '@/utils/homeSnapshotCache';
+
 export interface StorageBreakdown {
   /** expo-image / SDWebImage / Glide 等图片磁盘缓存（字节） */
   imageCacheBytes: number;
@@ -189,6 +191,7 @@ export function clearQueryCache(queryClient: QueryClient): void {
 
 export async function clearAllCaches(queryClient: QueryClient): Promise<void> {
   clearQueryCache(queryClient);
+  await clearHomeSnapshot();
   await clearImageCache();
   clearOtherCache();
 }

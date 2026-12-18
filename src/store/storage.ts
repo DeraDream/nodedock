@@ -49,6 +49,7 @@ export const STORAGE_KEYS = {
   KEYWORD_ALERT_LAST_CHECK_AT: 'ns2_keyword_alert_last_check_at_v1',
   KEYWORD_ALERT_NOTIFIED_IDS: 'ns2_keyword_alert_notified_ids_v1',
   BROWSING_HISTORY: 'ns2_browsing_history_v1',
+  RECENT_VISITED_NODES: 'ns2_recent_visited_nodes_v1',
   HOME_TABS: 'ns2_home_tabs_v1',
   HOME_DEFAULT_TAB: 'ns2_home_default_tab_v1',
   IMAGE_SERVICE: 'ns2_image_service',

@@ -1,9 +1,10 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { LegendList } from '@legendapp/list/react-native';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { router, Stack } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAllNodes, type NodeSummary } from '@/api';
@@ -11,12 +12,17 @@ import { EmptyState } from '@/components/EmptyState';
 import { FilterPills, type FilterPillOption } from '@/components/FilterPills';
 import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
+import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { useNodeHistory } from '@/store/NodeHistoryProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
+import { showActionMenu } from '@/utils/moderationActions';
+import { extractQueryDataIds } from '@/utils/refreshResult';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
+import { toastSuccess } from '@/utils/toast';
 
 type NodeSeekBoardGroupKey = 'all' | 'discuss' | 'tech' | 'market' | 'community';
 
@@ -50,12 +56,40 @@ export function NodesListContent({
 }: NodesListContentProps) {
   const isSplitPrimary = mode === 'split-primary';
   const { colors, typography } = useAppTheme();
+  const { items: nodeHistoryItems, removeNodeHistoryItem, clearNodeHistory } = useNodeHistory();
   const insets = useSafeAreaInsets();
   const [category, setCategory] = useState<NodeSeekBoardGroupKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(NODES_PAGE_SIZE);
 
   const { data: allNodes = [], isLoading, error, refetch } = useAllNodes();
+
+  const allNodesByName = useMemo(() => {
+    const map = new Map<string, NodeSummary>();
+    for (const node of allNodes) {
+      map.set(node.name.toLowerCase(), node);
+    }
+    return map;
+  }, [allNodes]);
+
+  const enrichedHistoryNodes = useMemo<NodeSummary[]>(() => {
+    if (nodeHistoryItems.length === 0) return [];
+    return nodeHistoryItems.map((item) => {
+      const matched = allNodesByName.get(item.name.toLowerCase());
+      if (!matched) {
+        return {
+          name: item.name,
+          title: item.title || item.name,
+          avatar: item.avatar,
+        };
+      }
+      return {
+        ...matched,
+        title: matched.title || item.title || item.name,
+        avatar: matched.avatar ?? item.avatar,
+      };
+    });
+  }, [nodeHistoryItems, allNodesByName]);
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
 
@@ -77,12 +111,26 @@ export function NodesListContent({
 
   const displayedNodes = useMemo<NodeSummary[]>(() => {
     if (trimmedQuery.length > 0) {
-      return allNodes.filter(
+      const matchedFromAll = allNodes.filter(
         (node) =>
           node.title.toLowerCase().includes(trimmedQuery) ||
           node.name.toLowerCase().includes(trimmedQuery) ||
           Boolean(node.header && node.header.toLowerCase().includes(trimmedQuery)),
       );
+      if (enrichedHistoryNodes.length === 0) {
+        return matchedFromAll;
+      }
+      const seen = new Set(matchedFromAll.map((n) => n.name.toLowerCase()));
+      const extras: NodeSummary[] = [];
+      for (const node of enrichedHistoryNodes) {
+        const lower = node.name.toLowerCase();
+        if (seen.has(lower)) continue;
+        if (node.title.toLowerCase().includes(trimmedQuery) || lower.includes(trimmedQuery)) {
+          seen.add(lower);
+          extras.push(node);
+        }
+      }
+      return extras.length > 0 ? [...matchedFromAll, ...extras] : matchedFromAll;
     }
 
     if (category === 'all') {
@@ -91,7 +139,7 @@ export function NodesListContent({
 
     const groupSet = GROUP_BOARD_SLUGS[category];
     return allNodes.filter((node) => groupSet.has(node.name.toLowerCase()));
-  }, [allNodes, category, trimmedQuery]);
+  }, [allNodes, category, enrichedHistoryNodes, trimmedQuery]);
 
   const visibleNodes = useMemo(
     () => displayedNodes.slice(0, visibleCount),
@@ -116,10 +164,13 @@ export function NodesListContent({
 
   const handleRefresh = useCallback(async () => {
     setVisibleCount(NODES_PAGE_SIZE);
-    await refetch();
+    return refetch();
   }, [refetch]);
 
-  const { refreshControl } = usePullToRefresh({ onRefresh: handleRefresh });
+  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
+    onRefresh: handleRefresh,
+    getItemIds: () => extractQueryDataIds(allNodes),
+  });
 
   const handleOpenNode = useCallback(
     (node: NodeSummary) => {
@@ -134,8 +185,47 @@ export function NodesListContent({
     [isSplitPrimary, onSelectNode],
   );
 
+  const handleLongPressHistoryNode = useCallback(
+    (node: NodeSummary) => {
+      void Haptics.selectionAsync();
+      showActionMenu(node.title || node.name, `/${node.name}`, [
+        {
+          label: '打开版块',
+          onPress: () => handleOpenNode(node),
+        },
+        {
+          label: '从最近访问中移除',
+          destructive: true,
+          onPress: () => {
+            removeNodeHistoryItem(node.name);
+            toastSuccess('已移除该访问记录');
+          },
+        },
+      ]);
+    },
+    [handleOpenNode, removeNodeHistoryItem],
+  );
+
+  const handleConfirmClearNodeHistory = useCallback(() => {
+    if (enrichedHistoryNodes.length === 0) return;
+    void Haptics.selectionAsync();
+    Alert.alert('清空最近访问', `确定要清空全部 ${enrichedHistoryNodes.length} 个最近访问版块吗？`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '确认清空',
+        style: 'destructive',
+        onPress: () => {
+          void clearNodeHistory();
+          toastSuccess('已清空最近访问版块');
+        },
+      },
+    ]);
+  }, [clearNodeHistory, enrichedHistoryNodes.length]);
+
   const activeSelectedNode = isSplitPrimary ? selectedNodeName : null;
   const useNativeIosSearchBar = !isSplitPrimary && Platform.OS === 'ios';
+  const showHistoryHeader =
+    trimmedQuery.length === 0 && category === 'all' && enrichedHistoryNodes.length > 0;
 
   const filterHeader =
     trimmedQuery.length === 0 ? (
@@ -145,6 +235,111 @@ export function NodesListContent({
         onSelect={handleSelectCategory}
       />
     ) : null;
+
+  const historyHeader = showHistoryHeader ? (
+    <View
+      style={[
+        styles.historyStripSection,
+        { backgroundColor: colors.card, borderBottomColor: colors.divider },
+      ]}
+    >
+      <View style={styles.historyStripHeader}>
+        <View style={styles.historyStripTitleRow}>
+          <Ionicons name="time-outline" size={14} color={colors.textSecondary} />
+          <Text style={[typography.sectionHeader, { color: colors.textPrimary }]}>最近访问</Text>
+          <Text
+            style={[typography.metadata, { color: colors.textTertiary }]}
+            allowFontScaling={false}
+          >
+            {enrichedHistoryNodes.length}
+          </Text>
+        </View>
+        <Pressable
+          hitSlop={8}
+          onPress={handleConfirmClearNodeHistory}
+          accessibilityRole="button"
+          accessibilityLabel="清空最近访问版块"
+          style={({ pressed }) => [styles.historyStripClearBtn, pressed && { opacity: 0.65 }]}
+        >
+          <Text
+            style={[typography.metadata, { color: colors.textTertiary }]}
+            allowFontScaling={false}
+          >
+            清空
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.historyStripScroll}
+      >
+        {enrichedHistoryNodes.map((node) => {
+          const selected = activeSelectedNode === node.name;
+          return (
+            <Pressable
+              key={node.name}
+              onPress={() => handleOpenNode(node)}
+              onLongPress={() => handleLongPressHistoryNode(node)}
+              style={({ pressed }) => [
+                styles.historyChip,
+                {
+                  backgroundColor: selected ? `${colors.brand}16` : colors.surface2,
+                  borderColor: selected ? colors.brand : colors.divider,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              {node.avatar ? (
+                <Image
+                  source={{ uri: node.avatar }}
+                  style={[styles.historyChipAvatar, { backgroundColor: colors.card }]}
+                  contentFit="cover"
+                  transition={100}
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.historyChipAvatar,
+                    styles.historyChipAvatarPlaceholder,
+                    { backgroundColor: colors.card },
+                  ]}
+                >
+                  <Text
+                    style={[styles.historyChipAvatarLetter, { color: colors.textSecondary }]}
+                    allowFontScaling={false}
+                  >
+                    {(node.title || node.name).slice(0, 1).toUpperCase()}
+                  </Text>
+                </View>
+              )}
+              <Text
+                style={[
+                  styles.historyChipLabel,
+                  { color: selected ? colors.brand : colors.textPrimary },
+                ]}
+                numberOfLines={1}
+              >
+                {node.title || node.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  ) : null;
+
+  const listHeaderComponent = useNativeIosSearchBar ? (
+    filterHeader || historyHeader ? (
+      <View>
+        {filterHeader}
+        {historyHeader}
+      </View>
+    ) : undefined
+  ) : (
+    historyHeader ?? undefined
+  );
 
   const body = (
     <>
@@ -191,7 +386,8 @@ export function NodesListContent({
           onAction={() => void refetch()}
         />
       ) : (
-        <LegendList
+        <View style={styles.splitContainer}>
+          <LegendList
           data={visibleNodes}
           extraData={activeSelectedNode}
           keyExtractor={(item) => item.name}
@@ -206,7 +402,7 @@ export function NodesListContent({
           refreshControl={refreshControl}
           onEndReached={handleLoadMore}
           onEndReachedThreshold={0.4}
-          ListHeaderComponent={useNativeIosSearchBar ? filterHeader : undefined}
+          ListHeaderComponent={listHeaderComponent}
           ListFooterComponent={
             <ListFooter
               isLoadingMore={false}
@@ -233,7 +429,9 @@ export function NodesListContent({
               }
             />
           }
-        />
+          />
+          <RefreshFeedbackPill feedback={feedback} onHidden={clearFeedback} />
+        </View>
       )}
     </>
   );
@@ -321,5 +519,59 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingBottom: spacing.xl,
+  },
+  historyStripSection: {
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  historyStripHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+  },
+  historyStripTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  historyStripClearBtn: {
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+  },
+  historyStripScroll: {
+    paddingHorizontal: spacing.lg,
+    gap: spacing.sm,
+  },
+  historyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 32,
+    paddingLeft: 6,
+    paddingRight: 11,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: 168,
+  },
+  historyChipAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+  },
+  historyChipAvatarPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historyChipAvatarLetter: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  historyChipLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    flexShrink: 1,
   },
 });

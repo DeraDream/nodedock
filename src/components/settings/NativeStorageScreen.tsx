@@ -34,6 +34,7 @@ import {
   useDevicePrefs,
 } from '@/store/devicePrefs';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
+import { useNodeHistoryActions } from '@/store/NodeHistoryProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
   clearAllCaches,
@@ -55,6 +56,7 @@ export function NativeStorageScreen() {
   const { colors, resetTheme } = useAppTheme();
   const { resetAppAuth } = useAuth();
   const { clearHistory } = useBrowsingHistoryActions();
+  const { clearNodeHistory } = useNodeHistoryActions();
   const { resetTabs } = useHomeTabs();
   const queryClient = useQueryClient();
 
@@ -156,6 +158,7 @@ export function NativeStorageScreen() {
             try {
               await resetAppAuth();
               await clearHistory();
+              await clearNodeHistory();
               await clearAllCaches(queryClient);
               resetTheme();
               await resetTabs();

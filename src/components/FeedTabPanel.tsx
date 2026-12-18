@@ -11,6 +11,7 @@ import { AdjacentFeedPrefetch } from '@/components/AdjacentFeedPrefetch';
 import { EmptyState } from '@/components/EmptyState';
 import { FeedUpdatesBanner } from '@/components/FeedUpdatesBanner';
 import { ListFooter } from '@/components/ListFooter';
+import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useFeedUpdateCheck } from '@/hooks/useFeedUpdateCheck';
@@ -26,6 +27,7 @@ import {
 } from '@/utils/challengeRecovery';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
+import { extractQueryDataIds } from '@/utils/refreshResult';
 
 /** 非热门 Tab 下拉刷新时，联动刷新顶部「今日热议」的最小冷却间隔，避免连续下拉触发限流 */
 const HOT_PULL_REFRESH_COOLDOWN_MS = 30 * 1000;
@@ -76,11 +78,13 @@ export function FeedTabPanel({
       tasks.push(queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' }));
     }
 
-    await Promise.allSettled(tasks);
+    const [feedResult] = await Promise.allSettled(tasks);
+    return feedResult;
   }, [queryClient, refetch]);
 
-  const { refreshControl } = usePullToRefresh({
+  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: handleRefresh,
+    getItemIds: () => extractQueryDataIds(data),
   });
 
   const topics = useMemo<TopicSummary[]>(() => {
@@ -211,6 +215,7 @@ export function FeedTabPanel({
   return (
     <>
       {list}
+      <RefreshFeedbackPill feedback={feedback} onHidden={clearFeedback} followCollapsibleHeader />
       {feedUpdates ? (
         <FeedUpdatesBanner count={feedUpdates} onPress={handleShowFeedUpdates} />
       ) : null}

@@ -20,6 +20,7 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
+import { useNodeHistoryActions } from '@/store/NodeHistoryProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import {
@@ -49,6 +50,7 @@ function LegacyStorageScreen() {
   const { colors, typography, resetTheme } = useAppTheme();
   const { resetAppAuth } = useAuth();
   const { clearHistory } = useBrowsingHistoryActions();
+  const { clearNodeHistory } = useNodeHistoryActions();
   const { resetTabs } = useHomeTabs();
   const queryClient = useQueryClient();
 
@@ -164,6 +166,7 @@ function LegacyStorageScreen() {
             try {
               await resetAppAuth();
               await clearHistory();
+              await clearNodeHistory();
               await clearAllCaches(queryClient);
               resetTheme();
               await resetTabs();

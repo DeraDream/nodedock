@@ -19,6 +19,7 @@ import {
 import { AvatarImage } from '@/components/AvatarImage';
 import { EmptyState } from '@/components/EmptyState';
 import { NativeSegmentedControl, type SegmentOption } from '@/components/NativeSegmentedControl';
+import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
@@ -29,6 +30,7 @@ import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { formatCount, formatRelativeTime } from '@/utils/format';
+import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 
 const SEGMENT_OPTIONS: readonly SegmentOption<HotListKind>[] = HOT_LIST_KINDS.map((item) => ({
@@ -76,13 +78,15 @@ export default function HotListScreen() {
     try {
       const fresh = await topics.hotList(activeKind, { userInitiated: true });
       queryClient.setQueryData(queryKeys.hotList(activeKind), fresh);
+      return fresh;
     } catch {
-      await refetch();
+      return refetch();
     }
   }, [activeKind, queryClient, refetch]);
 
   const pullToRefresh = usePullToRefresh({
     onRefresh: handleManualRefresh,
+    getItemIds: () => extractQueryDataIds(snapshot),
   });
 
   const handleOpenTopic = useCallback(
@@ -143,7 +147,8 @@ export default function HotListScreen() {
   );
 
   const listPane = (
-    <LegendList
+    <View style={styles.paneContainer}>
+      <LegendList
       data={visibleItems}
       extraData={selectedTopicId}
       keyExtractor={(item) => `${activeKind}-${item.id}`}
@@ -304,7 +309,12 @@ export default function HotListScreen() {
           />
         )
       }
-    />
+      />
+      <RefreshFeedbackPill
+        feedback={pullToRefresh.feedback}
+        onHidden={pullToRefresh.clearFeedback}
+      />
+    </View>
   );
 
   return (
@@ -324,6 +334,9 @@ export default function HotListScreen() {
 }
 
 const styles = StyleSheet.create({
+  paneContainer: {
+    flex: 1,
+  },
   listContent: {
     paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,

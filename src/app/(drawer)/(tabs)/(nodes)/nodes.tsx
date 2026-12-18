@@ -9,6 +9,7 @@ import { SplitDetailPlaceholder } from '@/components/SplitDetailPlaceholder';
 import { SplitLayout } from '@/components/SplitLayout';
 import { TopicDetailContent } from '@/components/TopicDetailContent';
 import { useDuoSplitLayout } from '@/hooks/useDuo';
+import { useHeaderlessScreenOptions } from '@/hooks/useHeaderlessScreenOptions';
 import { getSplitLeftPaneWidth, NODES_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 
 interface EmbeddedNodeTopic {
@@ -18,6 +19,7 @@ interface EmbeddedNodeTopic {
 
 export default function NodesScreen() {
   const { isSplitMode, width } = useDuoSplitLayout();
+  const screenOptions = useHeaderlessScreenOptions('节点', isSplitMode);
   const [selectedNodeName, setSelectedNodeName] = useState<string | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<EmbeddedNodeTopic | null>(null);
 
@@ -38,7 +40,7 @@ export default function NodesScreen() {
 
   return (
     <SafeScreen includeTop>
-      <Stack.Screen options={{ title: '节点', headerShown: false }} />
+      <Stack.Screen options={screenOptions} />
       <SplitLayout
         leftWidth={leftPaneWidth}
         left={

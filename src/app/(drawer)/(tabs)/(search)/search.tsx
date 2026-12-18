@@ -37,6 +37,7 @@ import { MemberSearchResults } from '@/components/search/MemberSearchResults';
 import { TopicLinkResultRow } from '@/components/search/TopicLinkResultRow';
 import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
+import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
@@ -54,6 +55,7 @@ import {
   openChallengeVerificationPage,
 } from '@/utils/challengeRecovery';
 import { formatCount } from '@/utils/format';
+import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 
@@ -324,23 +326,38 @@ export default function SearchScreen() {
     onRefresh: async () => {
       const refreshHot = topicsApi
         .hotList(hotKind, { userInitiated: true })
-        .then((snap) => queryClient.setQueryData(queryKeys.hotList(hotKind), snap))
+        .then((snap) => {
+          queryClient.setQueryData(queryKeys.hotList(hotKind), snap);
+          return snap;
+        })
         .catch(() => refetchHotTopics());
-      await Promise.allSettled([refreshHot, refetchNodes()]);
+      const [hotResult] = await Promise.allSettled([refreshHot, refetchNodes()]);
+      return hotResult;
     },
+    getItemIds: () => extractQueryDataIds(hotListSnapshot),
   });
   const nodesPullRefresh = usePullToRefresh({
     onRefresh: () => {
       setVisibleNodeCount(NODES_PAGE_SIZE);
       return refetchNodes();
     },
+    getItemIds: () => extractQueryDataIds(allNodes),
   });
   const topicsPullRefresh = usePullToRefresh({
     onRefresh: () => refetchTopics(),
+    getItemIds: () => extractQueryDataIds(topicsData),
   });
+  const activePullRefresh =
+    activeQuery.length === 0
+      ? discoveryPullRefresh
+      : scope === 'nodes'
+        ? nodesPullRefresh
+        : scope === 'users'
+          ? null
+          : topicsPullRefresh;
 
   const searchBody = (
-    <>
+    <View style={styles.discoveryScroll}>
       {activeQuery.length === 0 ? (
         <ScrollView
           style={styles.discoveryScroll}
@@ -789,7 +806,13 @@ export default function SearchScreen() {
           }
         />
       )}
-    </>
+      {activePullRefresh ? (
+        <RefreshFeedbackPill
+          feedback={activePullRefresh.feedback}
+          onHidden={activePullRefresh.clearFeedback}
+        />
+      ) : null}
+    </View>
   );
 
   return (

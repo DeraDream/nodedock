@@ -1,26 +1,16 @@
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
-import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Keyboard,
   Platform,
-  TextInput,
   View,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import {
-  cancelAnimation,
-  Easing,
-  useAnimatedKeyboard,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import { cancelAnimation, Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -36,7 +26,6 @@ import {
   NodeSeekApiError,
   type Reply,
 } from '@/api';
-import { Base64EncodeModal } from '@/components/Base64EncodeModal';
 import {
   isChallengeRequiredError,
   openChallengeVerificationPage,
@@ -44,12 +33,15 @@ import {
 import { EditContentModal, type EditContentModalTarget } from '@/components/EditContentModal';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
-import { NODESEEK_STICKER_PANEL_BODY_HEIGHT } from '@/components/NodeSeekStickerPanel';
+import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { ReplyItem } from '@/components/ReplyItem';
 import { SafeScreen } from '@/components/SafeScreen';
 import { TopicHeaderBackdrop } from '@/components/TopicHeaderBackdrop';
 import { createHeaderTitleModeStore, TopicHeaderTitle } from '@/components/TopicHeaderTitle';
-import { TopicComposerBar } from '@/components/topic-detail/TopicComposerBar';
+import {
+  TopicComposerBar,
+  type TopicComposerBarHandle,
+} from '@/components/topic-detail/TopicComposerBar';
 import { TopicEmbeddedHeader } from '@/components/topic-detail/TopicEmbeddedHeader';
 import { NewRepliesDivider } from '@/components/topic-detail/NewRepliesDivider';
 import { ReadingBanners } from '@/components/topic-detail/ReadingBanners';
@@ -71,27 +63,16 @@ import {
 } from '@/components/topic-detail/useTopicActions';
 import { useDuo } from '@/hooks/useDuo';
 import { useFloorPrompt } from '@/hooks/useFloorPrompt';
-import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { prewarmNodeSeekActionPage } from '@/services/nodeseekWebActionBridge';
 import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
-import {
-  clearReplyDraft,
-  loadReplyDraft,
-  saveReplyDraft,
-  useDebouncedDraftSave,
-} from '@/store/drafts';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme, type ReplyDisplayMode } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { promptEulaConsent } from '@/utils/moderationActions';
-import {
-  insertNodeSeekStickerToken,
-  type NodeSeekStickerItem,
-  type TextSelectionRange,
-} from '@/utils/nodeseekStickers';
 import { buildReplyQuotesMap } from '@/utils/replyQuotes';
+import { extractQueryDataIds } from '@/utils/refreshResult';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -172,16 +153,13 @@ export function TopicDetailContent({
   const scrollDeltaRef = useRef(0);
 
   const [prevTopicId, setPrevTopicId] = useState(topicId);
-  const [replyText, setReplyText] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
+  const [hasReplyDraft, setHasReplyDraft] = useState(false);
   const [replyBarExpanded, setReplyBarExpanded] = useState(false);
   const replyBarExpandedRef = useRef(false);
   const replyScrollAnchorYRef = useRef<number | null>(null);
-  const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
-  const [encodeModalOpen, setEncodeModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<EditContentModalTarget | null>(null);
   const [collapsedThreadIds, setCollapsedThreadIds] = useState<Set<number>>(() => new Set());
-  const [replyDraftReadyKey, setReplyDraftReadyKey] = useState<string | null>(null);
   const { promptFloor, promptText, floorPromptElement } = useFloorPrompt();
 
   const updateReplyBarExpanded = useCallback((next: boolean) => {
@@ -192,15 +170,13 @@ export function TopicDetailContent({
 
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
-    setReplyText('');
     setComposerOpen(false);
+    setHasReplyDraft(false);
     setReplyBarExpanded(false);
-    setStickerPanelOpen(false);
     setEditTarget(null);
     setCollapsedThreadIds(new Set());
   }
-  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const replySelectionRef = useRef<TextSelectionRange | null>(null);
+  const composerRef = useRef<TopicComposerBarHandle>(null);
   const listRef = useRef<LegendListRef>(null);
   const headerHeightRef = useRef(0);
   const [headerMeasuredTopicId, setHeaderMeasuredTopicId] = useState<number | null>(null);
@@ -213,39 +189,12 @@ export function TopicDetailContent({
     replyScrollAnchorYRef.current = null;
   }, [topicId]);
   const { opOnly, toggleOpOnly } = useOpOnlyFilter(topicId, listRef);
-  const { highlightedReplyId, flashHighlightReply, handlePressQuotedReply } = useReplyHighlight(topicId, listRef);
+  const { highlightedReplyId, flashHighlightReply, handlePressQuotedReply } = useReplyHighlight(
+    topicId,
+    listRef,
+  );
   const submittingReplyRef = useRef(false);
   const recordedTopicIdRef = useRef<number | null>(null);
-
-  // MARK: 回复草稿：按账号 + 主题自动保存，重新打开主题时恢复
-  const replyDraftKey = `${accountKey}:${topicId}`;
-  useEffect(() => {
-    if (topicId <= 0) return;
-    let active = true;
-    void loadReplyDraft(accountKey, topicId).then((saved) => {
-      if (!active) return;
-      if (saved) {
-        setReplyText((prev) => prev || saved);
-      }
-      setReplyDraftReadyKey(replyDraftKey);
-    });
-    return () => {
-      active = false;
-    };
-  }, [accountKey, topicId, replyDraftKey]);
-
-  const persistReplyDraft = useCallback(
-    (text: string) => {
-      void saveReplyDraft(accountKey, topicId, text);
-    },
-    [accountKey, topicId],
-  );
-  // 草稿恢复完成前不保存，避免切换主题时用空内容覆盖已有草稿
-  useDebouncedDraftSave(
-    replyDraftReadyKey === replyDraftKey ? replyDraftKey : null,
-    replyText,
-    persistReplyDraft,
-  );
 
   // 仅在用户真正点开回复输入框时才在后台 WebView 预热当前帖子页，避免每次读帖都产生双倍 HTML + 静态资源请求导致 429 限流
   useEffect(() => {
@@ -254,57 +203,11 @@ export function TopicDetailContent({
     }
   }, [composerOpen, hasWebSession, topicId]);
 
-  const handleReplyImageUploaded = useCallback((imageUrl: string) => {
-    setReplyText((prev) => {
-      if (!prev) return imageUrl;
-      return prev.endsWith('\n') ? `${prev}${imageUrl}` : `${prev}\n${imageUrl}`;
-    });
-    setTimeout(() => inputRef.current?.focus(), 60);
-  }, []);
-
-  const { isUploading: isUploadingImage, pickAndUpload: pickAndUploadImage } = useNodeImageUpload({
-    onUploaded: handleReplyImageUploaded,
-  });
-
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [topicId]);
 
-  const keyboard = useAnimatedKeyboard();
   const bottomSafeInset = Math.max(insets.bottom, spacing.sm);
-  const stickerPanelTotalHeight = NODESEEK_STICKER_PANEL_BODY_HEIGHT + bottomSafeInset;
-  const composerAnimatedStyle = useAnimatedStyle(() => {
-    const kbHeight = keyboard.height.value;
-    const extraGap = Math.min(1, kbHeight / 24) * spacing.md;
-    const kbPadding = kbHeight + extraGap;
-    if (composerOpen && stickerPanelOpen) {
-      return {
-        paddingBottom: Math.max(0, kbPadding - stickerPanelTotalHeight),
-      };
-    }
-    return {
-      paddingBottom: Math.max(bottomSafeInset, kbPadding),
-    };
-  }, [bottomSafeInset, composerOpen, stickerPanelOpen, stickerPanelTotalHeight]);
-
-  const handleInsertReplySticker = useCallback((item: NodeSeekStickerItem) => {
-    setReplyText((prev) => {
-      const next = insertNodeSeekStickerToken(prev, item.token, replySelectionRef.current);
-      replySelectionRef.current = { start: next.caretOffset, end: next.caretOffset };
-      return next.text;
-    });
-  }, []);
-
-  const handleToggleReplyStickerPanel = useCallback(() => {
-    void Haptics.selectionAsync();
-    if (stickerPanelOpen) {
-      setStickerPanelOpen(false);
-      setTimeout(() => inputRef.current?.focus(), 40);
-    } else {
-      Keyboard.dismiss();
-      setStickerPanelOpen(true);
-    }
-  }, [stickerPanelOpen]);
 
   const {
     data: topic,
@@ -334,14 +237,16 @@ export function TopicDetailContent({
   const thankTopicMutation = useThankTopic(topicId);
   const thankReplyMutation = useThankReply(topicId);
 
-  const { refreshControl } = usePullToRefresh({
+  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: async () => {
       const tasks: Promise<unknown>[] = [refetchTopic(), refetchReplies()];
       if (hasWebSession) {
         tasks.push(refetchActionState());
       }
-      await Promise.allSettled(tasks);
+      const [topicResult, repliesResult] = await Promise.allSettled(tasks);
+      return [topicResult, repliesResult];
     },
+    getItemIds: () => extractQueryDataIds(repliesData),
   });
 
   const isSelfReply = useCallback(
@@ -359,7 +264,7 @@ export function TopicDetailContent({
       }
       return false;
     },
-    [webSession?.uid, webSession?.username],
+    [webSession],
   );
 
   const isSelfTopic = useMemo(() => {
@@ -856,63 +761,29 @@ export function TopicDetailContent({
 
   const hasBody = Boolean(topic?.content?.trim() || topic?.contentRendered?.trim());
 
-  const collapseComposer = () => {
-    replySelectionRef.current = null;
-    setStickerPanelOpen(false);
-    setComposerOpen(false);
-  };
-
-  // 关闭回复框时默认保留草稿；用户也可以选择直接删除
-  const handleCloseComposer = () => {
-    if (!replyText.trim()) {
-      setReplyText('');
-      collapseComposer();
-      return;
-    }
-    Alert.alert('关闭回复框', '回复内容已自动保存为草稿，下次打开此主题时会恢复。', [
-      { text: '继续编辑', style: 'cancel' },
-      { text: '保留草稿', onPress: collapseComposer },
-      {
-        text: '删除草稿',
-        style: 'destructive',
-        onPress: () => {
-          setReplyText('');
-          void clearReplyDraft(accountKey, topicId);
-          collapseComposer();
-        },
-      },
-    ]);
-  };
-
-  const handleOpenComposer = () => {
+  const handleOpenComposer = useCallback(() => {
     if (!hasWebSession) {
       promptWebLoginForAction('发表回复');
       return;
     }
     setComposerOpen(true);
-  };
+  }, [hasWebSession]);
 
-  const handleReplyToUser = (username: string, floor?: number) => {
-    if (!hasWebSession) {
-      promptWebLoginForAction('发表回复');
-      return;
-    }
-    const pageNum =
-      floor && floor > 0 ? Math.max(1, Math.ceil(floor / (topic?.commentsPerPage ?? 10))) : 1;
-    const mention =
-      floor && floor > 0
-        ? `@${username} [#${floor}](https://www.nodeseek.com/post-${topicId}-${pageNum}#${floor}) `
-        : `@${username} `;
-    setReplyText((prev) => {
-      const marker = floor && floor > 0 ? `[#${floor}](` : `@${username} `;
-      return prev.includes(marker) ? prev : `${prev}${mention}`;
-    });
-    if (!composerOpen) {
-      setComposerOpen(true);
-    } else {
-      inputRef.current?.focus();
-    }
-  };
+  const handleReplyToUser = useCallback(
+    (username: string, floor?: number) => {
+      if (!hasWebSession) {
+        promptWebLoginForAction('发表回复');
+        return;
+      }
+      composerRef.current?.replyToUser(username, floor, topic?.commentsPerPage ?? 10);
+      if (!composerOpen) {
+        setComposerOpen(true);
+      } else {
+        composerRef.current?.focus();
+      }
+    },
+    [composerOpen, hasWebSession, topic?.commentsPerPage],
+  );
 
   const {
     topicMenu,
@@ -968,12 +839,8 @@ export function TopicDetailContent({
     submittingReplyRef.current = true;
     try {
       await createReplyMutation.mutateAsync(trimmed);
-      setReplyText('');
-      void clearReplyDraft(accountKey, topicId);
-      replySelectionRef.current = null;
-      setStickerPanelOpen(false);
+      composerRef.current?.clearAfterSubmit();
       setComposerOpen(false);
-      Keyboard.dismiss();
       toastSuccess('回复已发布', {
         iosIcon: 'bubble.left.fill',
         iosIconColor: colors.brand,
@@ -995,9 +862,8 @@ export function TopicDetailContent({
     }
   };
 
-  const handleSubmitReply = async () => {
+  const handleSubmitReply = async (trimmed: string) => {
     if (submittingReplyRef.current || createReplyMutation.isPending) return;
-    const trimmed = replyText.trim();
     if (!trimmed) return;
     if (!hasWebSession) {
       promptWebLoginForAction('发表回复');
@@ -1244,50 +1110,43 @@ export function TopicDetailContent({
         />
       ) : null}
 
-      {/* Bottom action / reply bar: shows compact Reply + Favorite + Thank until user taps Reply */}
-      {showInlineBottomBar ? (
+      {/* Bottom action / reply bar: owns reply typing state so typing never re-renders the reply list */}
+      {!isTopicModerated ? (
         <TopicComposerBar
+          ref={composerRef}
+          visible={showInlineBottomBar}
+          accountKey={accountKey}
+          topicId={topicId}
           colors={colors}
           useLiquidGlass={useLiquidGlass}
           glassColorScheme={glassColorScheme}
           composerOpen={composerOpen}
           replyBarExpanded={replyBarExpanded}
-          stickerPanelOpen={stickerPanelOpen}
-          replyText={replyText}
-          isUploadingImage={isUploadingImage}
+          replies={replies}
+          opUsername={opUsername}
+          hasMoreReplies={Boolean(hasNextPage)}
+          isLoadingMoreReplies={isFetchingNextPage}
+          onLoadMoreReplies={() => void fetchNextPage({ cancelRefetch: false })}
           isSubmittingReply={createReplyMutation.isPending}
           isCollected={isCollected}
           isTogglingFavorite={toggleFavoriteMutation.isPending}
           isTopicThanked={isTopicThanked}
           isThankingTopic={thankTopicMutation.isPending}
           bottomSafeInset={bottomSafeInset}
-          composerAnimatedStyle={composerAnimatedStyle}
-          inputRef={inputRef}
-          replySelectionRef={replySelectionRef}
-          onChangeReplyText={setReplyText}
-          hasReplyDraft={Boolean(replyText.trim())}
-          onCloseComposer={handleCloseComposer}
+          onHasDraftChange={setHasReplyDraft}
+          onRequestCloseComposer={() => setComposerOpen(false)}
           onOpenComposer={handleOpenComposer}
-          onFocusInput={() => setStickerPanelOpen(false)}
-          onToggleStickerPanel={handleToggleReplyStickerPanel}
-          onCloseStickerPanel={() => setStickerPanelOpen(false)}
-          onSelectSticker={handleInsertReplySticker}
-          onPickAndUploadImage={() => void pickAndUploadImage()}
-          onOpenEncodeModal={() => setEncodeModalOpen(true)}
-          onSubmitReply={() => void handleSubmitReply()}
+          onSubmitReply={(trimmed) => void handleSubmitReply(trimmed)}
           onToggleFavorite={() => void handleToggleFavorite()}
           onThankTopic={handleThankTopic}
         />
       ) : null}
-      <Base64EncodeModal
-        visible={encodeModalOpen}
-        onClose={() => setEncodeModalOpen(false)}
-        onConfirm={(encoded) => {
-          setReplyText((prev) =>
-            prev && !/\s$/.test(prev) ? `${prev} ${encoded}` : `${prev}${encoded}`,
-          );
-          setTimeout(() => inputRef.current?.focus(), 60);
-        }}
+      <RefreshFeedbackPill
+        feedback={feedback}
+        onHidden={clearFeedback}
+        topOffset={
+          useFrostedIosHeader ? insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT + spacing.sm : spacing.sm
+        }
       />
       <EditContentModal
         target={editTarget}
@@ -1358,7 +1217,7 @@ export function TopicDetailContent({
         onToggleFavorite={() => void handleToggleFavorite()}
         onThankTopic={handleThankTopic}
         isOpOnly={opOnly}
-        hasReplyDraft={Boolean(replyText.trim())}
+        hasReplyDraft={hasReplyDraft}
         onJumpToFloor={handlePromptJumpToFloor}
         onToggleOpOnly={toggleOpOnly}
         onFind={handleOpenFind}

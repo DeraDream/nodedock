@@ -3,12 +3,13 @@ import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { router, Stack } from 'expo-router';
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useNodeDetail, useNodeTopics, type TopicSummary } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
+import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
@@ -17,10 +18,12 @@ import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useDevicePrefs } from '@/store/devicePrefs';
 import { useModeration } from '@/store/ModerationProvider';
+import { useNodeHistoryActions } from '@/store/NodeHistoryProvider';
 import { filterTopicList } from '@/utils/topicListFilter';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing, typography } from '@/theme/tokens';
 import { formatCount } from '@/utils/format';
+import { extractQueryDataIds } from '@/utils/refreshResult';
 import { markWidgetPriorityNode, updateWidgetNodeTitle } from '@/widgets';
 
 export interface NodeDetailContentProps {
@@ -49,13 +52,37 @@ export function NodeDetailContent({
   const { colors, viewMode } = useAppTheme();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const { showPinnedTopics } = useDevicePrefs();
+  const { recordNodeVisit, enrichNodeVisit } = useNodeHistoryActions();
   const listRef = useRef<LegendListRef>(null);
+  const recordedNodeNameRef = useRef<string | null>(null);
 
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [nodeName]);
 
   const { data: node, refetch: refetchNode } = useNodeDetail(nodeName);
+
+  useEffect(() => {
+    const trimmedName = nodeName.trim();
+    if (!trimmedName) return;
+    const lower = trimmedName.toLowerCase();
+    const matchedNode = node && node.name.toLowerCase() === lower ? node : undefined;
+
+    if (recordedNodeNameRef.current !== lower) {
+      recordedNodeNameRef.current = lower;
+      recordNodeVisit({
+        name: trimmedName,
+        title: matchedNode?.title,
+        avatar: matchedNode?.avatar,
+      });
+    } else if (matchedNode && (matchedNode.title || matchedNode.avatar)) {
+      enrichNodeVisit({
+        name: trimmedName,
+        title: matchedNode.title,
+        avatar: matchedNode.avatar,
+      });
+    }
+  }, [nodeName, node, recordNodeVisit, enrichNodeVisit]);
 
   useEffect(() => {
     if (!nodeName) {
@@ -94,10 +121,12 @@ export function NodeDetailContent({
 
   const nodeDisplayTitle = node?.title || nodeName || '节点';
 
-  const { refreshControl } = usePullToRefresh({
+  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: async () => {
-      await Promise.allSettled([refetchNode(), refetch()]);
+      const [, topicsResult] = await Promise.allSettled([refetchNode(), refetch()]);
+      return topicsResult;
     },
+    getItemIds: () => extractQueryDataIds(data),
   });
 
   const defaultOpenTopic = useOpenTopic(
@@ -120,6 +149,20 @@ export function NodeDetailContent({
     void Haptics.selectionAsync();
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
   };
+
+  const handleCreateTopic = useCallback(() => {
+    const trimmedName = nodeName.trim();
+    if (!trimmedName) return;
+    void Haptics.selectionAsync();
+    const trimmedTitle = node?.title?.trim();
+    router.push({
+      pathname: '/create-topic',
+      params: {
+        nodeName: trimmedName,
+        ...(trimmedTitle ? { nodeTitle: trimmedTitle } : {}),
+      },
+    });
+  }, [node?.title, nodeName]);
 
   const headerComponent = node ? (
     <View
@@ -180,7 +223,8 @@ export function NodeDetailContent({
     (topics.length === 0 && isFetchingNextPage);
 
   const listBody = (
-    <LegendList
+    <View style={styles.container}>
+      <LegendList
       ref={listRef}
       data={topics}
       extraData={selectedTopicId}
@@ -233,15 +277,17 @@ export function NodeDetailContent({
           <EmptyState icon="albums-outline" title="该节点暂无主题" />
         )
       }
-      ListFooterComponent={
-        <ListFooter
-          isLoadingMore={isFetchingNextPage}
-          hasMore={Boolean(hasNextPage) && !error}
-          hasItems={topics.length > 0}
-          endLabel="已加载全部主题"
-        />
-      }
-    />
+        ListFooterComponent={
+          <ListFooter
+            isLoadingMore={isFetchingNextPage}
+            hasMore={Boolean(hasNextPage) && !error}
+            hasItems={topics.length > 0}
+            endLabel="已加载全部主题"
+          />
+        }
+      />
+      <RefreshFeedbackPill feedback={feedback} onHidden={clearFeedback} />
+    </View>
   );
 
   if (embedded) {
@@ -259,25 +305,78 @@ export function NodeDetailContent({
           >
             {nodeDisplayTitle}
           </Text>
-          <Pressable
-            hitSlop={8}
-            onPress={handleExpandFullScreen}
-            accessibilityRole="button"
-            accessibilityLabel="全屏查看节点"
-            style={({ pressed }) => [styles.headerIconBtn, pressed && { opacity: 0.65 }]}
-          >
-            <Ionicons name="expand-outline" size={18} color={colors.textSecondary} />
-          </Pressable>
+          <View style={styles.embeddedActions}>
+            <Pressable
+              hitSlop={8}
+              disabled={!nodeName}
+              onPress={handleCreateTopic}
+              accessibilityRole="button"
+              accessibilityLabel="在当前版块发布新主题"
+              style={({ pressed }) => [
+                styles.headerIconBtn,
+                (pressed || !nodeName) && { opacity: 0.65 },
+              ]}
+            >
+              <Ionicons name="create-outline" size={19} color={colors.textPrimary} />
+            </Pressable>
+            <Pressable
+              hitSlop={8}
+              onPress={handleExpandFullScreen}
+              accessibilityRole="button"
+              accessibilityLabel="全屏查看节点"
+              style={({ pressed }) => [styles.headerIconBtn, pressed && { opacity: 0.65 }]}
+            >
+              <Ionicons name="expand-outline" size={18} color={colors.textSecondary} />
+            </Pressable>
+          </View>
         </View>
         {listBody}
       </View>
     );
   }
 
+  const stackScreenOptions = {
+    title: nodeDisplayTitle,
+    ...(Platform.OS !== 'ios'
+      ? {
+          headerRight: () => (
+            <Pressable
+              hitSlop={8}
+              disabled={!nodeName}
+              onPress={handleCreateTopic}
+              accessibilityRole="button"
+              accessibilityLabel="在当前版块发布新主题"
+              style={({ pressed }) => [
+                styles.headerIconBtn,
+                (pressed || !nodeName) && { opacity: 0.65 },
+              ]}
+            >
+              <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
+            </Pressable>
+          ),
+        }
+      : {}),
+  };
+
+  const iosCreateTopicToolbar =
+    Platform.OS === 'ios' ? (
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon="square.and.pencil"
+          disabled={!nodeName}
+          accessibilityLabel="在当前版块发布新主题"
+          onPress={handleCreateTopic}
+        >
+          发帖
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
+    ) : null;
+
   if (inSplitPane) {
     return (
       <>
-        <Stack.Screen options={{ title: nodeDisplayTitle }} />
+        <Stack.Screen options={stackScreenOptions} />
+        {iosCreateTopicToolbar}
         {listBody}
       </>
     );
@@ -285,7 +384,8 @@ export function NodeDetailContent({
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: nodeDisplayTitle }} />
+      <Stack.Screen options={stackScreenOptions} />
+      {iosCreateTopicToolbar}
       {listBody}
     </SafeScreen>
   );
@@ -306,6 +406,10 @@ const styles = StyleSheet.create({
   },
   embeddedTitle: {
     flex: 1,
+  },
+  embeddedActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   headerIconBtn: {
     width: 38,

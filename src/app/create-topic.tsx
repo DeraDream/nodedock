@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -81,9 +81,27 @@ export default function CreateTopicScreen() {
   const { eulaAccepted, acceptEula } = useModeration();
   const insets = useSafeAreaInsets();
 
+  const params = useLocalSearchParams<{
+    nodeName?: string | string[];
+    nodeTitle?: string | string[];
+  }>();
+  const rawInitialNodeName = Array.isArray(params.nodeName) ? params.nodeName[0] : params.nodeName;
+  const rawInitialNodeTitle = Array.isArray(params.nodeTitle)
+    ? params.nodeTitle[0]
+    : params.nodeTitle;
+  const initialNodeParam = useMemo<{ name: string; title: string } | null>(() => {
+    const name = rawInitialNodeName?.trim() ?? '';
+    if (!name) return null;
+    const quickMatched = QUICK_NODES.find((item) => item.name.toLowerCase() === name.toLowerCase());
+    const title = rawInitialNodeTitle?.trim() || quickMatched?.title || name;
+    return { name: quickMatched?.name ?? name, title };
+  }, [rawInitialNodeName, rawInitialNodeTitle]);
+
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [selectedNode, setSelectedNode] = useState<{ name: string; title: string }>(QUICK_NODES[0]);
+  const [selectedNodeState, setSelectedNode] = useState<{ name: string; title: string }>(
+    () => initialNodeParam ?? QUICK_NODES[0],
+  );
   const [syntax, setSyntax] = useState<'default' | 'markdown'>('markdown');
   const [nodePickerVisible, setNodePickerVisible] = useState(false);
   const [encodeModalOpen, setEncodeModalOpen] = useState(false);
@@ -95,6 +113,19 @@ export default function CreateTopicScreen() {
 
   const { data: allNodes = [] } = useAllNodes();
   const createTopicMutation = useCreateTopic();
+
+  const selectedNode = useMemo<{ name: string; title: string }>(() => {
+    if (allNodes.length === 0) return selectedNodeState;
+    const matched = allNodes.find(
+      (item) => item.name.toLowerCase() === selectedNodeState.name.toLowerCase(),
+    );
+    if (!matched) return selectedNodeState;
+    const canonicalTitle = matched.title?.trim() || matched.name;
+    if (selectedNodeState.name === matched.name && selectedNodeState.title === canonicalTitle) {
+      return selectedNodeState;
+    }
+    return { name: matched.name, title: canonicalTitle };
+  }, [allNodes, selectedNodeState]);
   const isPublishing = isSubmitting || createTopicMutation.isPending;
   const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
   const submittingRef = useRef(false);
@@ -121,6 +152,7 @@ export default function CreateTopicScreen() {
           setContent(draft.content);
         }
         const node =
+          initialNodeParam ??
           QUICK_NODES.find((item) => item.name === draft.nodeName) ??
           (draft.nodeName ? { name: draft.nodeName, title: draft.nodeTitle || draft.nodeName } : null);
         if (node) setSelectedNode(node);
@@ -132,7 +164,7 @@ export default function CreateTopicScreen() {
     return () => {
       active = false;
     };
-  }, [accountKey]);
+  }, [accountKey, initialNodeParam]);
 
   const draftValue = useMemo(
     () => ({

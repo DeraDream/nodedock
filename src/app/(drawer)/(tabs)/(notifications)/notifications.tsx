@@ -18,6 +18,7 @@ import {
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { NotificationRow } from '@/components/NotificationRow';
+import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
@@ -30,6 +31,7 @@ import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
+import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 import { isTopicSelected } from '@/utils/splitSelection';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
@@ -214,11 +216,13 @@ export default function NotificationsScreen() {
     if (hasWebSession) {
       tasks.push(refetchUnreadCounts());
     }
-    await Promise.allSettled(tasks);
+    const [listResult] = await Promise.allSettled(tasks);
+    return listResult;
   }, [hasWebSession, refetch, refetchUnreadCounts]);
 
-  const { refreshControl } = usePullToRefresh({
+  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: handleRefresh,
+    getItemIds: () => extractQueryDataIds(data),
   });
 
   const renderTabBar = useCallback(
@@ -366,6 +370,11 @@ export default function NotificationsScreen() {
                   endLabel="已加载全部提醒"
                 />
               }
+            />
+            <RefreshFeedbackPill
+              feedback={feedback}
+              onHidden={clearFeedback}
+              followCollapsibleHeader
             />
           </Tabs.Tab>
         );

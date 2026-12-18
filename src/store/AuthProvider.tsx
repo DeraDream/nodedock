@@ -36,6 +36,7 @@ import {
   setSecureItem,
   STORAGE_KEYS,
 } from '@/store/storage';
+import { clearHomeSnapshot } from '@/utils/homeSnapshotCache';
 import { logger } from '@/utils/logger';
 import { syncNativeLaunchAccount } from '@/utils/cookieBridge';
 import { refreshNodeSeekCookieCache } from '@/utils/nodeseekImage';
@@ -140,6 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           deleteSecureItem(STORAGE_KEYS.WEB_SESSION),
           clearNotificationTrackingState(),
           clearNativeCookies(),
+          clearHomeSnapshot(),
         ]);
         webSessionRef.current = null;
         setWebSession(null);

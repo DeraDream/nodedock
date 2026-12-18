@@ -1,13 +1,14 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
-import { router } from 'expo-router';
+import { router, useNavigationContainerRef } from 'expo-router';
 import * as TaskManager from 'expo-task-manager';
 import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { configureApiClient, web, type WebSession } from '@/api';
 import { resetKeywordAlertBaseline, runKeywordAlertCheck } from '@/services/keywordAlertCheck';
+import { dispatchNotificationNavigation } from '@/services/notificationNavigation';
 import {
   DEFAULT_QUIET_END_MINUTES,
   DEFAULT_QUIET_HOURS_SETTINGS,
@@ -414,9 +415,18 @@ export async function sendTestLocalNotification(): Promise<void> {
  */
 export function useNotificationResponseHandler(): void {
   const handledIdsRef = useRef(new Set<string>());
+  const pendingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigationRef = useNavigationContainerRef();
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
+
+    const clearPendingTimer = () => {
+      if (pendingTimerRef.current !== null) {
+        clearTimeout(pendingTimerRef.current);
+        pendingTimerRef.current = null;
+      }
+    };
 
     const handleResponse = (response: Notifications.NotificationResponse | null) => {
       if (!response) return;
@@ -426,15 +436,36 @@ export function useNotificationResponseHandler(): void {
         handledIdsRef.current.add(identifier);
       }
 
-      const data = response.notification.request.content.data as { route?: string } | undefined;
-      const route = data?.route;
-      if (typeof route === 'string' && route.startsWith('/')) {
-        if (route === '/notifications' || route === '/') {
-          router.navigate(route);
-        } else {
-          router.push(route as `/topic/${string}`);
-        }
+      const data = response.notification.request.content.data as
+        | { route?: string; homeTab?: string }
+        | undefined;
+      if (typeof data?.route === 'string' && data.route.startsWith('/')) {
+        clearPendingTimer();
       }
+
+      let rootState;
+      try {
+        rootState = navigationRef.isReady() ? navigationRef.getRootState() : undefined;
+      } catch {
+        rootState = undefined;
+      }
+
+      dispatchNotificationNavigation(data, {
+        rootState,
+        dismissDelayMs: Platform.OS === 'ios' ? 400 : 140,
+        navigator: {
+          dismissAll: () => router.dismissAll(),
+          navigate: (route) => router.navigate(route),
+          push: (route) => router.push(route as `/topic/${string}`),
+        },
+        schedule: (fn, delayMs) => {
+          clearPendingTimer();
+          pendingTimerRef.current = setTimeout(() => {
+            pendingTimerRef.current = null;
+            fn();
+          }, delayMs);
+        },
+      });
     };
 
     const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
@@ -446,7 +477,8 @@ export function useNotificationResponseHandler(): void {
     }
 
     return () => {
+      clearPendingTimer();
       subscription.remove();
     };
-  }, []);
+  }, [navigationRef]);
 }
