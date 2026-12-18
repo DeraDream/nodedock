@@ -14,8 +14,13 @@ export const OP_ONLY_MIN_ROWS = 20;
 /** 只看楼主时，不用点击就自动连续加载的最多页数；超过后显示「加载更多」。 */
 export const OP_ONLY_MAX_AUTO_FETCHES = 5;
 
-/** 已加载的楼层里第一个 >= 目标楼层的下标，没有返回 -1。 */
+/**
+ * 目标楼层所在行的下标：优先精确匹配（楼中楼模式下楼层不是递增排列，按「第一个 >=」会跳错位置），
+ * 没有精确匹配时取第一个 >= 目标的楼层；都没有返回 -1。
+ */
 export function findRowIndexForFloor(floors: readonly number[], target: number): number {
+  const exact = floors.indexOf(target);
+  if (exact >= 0) return exact;
   return floors.findIndex((floor) => floor >= target);
 }
 

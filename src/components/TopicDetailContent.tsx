@@ -195,8 +195,6 @@ export function TopicDetailContent({
     setReplyText('');
     setComposerOpen(false);
     setReplyBarExpanded(false);
-    replyBarExpandedRef.current = false;
-    replyScrollAnchorYRef.current = null;
     setStickerPanelOpen(false);
     setEditTarget(null);
     setCollapsedThreadIds(new Set());
@@ -204,6 +202,16 @@ export function TopicDetailContent({
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const replySelectionRef = useRef<TextSelectionRange | null>(null);
   const listRef = useRef<LegendListRef>(null);
+  const headerHeightRef = useRef(0);
+  const [headerMeasuredTopicId, setHeaderMeasuredTopicId] = useState<number | null>(null);
+  const recordReadingAtYRef = useRef<((scrolledY: number) => void) | null>(null);
+  const cancelJumpSnapRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    headerHeightRef.current = 0;
+    replyBarExpandedRef.current = false;
+    replyScrollAnchorYRef.current = null;
+  }, [topicId]);
   const { opOnly, toggleOpOnly } = useOpOnlyFilter(topicId, listRef);
   const { highlightedReplyId, flashHighlightReply, handlePressQuotedReply } = useReplyHighlight(topicId, listRef);
   const submittingReplyRef = useRef(false);
@@ -455,6 +463,7 @@ export function TopicDetailContent({
 
   const handleTopicScrollBeginDrag = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      cancelJumpSnapRef.current?.();
       if (embedded) return;
       const y = event.nativeEvent.contentOffset.y;
       const expectedRestY = useFrostedIosHeader
@@ -478,6 +487,7 @@ export function TopicDetailContent({
       const restY = (!embedded ? restScrollOffsetYRef.current : null) ?? expectedRestY;
       const topInset = Math.max(0, -restY);
       const scrolledY = y - restY;
+      recordReadingAtYRef.current?.(Math.max(0, scrolledY));
 
       // 1. 底部评论胶囊拉伸/收起：忽略顶部与底部的橡皮筋回弹越界，向上滑阅读正文/评论时拉长成「写评论...」，回顶或大幅下滑时收为圆钮
       const maxScrollableSpan = Math.max(
@@ -730,8 +740,18 @@ export function TopicDetailContent({
   );
 
   // MARK: 跳到楼层 / 恢复阅读位置 / 只看楼主 / 帖内查找（逻辑在 topic-detail/ 下的 hooks 中）
-  const jumpTopOffset = embedded ? 12 : insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT + 8;
-  const { requestJumpToFloor, handlePromptJumpToFloor, pendingJumpRef, settled, activeJump, cancelJump } = useFloorJump({
+  // LegendList 在 iOS contentInsetAdjustmentBehavior="automatic" 下已自动扣除了导航栏安全区 leadingInset，
+  // 这里只留 8pt 的顶部呼吸间距，避免重复扣除导航栏高度导致定位偏高一楼。
+  const jumpTopOffset = embedded ? 12 : 8;
+  const {
+    requestJumpToFloor,
+    handlePromptJumpToFloor,
+    pendingJumpRef,
+    settled,
+    activeJump,
+    cancelJump,
+    clearSnapTimers,
+  } = useFloorJump({
     topicId,
     listRef,
     displayRows,
@@ -757,23 +777,37 @@ export function TopicDetailContent({
 
   const displayFloors = useMemo(() => displayRows.map((row) => row.floor), [displayRows]);
   const topicReady = Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated;
-  const { restoreFloor, jumpToRestoreFloor, dismissRestore, handleViewableItemsChanged } =
-    useReadingPosition({
-      accountKey,
-      topicId,
-      ready: topicReady,
-      hasFirstReplies: replies.length > 0,
-      floors: displayFloors,
-      pendingJumpRef,
-      requestJumpToFloor,
-      settled,
-      skipRestore: Boolean(initialFloor),
-    });
+  const headerReady = headerMeasuredTopicId === topicId;
+  const {
+    restoreFloor,
+    jumpToRestoreFloor,
+    dismissRestore,
+    recordAtScrolledY,
+    handleViewableItemsChanged,
+  } = useReadingPosition({
+    accountKey,
+    topicId,
+    ready: topicReady,
+    headerReady,
+    headerHeightRef,
+    hasFirstReplies: replies.length > 0,
+    floors: displayFloors,
+    pendingJumpRef,
+    requestJumpToFloor,
+    settled,
+    skipRestore: Boolean(initialFloor),
+    listRef,
+  });
+
+  useEffect(() => {
+    recordReadingAtYRef.current = recordAtScrolledY;
+    cancelJumpSnapRef.current = clearSnapTimers;
+  }, [clearSnapTimers, recordAtScrolledY]);
 
   useInitialFloorJump({
     topicId,
     initialFloor,
-    ready: topicReady && replies.length > 0,
+    ready: topicReady && replies.length > 0 && headerReady,
     requestJumpToFloor,
   });
 
@@ -991,21 +1025,33 @@ export function TopicDetailContent({
   };
 
   const headerComponent = topic ? (
-    <TopicHeader
-      topic={topic}
-      colors={colors}
-      typography={typography}
-      isSelfTopic={isSelfTopic}
-      hasBody={hasBody}
-      isTopicPreview={isTopicPreview}
-      isTopicPaused={isTopicPaused}
-      useFrostedIosHeader={useFrostedIosHeader}
-      replyDisplayMode={replyDisplayMode}
-      onTitleLayout={embedded ? undefined : handleTopicTitleLayout}
-      onOpenMember={handleOpenMember}
-      onOpenEditTopic={handleOpenEditTopic}
-      onSelectReplyMode={handleSelectReplyMode}
-    />
+    <View
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        if (h > 0) {
+          headerHeightRef.current = h;
+          if (headerMeasuredTopicId !== topicId) {
+            setHeaderMeasuredTopicId(topicId);
+          }
+        }
+      }}
+    >
+      <TopicHeader
+        topic={topic}
+        colors={colors}
+        typography={typography}
+        isSelfTopic={isSelfTopic}
+        hasBody={hasBody}
+        isTopicPreview={isTopicPreview}
+        isTopicPaused={isTopicPaused}
+        useFrostedIosHeader={useFrostedIosHeader}
+        replyDisplayMode={replyDisplayMode}
+        onTitleLayout={embedded ? undefined : handleTopicTitleLayout}
+        onOpenMember={handleOpenMember}
+        onOpenEditTopic={handleOpenEditTopic}
+        onSelectReplyMode={handleSelectReplyMode}
+      />
+    </View>
   ) : null;
 
   const showInlineBottomBar = !isTopicModerated && (!isDuo || embedded || composerOpen);
@@ -1058,7 +1104,7 @@ export function TopicDetailContent({
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           onScroll={handleTopicScroll}
-          onScrollBeginDrag={embedded ? undefined : handleTopicScrollBeginDrag}
+          onScrollBeginDrag={handleTopicScrollBeginDrag}
           onScrollToTop={handleTopicScrollToTop}
           scrollEventThrottle={16}
           ListHeaderComponent={headerComponent}

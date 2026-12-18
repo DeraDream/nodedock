@@ -1,3 +1,4 @@
+import { computeActiveReadingFloor } from '@/components/topic-detail/useReadingPosition';
 import {
   decideRestore,
   findRowIndexForFloor,
@@ -102,11 +103,74 @@ describe('恢复阅读位置只看已加载的楼层', () => {
   it('找到就跳，没找到只提示，不自动翻页', () => {
     expect(findRowIndexForFloor([1, 2, 3], 3)).toBe(2);
     expect(findRowIndexForFloor([1, 2, 3], 4)).toBe(-1);
+    // 楼中楼模式下楼层非单调递增时优先精确匹配，不误跳到前面楼层号更大的子回复
+    expect(findRowIndexForFloor([1, 8, 2, 5, 3], 5)).toBe(3);
     expect(decideRestore([1, 2, 3, 4, 5], 4)).toBe('jump');
     expect(decideRestore([1, 2, 3, 4, 5], 120)).toBe('prompt');
     expect(decideRestore([1, 2, 3], 1)).toBe('none');
     expect(decideRestore([1, 2, 3], 0)).toBe('none');
     expect(decideRestore([1, 2, 3], null)).toBe('none');
+  });
+});
+
+describe('computeActiveReadingFloor（按导航栏下沿实际坐标计算当前阅读楼层）', () => {
+  const floors = [1, 2, 3, 4, 5];
+  // 每层高 100pt：index 0 -> [0, 100), index 1 -> [100, 200), index 2 -> [200, 300)...
+  const pos = (i: number) => i * 100;
+  const size = () => 100;
+
+  it('主楼仍在导航栏下方时返回 0（视为从头阅读）', () => {
+    expect(
+      computeActiveReadingFloor({
+        scrolledY: 0,
+        headerHeight: 400,
+        floors,
+        startIndex: 0,
+        endIndex: 4,
+        positionAtIndex: pos,
+        sizeAtIndex: size,
+      }),
+    ).toBe(0);
+    expect(
+      computeActiveReadingFloor({
+        scrolledY: 350,
+        headerHeight: 400,
+        floors,
+        startIndex: 0,
+        endIndex: 4,
+        positionAtIndex: pos,
+        sizeAtIndex: size,
+      }),
+    ).toBe(0);
+  });
+
+  it('排除藏在半透明导航栏后面的上一楼，精准返回导航栏下沿正在读的楼层', () => {
+    // 主楼高 400pt，滚到 scrolledY = 600pt 时，导航栏正下沿恰好是 index 2（#3 楼，起点 400 + 200 = 600）
+    // 此时 #2 楼（400 + 100..200）已完全藏在导航栏后面，不应误记为 #2
+    expect(
+      computeActiveReadingFloor({
+        scrolledY: 600,
+        headerHeight: 400,
+        floors,
+        startIndex: 0,
+        endIndex: 4,
+        positionAtIndex: pos,
+        sizeAtIndex: size,
+      }),
+    ).toBe(3);
+
+    // #3 楼只剩最后 15pt 露在导航栏下方（小于 24pt 阈值）时，算作正在读下一楼 #4
+    expect(
+      computeActiveReadingFloor({
+        scrolledY: 685,
+        headerHeight: 400,
+        floors,
+        startIndex: 1,
+        endIndex: 4,
+        positionAtIndex: pos,
+        sizeAtIndex: size,
+      }),
+    ).toBe(4);
   });
 });
 

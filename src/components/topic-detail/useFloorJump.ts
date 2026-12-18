@@ -50,6 +50,7 @@ export function useFloorJump({
   const pendingJumpRef = useRef<PendingJump | null>(null);
   const lastFetchAtRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const snapTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const settledSeqRef = useRef(0);
   const [settled, setSettled] = useState<JumpSettled | null>(null);
   const [retryTick, setRetryTick] = useState(0);
@@ -60,14 +61,23 @@ export function useFloorJump({
     setActiveJump(null);
   }
 
+  const clearSnapTimers = useCallback(() => {
+    if (snapTimersRef.current.length === 0) return;
+    for (const timer of snapTimersRef.current) {
+      clearTimeout(timer);
+    }
+    snapTimersRef.current = [];
+  }, []);
+
   useEffect(() => {
     pendingJumpRef.current = null;
     lastFetchAtRef.current = 0;
     return () => {
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
+      clearSnapTimers();
     };
-  }, [topicId]);
+  }, [clearSnapTimers, topicId]);
 
   const resolvePendingJump = useCallback(() => {
     const pending = pendingJumpRef.current;
@@ -117,16 +127,32 @@ export function useFloorJump({
         listRef.current?.scrollToOffset({ offset: 0, animated: pending.reason === 'user' });
         return;
       case 'scroll': {
-        const target = displayRows[step.index];
+        const targetIndex = step.index;
+        const target = displayRows[targetIndex];
+        const shouldAnimate = pending.reason === 'user' || pending.reason === 'restore';
         settle('found');
+        clearSnapTimers();
         listRef.current?.scrollToIndex({
-          index: step.index,
-          animated: pending.reason === 'user' || pending.reason === 'restore',
+          index: targetIndex,
+          animated: shouldAnimate,
           viewPosition: 0,
           viewOffset: topOffset,
         });
+        // LegendList 未渲染的楼层先按 estimatedItemSize 估算位置；目标附近挂载测出真实高度后再静默校准一次落点
+        const snapDelays = shouldAnimate ? [360] : [90, 220];
+        snapTimersRef.current = snapDelays.map((delayMs) =>
+          setTimeout(() => {
+            if (pendingJumpRef.current) return;
+            listRef.current?.scrollToIndex({
+              index: targetIndex,
+              animated: false,
+              viewPosition: 0,
+              viewOffset: topOffset,
+            });
+          }, delayMs),
+        );
         flashHighlightReply(target.reply.id);
-        if (pending.reason === 'restore') {
+        if (pending.reason === 'restore' || pending.reason === 'auto-restore') {
           toastSuccess(`已回到上次读到的 #${target.floor}`, { iosIcon: 'bookmark.fill' });
         } else if (target.floor !== pending.floor) {
           toastSuccess(
@@ -185,6 +211,7 @@ export function useFloorJump({
       }
     }
   }, [
+    clearSnapTimers,
     displayRows,
     fetchNextPage,
     flashHighlightReply,
@@ -204,22 +231,24 @@ export function useFloorJump({
 
   const requestJumpToFloor = useCallback(
     (floor: number, reason: JumpReason) => {
+      clearSnapTimers();
       pendingJumpRef.current = { floor, reason, fetches: 0 };
       setActiveJump({ floor, reason, fetches: 0 });
       requestAnimationFrame(resolvePendingJump);
     },
-    [resolvePendingJump],
+    [clearSnapTimers, resolvePendingJump],
   );
 
   /** 取消正在进行的跳转（已发出的那一页请求会照常完成）。 */
   const cancelJump = useCallback(() => {
+    clearSnapTimers();
     if (!pendingJumpRef.current) return;
     pendingJumpRef.current = null;
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     retryTimerRef.current = null;
     setActiveJump(null);
     toastInfo('已取消加载');
-  }, []);
+  }, [clearSnapTimers]);
 
   const handlePromptJumpToFloor = useCallback(() => {
     void Haptics.selectionAsync();
@@ -235,5 +264,6 @@ export function useFloorJump({
     settled,
     activeJump,
     cancelJump,
+    clearSnapTimers,
   };
 }
