@@ -495,6 +495,88 @@ async function withSilentChallengeRetry<T>(
   }
 }
 
+type WebViewTextFetcher = (
+  url: string,
+  accept: string,
+  timeoutMs: number,
+) => Promise<{ status: number; text: string; url: string } | null>;
+
+let webViewTextFetcher: WebViewTextFetcher | null = null;
+
+/** 由 NodeSeekWebActionHost 挂载后注册：原生 GET 被验证拦下时，借用已通过验证的 WebView 同源读取一次。 */
+export function registerWebViewTextFetcher(fetcher: WebViewTextFetcher | null): void {
+  webViewTextFetcher = fetcher;
+}
+
+function resolveRequestUrl(path: string, hostOverride?: string): string {
+  const origin = resolveTrustedOrigin(hostOverride);
+  return /^https?:\/\//i.test(path) ? path : `${origin}${path.startsWith('/') ? '' : '/'}${path}`;
+}
+
+/**
+ * 只读兖底：GET 请求在静默验证之后仍被 Cloudflare 拦下时，改由隐藏 WebView 同源 fetch。
+ * 真机上 WebView 与原生请求的出口 IP / 连接指纹可能不同，WebView 拿到的 cf_clearance
+ * 原生请求用不上；让同一个 WebView 自己去读，就不会反复要求验证。
+ */
+async function readViaWebViewOnChallenge(
+  err: unknown,
+  url: string,
+  accept: string,
+  timeoutMs?: number,
+): Promise<{ status: number; text: string; url: string } | null> {
+  if (
+    Platform.OS === 'web' ||
+    !webViewTextFetcher ||
+    !(err instanceof NodeSeekApiError) ||
+    err.code !== 'CHALLENGE_REQUIRED' ||
+    !isTrustedNodeSeekUrl(url)
+  ) {
+    return null;
+  }
+  try {
+    const res = await webViewTextFetcher(url, accept, Math.max(timeoutMs ?? 15_000, 12_000));
+    if (!res || res.status === 429 || isCloudflareChallengeHtml(res.text, null)) return null;
+    return res;
+  } catch {
+    return null;
+  }
+}
+
+async function requestWebGetWithFallback(
+  path: string,
+  options: WebRequestOptions,
+): Promise<WebRequestResult> {
+  try {
+    return await withSilentChallengeRetry('GET', path, () => requestWebWithMetaOnce(path, options));
+  } catch (err) {
+    const url = resolveRequestUrl(path, options.hostOverride);
+    const viaWebView = await readViaWebViewOnChallenge(
+      err,
+      url,
+      options.isAjax
+        ? 'application/json, text/plain, */*'
+        : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      options.timeoutMs,
+    );
+    if (!viaWebView || viaWebView.status < 200 || viaWebView.status >= 300) throw err;
+    const csrf = extractCsrfTokenFromHtml(viaWebView.text);
+    if (csrf) setCsrfToken(csrf);
+    markGuestPageIfSessionLost(viaWebView.text);
+    return {
+      html: viaWebView.text,
+      finalOrigin: resolveTrustedOrigin(viaWebView.url || url),
+    };
+  }
+}
+
+/** 已登录状态下却拿到游客版帖子页（「登录或者注册后评论」），说明网页登录已失效。 */
+function markGuestPageIfSessionLost(html: string): void {
+  if (!hasWebSession()) return;
+  if (/class="login-notes"[\s\S]{0,200}signIn\.html/i.test(html)) {
+    notifyWebSessionExpired();
+  }
+}
+
 export async function requestWebWithMeta(
   path: string,
   options: WebRequestOptions = {},
@@ -507,7 +589,7 @@ export async function requestWebWithMeta(
 
   const canCoalesce = !options.noCache && !options.isAjax && !options.skipStoredCookie;
   if (!canCoalesce) {
-    return withSilentChallengeRetry(method, path, () => requestWebWithMetaOnce(path, options));
+    return requestWebGetWithFallback(path, options);
   }
 
   if (options.signal?.aborted) {
@@ -530,9 +612,7 @@ export async function requestWebWithMeta(
   if (!shared) {
     // 合并请求不绑定单个调用方的 signal，防止一个组件卸载把共享同次请求的其他组件一并 abort
     const sharedOptions: WebRequestOptions = { ...options, signal: undefined };
-    shared = withSilentChallengeRetry(method, path, () =>
-      requestWebWithMetaOnce(path, sharedOptions),
-    )
+    shared = requestWebGetWithFallback(path, sharedOptions)
       .then((res) => {
         recentWebGetCache.set(cacheKey, {
           expiresAt: Date.now() + GET_MICRO_CACHE_TTL_MS,
@@ -712,6 +792,9 @@ async function requestWebWithMetaOnce(
   ) {
     notifyWebSessionExpired();
   }
+  if (method === 'GET') {
+    markGuestPageIfSessionLost(responseText);
+  }
 
   return {
     html: responseText,
@@ -813,9 +896,38 @@ export async function requestNodeSeekJson<T>(
   path: string,
   options: NodeSeekJsonOptions = {},
 ): Promise<T> {
-  return withSilentChallengeRetry(options.method ?? 'GET', path, () =>
-    requestNodeSeekJsonOnce<T>(path, options),
-  );
+  const method = options.method ?? 'GET';
+  try {
+    return await withSilentChallengeRetry(method, path, () =>
+      requestNodeSeekJsonOnce<T>(path, options),
+    );
+  } catch (err) {
+    // 带签名或自定义请求头的接口不走 WebView 兖底，避免丢失必要的头
+    if (method !== 'GET' || options.signRequest || options.extraHeaders) throw err;
+    const viaWebView = await readViaWebViewOnChallenge(
+      err,
+      resolveRequestUrl(path),
+      'application/json, text/plain, */*',
+      options.timeoutMs,
+    );
+    if (!viaWebView) throw err;
+    if (viaWebView.status === 401) {
+      notifyWebSessionExpired();
+      throw new NodeSeekApiError('请先登录 NodeSeek', 401, 'UNAUTHORIZED');
+    }
+    let parsed: unknown = null;
+    try {
+      parsed = viaWebView.text.trim() ? JSON.parse(viaWebView.text) : null;
+    } catch {
+      throw err;
+    }
+    if (viaWebView.status < 200 || viaWebView.status >= 300) {
+      const msg =
+        parsed && typeof parsed === 'object' ? (parsed as { message?: string }).message : undefined;
+      throw new NodeSeekApiError(msg || `接口请求失败 (${viaWebView.status})`, viaWebView.status, 'API_ERROR');
+    }
+    return parsed as T;
+  }
 }
 
 async function requestNodeSeekJsonOnce<T>(

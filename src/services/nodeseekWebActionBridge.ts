@@ -1,4 +1,8 @@
-import { notifyWebSessionExpired, NodeSeekApiError } from '@/api/client';
+import {
+  notifyWebSessionExpired,
+  NodeSeekApiError,
+  registerWebViewTextFetcher,
+} from '@/api/client';
 import { DEFAULT_API_HOST, getNodeSeekCategory } from '@/api/config';
 import { syncWebViewCookies } from '@/utils/cookieBridge';
 
@@ -37,6 +41,11 @@ function nextRequestId(): string {
 
 export function registerNodeSeekWebActionDriver(driver: WebActionHostDriver | null) {
   activeDriver = driver;
+  registerWebViewTextFetcher(
+    driver
+      ? (url, accept, timeoutMs) => fetchNodeSeekTextViaWebView({ url, accept, timeoutMs })
+      : null,
+  );
 }
 
 export function isNodeSeekWebActionHostMounted(): boolean {
@@ -838,6 +847,100 @@ true;
   }
 
   return (result.data ?? {}) as T;
+}
+
+/**
+ * 只读兜底：原生请求被 Cloudflare 拦下时，借用已通过验证的隐藏 WebView 同源 fetch 一次页面/接口原文。
+ * - 只做 GET，不点击、不填写、不处理任何验证；WebView 自己也遇到验证页时直接返回失败，交回手动验证流程。
+ * - 解决真机上 WebView 与原生请求出口 / 指纹不一致导致 cf_clearance 无法复用的问题。
+ */
+export async function fetchNodeSeekTextViaWebView(params: {
+  url: string;
+  accept: string;
+  timeoutMs?: number;
+}): Promise<{ status: number; text: string; url: string } | null> {
+  const driver = activeDriver;
+  if (!driver?.isReady()) return null;
+  let parsedPath: string;
+  try {
+    const parsed = new URL(params.url);
+    if (!/(^|\.)nodeseek\.com$/i.test(parsed.hostname)) return null;
+    parsedPath = `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
+
+  const requestId = nextRequestId();
+  const timeoutMs = params.timeoutMs ?? 15_000;
+  const sReqId = JSON.stringify(requestId);
+  const sPath = JSON.stringify(parsedPath);
+  const sAccept = JSON.stringify(params.accept);
+
+  const result = await enqueueWebAction(() =>
+    driver.execute({
+      requestId,
+      targetUrl: `${DEFAULT_API_HOST}/`,
+      reuseAnyNodeSeekPage: true,
+      timeoutMs,
+      refreshAfterSuccess: false,
+      buildScript: (_id, budgetMs) => `
+(function() {
+  const requestId = ${sReqId};
+  const targetPath = ${sPath};
+  const acceptHeader = ${sAccept};
+  const timeoutMs = ${Math.max(5000, budgetMs - 1500)};
+  let resolved = false;
+  let timer = null;
+  const postBack = (payload) => {
+    if (resolved) return;
+    resolved = true;
+    if (timer) window.clearTimeout(timer);
+    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({
+      __nsBridge: true,
+      requestId,
+      payload
+    }));
+  };
+  ${PAGE_GUARD_JS_SNIPPET}
+  (async () => {
+    try {
+      const guard = checkPageGuard();
+      if (guard.blocked && guard.reason === 'challenge_required') {
+        postBack({ ok: false, reason: guard.reason, message: guard.message });
+        return;
+      }
+      timer = window.setTimeout(() => {
+        postBack({ ok: false, reason: 'submit_timeout', message: '请求超时' });
+      }, timeoutMs);
+      const response = await window.fetch(targetPath, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'Accept': acceptHeader }
+      });
+      const text = await response.text();
+      postBack({
+        ok: true,
+        statusCode: response.status,
+        data: { status: response.status, text, url: response.url || '' }
+      });
+    } catch (err) {
+      postBack({ ok: false, reason: 'network_error', message: String(err && err.message || err) });
+    }
+  })();
+})();
+true;
+`,
+    }),
+  );
+
+  if (!result.ok || !result.data) return null;
+  void syncWebViewCookies('nodeseek.com');
+  const data = result.data as { status?: number; text?: string; url?: string };
+  return {
+    status: Number(data.status) || 0,
+    text: typeof data.text === 'string' ? data.text : '',
+    url: typeof data.url === 'string' ? data.url : params.url,
+  };
 }
 
 /**
