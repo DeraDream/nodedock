@@ -876,8 +876,8 @@ export async function fetchNodeSeekTextViaWebView(params: {
   const sPath = JSON.stringify(parsedPath);
   const sAccept = JSON.stringify(params.accept);
 
-  const result = await enqueueWebAction(() =>
-    driver.execute({
+  // 只读请求不排在写操作队列后面：页面已就绪时直接在页面内并发 fetch，避免打开帖子时多个读请求串行等待
+  const result = await driver.execute({
       requestId,
       targetUrl: `${DEFAULT_API_HOST}/`,
       reuseAnyNodeSeekPage: true,
@@ -930,8 +930,7 @@ export async function fetchNodeSeekTextViaWebView(params: {
 })();
 true;
 `,
-    }),
-  );
+    });
 
   if (!result.ok || !result.data) return null;
   void syncWebViewCookies('nodeseek.com');

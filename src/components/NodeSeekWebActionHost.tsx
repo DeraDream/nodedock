@@ -172,7 +172,8 @@ export function NodeSeekWebActionHost() {
           if (
             isLoadingRef.current &&
             currentTargetRef.current &&
-            stripHash(currentTargetRef.current) === desiredClean
+            (stripHash(currentTargetRef.current) === desiredClean ||
+              (Boolean(task.reuseAnyNodeSeekPage) && isNodeSeekUrl(currentTargetRef.current)))
           ) {
             loadOutcome = await new Promise((resolve) => {
               const timer = setTimeout(() => {

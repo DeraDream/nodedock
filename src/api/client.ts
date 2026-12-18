@@ -518,19 +518,12 @@ function resolveRequestUrl(path: string, hostOverride?: string): string {
  * 真机上 WebView 与原生请求的出口 IP / 连接指纹可能不同，WebView 拿到的 cf_clearance
  * 原生请求用不上；让同一个 WebView 自己去读，就不会反复要求验证。
  */
-async function readViaWebViewOnChallenge(
-  err: unknown,
+async function readViaWebView(
   url: string,
   accept: string,
   timeoutMs?: number,
 ): Promise<{ status: number; text: string; url: string } | null> {
-  if (
-    Platform.OS === 'web' ||
-    !webViewTextFetcher ||
-    !(err instanceof NodeSeekApiError) ||
-    err.code !== 'CHALLENGE_REQUIRED' ||
-    !isTrustedNodeSeekUrl(url)
-  ) {
+  if (Platform.OS === 'web' || !webViewTextFetcher || !isTrustedNodeSeekUrl(url)) {
     return null;
   }
   try {
@@ -542,31 +535,62 @@ async function readViaWebViewOnChallenge(
   }
 }
 
+/**
+ * 原生请求一旦被验证拦下、且 WebView 读取成功，就在一段时间内让读请求直接走 WebView，
+ * 省掉「原生被拦 → 静默验证等待 → 再走 WebView」的往返；到期后重新试一次原生请求。
+ */
+const PREFER_WEBVIEW_READS_MS = 10 * 60 * 1000;
+let preferWebViewReadsUntil = 0;
+
+async function runGetWithWebViewRoute<T>(
+  label: string,
+  runNative: () => Promise<T>,
+  runViaWebView: () => Promise<T | null>,
+): Promise<T> {
+  if (webViewTextFetcher && Date.now() < preferWebViewReadsUntil) {
+    const fast = await runViaWebView();
+    if (fast !== null) return fast;
+  }
+  try {
+    return await runNative();
+  } catch (err) {
+    if (!(err instanceof NodeSeekApiError) || err.code !== 'CHALLENGE_REQUIRED') throw err;
+    if (webViewTextFetcher) {
+      const viaWebView = await runViaWebView();
+      if (viaWebView !== null) {
+        preferWebViewReadsUntil = Date.now() + PREFER_WEBVIEW_READS_MS;
+        return viaWebView;
+      }
+    }
+    const passed = await trySilentCloudflareVerify(label);
+    if (!passed) throw err;
+    return runNative();
+  }
+}
+
 async function requestWebGetWithFallback(
   path: string,
   options: WebRequestOptions,
 ): Promise<WebRequestResult> {
-  try {
-    return await withSilentChallengeRetry('GET', path, () => requestWebWithMetaOnce(path, options));
-  } catch (err) {
-    const url = resolveRequestUrl(path, options.hostOverride);
-    const viaWebView = await readViaWebViewOnChallenge(
-      err,
-      url,
-      options.isAjax
-        ? 'application/json, text/plain, */*'
-        : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      options.timeoutMs,
-    );
-    if (!viaWebView || viaWebView.status < 200 || viaWebView.status >= 300) throw err;
-    const csrf = extractCsrfTokenFromHtml(viaWebView.text);
-    if (csrf) setCsrfToken(csrf);
-    markGuestPageIfSessionLost(viaWebView.text);
-    return {
-      html: viaWebView.text,
-      finalOrigin: resolveTrustedOrigin(viaWebView.url || url),
-    };
-  }
+  const url = resolveRequestUrl(path, options.hostOverride);
+  const accept = options.isAjax
+    ? 'application/json, text/plain, */*'
+    : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+  return runGetWithWebViewRoute(
+    path,
+    () => requestWebWithMetaOnce(path, options),
+    async () => {
+      const viaWebView = await readViaWebView(url, accept, options.timeoutMs);
+      if (!viaWebView || viaWebView.status < 200 || viaWebView.status >= 300) return null;
+      const csrf = extractCsrfTokenFromHtml(viaWebView.text);
+      if (csrf) setCsrfToken(csrf);
+      markGuestPageIfSessionLost(viaWebView.text);
+      return {
+        html: viaWebView.text,
+        finalOrigin: resolveTrustedOrigin(viaWebView.url || url),
+      };
+    },
+  );
 }
 
 /** 已登录状态下却拿到游客版帖子页（「登录或者注册后评论」），说明网页登录已失效。 */
@@ -897,37 +921,42 @@ export async function requestNodeSeekJson<T>(
   options: NodeSeekJsonOptions = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
-  try {
-    return await withSilentChallengeRetry(method, path, () =>
-      requestNodeSeekJsonOnce<T>(path, options),
-    );
-  } catch (err) {
-    // 带签名或自定义请求头的接口不走 WebView 兖底，避免丢失必要的头
-    if (method !== 'GET' || options.signRequest || options.extraHeaders) throw err;
-    const viaWebView = await readViaWebViewOnChallenge(
-      err,
-      resolveRequestUrl(path),
-      'application/json, text/plain, */*',
-      options.timeoutMs,
-    );
-    if (!viaWebView) throw err;
-    if (viaWebView.status === 401) {
-      notifyWebSessionExpired();
-      throw new NodeSeekApiError('请先登录 NodeSeek', 401, 'UNAUTHORIZED');
-    }
-    let parsed: unknown = null;
-    try {
-      parsed = viaWebView.text.trim() ? JSON.parse(viaWebView.text) : null;
-    } catch {
-      throw err;
-    }
-    if (viaWebView.status < 200 || viaWebView.status >= 300) {
-      const msg =
-        parsed && typeof parsed === 'object' ? (parsed as { message?: string }).message : undefined;
-      throw new NodeSeekApiError(msg || `接口请求失败 (${viaWebView.status})`, viaWebView.status, 'API_ERROR');
-    }
-    return parsed as T;
+  // 带签名或自定义请求头的接口不走 WebView 兖底，避免丢失必要的头
+  if (method !== 'GET' || options.signRequest || options.extraHeaders) {
+    return withSilentChallengeRetry(method, path, () => requestNodeSeekJsonOnce<T>(path, options));
   }
+  return runGetWithWebViewRoute<T>(
+    path,
+    () => requestNodeSeekJsonOnce<T>(path, options),
+    async () => {
+      const viaWebView = await readViaWebView(
+        resolveRequestUrl(path),
+        'application/json, text/plain, */*',
+        options.timeoutMs,
+      );
+      if (!viaWebView) return null;
+      if (viaWebView.status === 401) {
+        notifyWebSessionExpired();
+        throw new NodeSeekApiError('请先登录 NodeSeek', 401, 'UNAUTHORIZED');
+      }
+      let parsed: unknown = null;
+      try {
+        parsed = viaWebView.text.trim() ? JSON.parse(viaWebView.text) : null;
+      } catch {
+        return null;
+      }
+      if (viaWebView.status < 200 || viaWebView.status >= 300) {
+        const msg =
+          parsed && typeof parsed === 'object' ? (parsed as { message?: string }).message : undefined;
+        throw new NodeSeekApiError(
+          msg || `接口请求失败 (${viaWebView.status})`,
+          viaWebView.status,
+          'API_ERROR',
+        );
+      }
+      return parsed as T;
+    },
+  );
 }
 
 async function requestNodeSeekJsonOnce<T>(
