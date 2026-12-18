@@ -89,7 +89,10 @@ export function NodeSeekWebActionHost() {
 
   useEffect(() => {
     webSessionCookieRef.current = webSession?.cookie;
-  }, [webSession?.cookie]);
+    // When the user completes `/web-signin` re-authentication, invalidate any previously loaded guest DOM
+    // in the hidden WebView so the next action reloads with the fresh authenticated cookies.
+    loadedUrlRef.current = '';
+  }, [webSession?.cookie, webSession?.loggedInAt]);
 
   const settleLoadWaiters = (
     outcome: { ok: true; url: string } | { ok: false; reason: string; message?: string },

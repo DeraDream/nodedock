@@ -27,6 +27,13 @@ import { promptEulaConsent } from '@/utils/moderationActions';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 const WEBVIEW_ORIGIN_WHITELIST = ['https://*', 'about:*', 'blob:*', 'data:*'];
+const SIGNIN_WEBVIEW_SOURCE = {
+  uri: NODESEEK_SIGNIN_URL,
+  headers: {
+    'Cache-Control': 'no-cache',
+    Pragma: 'no-cache',
+  },
+} as const;
 
 function isCloudflareHost(hostname: string): boolean {
   return hostname === 'challenges.cloudflare.com' || hostname.endsWith('.cloudflare.com');
@@ -159,7 +166,12 @@ export default function WebSigninScreen() {
 
       try {
         await syncWebViewCookies('nodeseek.com');
-        const cookieHeader = await getNativeCookieHeader('nodeseek.com');
+        let cookieHeader = await getNativeCookieHeader('nodeseek.com');
+        if (!/(?:^|;\s*)(?:session|smac)=/i.test(cookieHeader)) {
+          await new Promise((resolve) => setTimeout(resolve, 260));
+          await syncWebViewCookies('nodeseek.com');
+          cookieHeader = await getNativeCookieHeader('nodeseek.com');
+        }
 
         await loginWithWebSession({
           uid: payload.uid,
@@ -325,10 +337,13 @@ export default function WebSigninScreen() {
           ref={(instance) => {
             webViewRef.current = instance;
           }}
-          source={{ uri: NODESEEK_SIGNIN_URL }}
+          source={SIGNIN_WEBVIEW_SOURCE}
           userAgent={WEB_USER_AGENT}
           originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
-          cacheEnabled={false}
+          // CRITICAL: Never set `cacheEnabled={false}` here! On iOS `react-native-webview` (`RNCWebViewImpl.m`),
+          // `cacheEnabled={false}` with `sharedCookiesEnabled` switches WKWebView to `WKWebsiteDataStore.nonPersistentDataStore()`,
+          // causing all login cookies to live in an ephemeral store and get destroyed as soon as WebSigninScreen closes.
+          cacheEnabled
           sharedCookiesEnabled
           thirdPartyCookiesEnabled
           javaScriptEnabled
