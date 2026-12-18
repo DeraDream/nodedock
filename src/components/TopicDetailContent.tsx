@@ -237,7 +237,7 @@ export function TopicDetailContent({
   const thankTopicMutation = useThankTopic(topicId);
   const thankReplyMutation = useThankReply(topicId);
 
-  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
+  const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: async () => {
       const tasks: Promise<unknown>[] = [refetchTopic(), refetchReplies()];
       if (hasWebSession) {
@@ -1142,6 +1142,7 @@ export function TopicDetailContent({
         />
       ) : null}
       <RefreshFeedbackPill
+        refreshing={refreshing}
         feedback={feedback}
         onHidden={clearFeedback}
         topOffset={

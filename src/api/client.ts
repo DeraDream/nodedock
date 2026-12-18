@@ -596,9 +596,10 @@ async function requestWebGetWithFallback(
 /** 已登录状态下却拿到游客版帖子页（「登录或者注册后评论」），说明网页登录已失效。 */
 function markGuestPageIfSessionLost(html: string): void {
   if (!hasWebSession()) return;
-  if (/class="login-notes"[\s\S]{0,200}signIn\.html/i.test(html)) {
-    notifyWebSessionExpired();
-  }
+  if (!/class="login-notes"[\s\S]{0,200}signIn\.html/i.test(html)) return;
+  // 若 SSR `#temp-script` 中仍携带当前已登录用户（例如帖子正文中恰好引用了 login-notes HTML 片段），不误判为掉线
+  if (/"member_id"\s*:\s*[1-9]\d*/.test(html)) return;
+  notifyWebSessionExpired();
 }
 
 export async function requestWebWithMeta(

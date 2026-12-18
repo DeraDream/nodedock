@@ -11,7 +11,11 @@ import {
   type WebActionTask,
 } from '@/services/nodeseekWebActionBridge';
 import { useAuth } from '@/store/AuthProvider';
-import { ensureCookieHeaderInWebView, syncNativeCookiesToWebView, syncWebViewCookies } from '@/utils/cookieBridge';
+import {
+  ensureCookieHeaderInWebView,
+  getCachedNodeSeekCookieHeader,
+  syncWebViewCookies,
+} from '@/utils/cookieBridge';
 
 const WEBVIEW_ORIGIN_WHITELIST = ['https://*', 'about:*', 'blob:*', 'data:*'];
 
@@ -65,6 +69,9 @@ export function NodeSeekWebActionHost() {
   // Never pass 'about:blank' as source.uri on iOS: RNCWebView treats non-http(s) URIs as file URLs
   // and calls WKWebView.loadFileURL, which throws NSInvalidArgumentException.
   const [targetUri, setTargetUri] = useState<string | null>(null);
+  if (!hasWebSession && targetUri !== null) {
+    setTargetUri(null);
+  }
 
   useEffect(() => {
     if (Platform.OS === 'web' || !hasWebSession) return;
@@ -72,11 +79,17 @@ export function NodeSeekWebActionHost() {
   }, [hasWebSession, webSession?.cookie]);
 
   const webViewRef = useRef<WebViewHandle | null>(null);
+  const webSessionCookieRef = useRef<string | undefined>(webSession?.cookie);
   const currentTargetRef = useRef<string>('');
   const loadedUrlRef = useRef<string>('');
   const isLoadingRef = useRef<boolean>(false);
+  const activeWriteCountRef = useRef<number>(0);
   const loadWaitersRef = useRef<Set<LoadWaiter>>(new Set());
   const pendingCallsRef = useRef<Map<string, PendingBridgeCall>>(new Map());
+
+  useEffect(() => {
+    webSessionCookieRef.current = webSession?.cookie;
+  }, [webSession?.cookie]);
 
   const settleLoadWaiters = (
     outcome: { ok: true; url: string } | { ok: false; reason: string; message?: string },
@@ -92,14 +105,14 @@ export function NodeSeekWebActionHost() {
   useEffect(() => {
     if (Platform.OS === 'web' || !hasWebSession) {
       registerNodeSeekWebActionDriver(null);
-      setTargetUri(null);
       currentTargetRef.current = '';
       loadedUrlRef.current = '';
       isLoadingRef.current = false;
+      activeWriteCountRef.current = 0;
       return;
     }
 
-    void syncNativeCookiesToWebView('nodeseek.com').then(() =>
+    void ensureCookieHeaderInWebView('nodeseek.com', webSessionCookieRef.current).then(() =>
       syncWebViewCookies('nodeseek.com'),
     );
 
@@ -144,7 +157,9 @@ export function NodeSeekWebActionHost() {
       isReady: () => true,
       prewarm: (url: string) => {
         if (!isNodeSeekUrl(url)) return;
-        if (pendingCallsRef.current.size > 0 || isLoadingRef.current) return;
+        if (activeWriteCountRef.current > 0 || pendingCallsRef.current.size > 0 || isLoadingRef.current) {
+          return;
+        }
         if (loadedUrlRef.current && stripHash(loadedUrlRef.current) === stripHash(url)) return;
         if (currentTargetRef.current && stripHash(currentTargetRef.current) === stripHash(url)) {
           return;
@@ -154,85 +169,119 @@ export function NodeSeekWebActionHost() {
         setTargetUri(url);
       },
       execute: async (task: WebActionTask): Promise<WebActionBridgeResult> => {
-        const desiredClean = stripHash(task.targetUrl);
-        const loadedClean = loadedUrlRef.current ? stripHash(loadedUrlRef.current) : '';
-
-        const canReuseCurrent =
-          Boolean(webViewRef.current) &&
-          !isLoadingRef.current &&
-          Boolean(loadedClean) &&
-          (loadedClean === desiredClean ||
-            (Boolean(task.reuseAnyNodeSeekPage) && isNodeSeekUrl(loadedUrlRef.current)));
-
-        if (!canReuseCurrent) {
-          let loadOutcome:
-            | { ok: true; url: string }
-            | { ok: false; reason: string; message?: string };
-
-          if (
-            isLoadingRef.current &&
-            currentTargetRef.current &&
-            (stripHash(currentTargetRef.current) === desiredClean ||
-              (Boolean(task.reuseAnyNodeSeekPage) && isNodeSeekUrl(currentTargetRef.current)))
-          ) {
-            loadOutcome = await new Promise((resolve) => {
-              const timer = setTimeout(() => {
-                resolve({
-                  ok: false,
-                  reason: 'page_load_timeout',
-                  message: '页面加载超时，请稍后重试',
-                });
-              }, Math.min(14_000, task.timeoutMs));
-              loadWaitersRef.current.add({ resolve, timer });
-            });
-          } else {
-            loadOutcome = await navigateTo(task.targetUrl, Math.min(14_000, task.timeoutMs));
+        const isReadOnlyShared = Boolean(task.readOnlyShared);
+        if (!isReadOnlyShared) {
+          activeWriteCountRef.current += 1;
+        }
+        try {
+          if (task.forceReload) {
+            await ensureCookieHeaderInWebView(
+              'nodeseek.com',
+              getCachedNodeSeekCookieHeader() || webSessionCookieRef.current,
+            );
           }
 
-          if (!loadOutcome.ok) {
-            return {
-              ok: false,
-              reason: loadOutcome.reason,
-              message: loadOutcome.message,
-            };
+          const desiredClean = stripHash(task.targetUrl);
+          const loadedClean = loadedUrlRef.current ? stripHash(loadedUrlRef.current) : '';
+
+          const canReuseCurrent =
+            !task.forceReload &&
+            Boolean(webViewRef.current) &&
+            !isLoadingRef.current &&
+            Boolean(loadedClean) &&
+            (loadedClean === desiredClean ||
+              (Boolean(task.reuseAnyNodeSeekPage) && isNodeSeekUrl(loadedUrlRef.current)));
+
+          if (!canReuseCurrent) {
+            let loadOutcome:
+              | { ok: true; url: string }
+              | { ok: false; reason: string; message?: string };
+
+            const canWaitOnInFlight =
+              !task.forceReload &&
+              isLoadingRef.current &&
+              Boolean(currentTargetRef.current) &&
+              (stripHash(currentTargetRef.current) === desiredClean ||
+                (Boolean(task.reuseAnyNodeSeekPage) && isNodeSeekUrl(currentTargetRef.current)));
+
+            if (canWaitOnInFlight) {
+              loadOutcome = await new Promise((resolve) => {
+                const timer = setTimeout(() => {
+                  for (const w of loadWaitersRef.current) {
+                    if (w.resolve === resolve) {
+                      loadWaitersRef.current.delete(w);
+                      break;
+                    }
+                  }
+                  resolve({
+                    ok: false,
+                    reason: 'page_load_timeout',
+                    message: '页面加载超时，请稍后重试',
+                  });
+                }, Math.min(14_000, task.timeoutMs));
+                loadWaitersRef.current.add({ resolve, timer });
+              });
+            } else if (isReadOnlyShared && activeWriteCountRef.current > 0) {
+              // Never let a background read-only fetch hijack top-level WebView URL while a write action is running!
+              return {
+                ok: false,
+                reason: 'busy_writing',
+                message: '正在执行交互操作',
+              };
+            } else {
+              loadOutcome = await navigateTo(task.targetUrl, Math.min(14_000, task.timeoutMs));
+            }
+
+            if (!loadOutcome.ok) {
+              return {
+                ok: false,
+                reason: loadOutcome.reason,
+                message: loadOutcome.message,
+              };
+            }
+
+            // Give ES module scripts (Vue / CodeMirror) a brief tick to mount after loadEnd
+            await new Promise((r) => setTimeout(r, 220));
           }
 
-          // Give ES module scripts (Vue / CodeMirror) a brief tick to mount after loadEnd
-          await new Promise((r) => setTimeout(r, 180));
-        }
+          const handle = webViewRef.current;
+          if (!handle) {
+            return { ok: false, reason: 'webview_unavailable', message: '页面环境未就绪' };
+          }
 
-        const handle = webViewRef.current;
-        if (!handle) {
-          return { ok: false, reason: 'webview_unavailable', message: '页面环境未就绪' };
-        }
+          const result = await new Promise<WebActionBridgeResult>((resolve) => {
+            const timer = setTimeout(() => {
+              pendingCallsRef.current.delete(task.requestId);
+              resolve({
+                ok: false,
+                reason: 'submit_timeout',
+                message: '请求响应超时，请稍后重试',
+              });
+            }, task.timeoutMs + 1500);
 
-        const result = await new Promise<WebActionBridgeResult>((resolve) => {
-          const timer = setTimeout(() => {
-            pendingCallsRef.current.delete(task.requestId);
-            resolve({
-              ok: false,
-              reason: 'submit_timeout',
-              message: '请求响应超时，请稍后重试',
+            pendingCallsRef.current.set(task.requestId, {
+              resolve,
+              timer,
+              captureTopFrameNavigation: task.captureTopFrameNavigation,
             });
-          }, task.timeoutMs + 1500);
-
-          pendingCallsRef.current.set(task.requestId, {
-            resolve,
-            timer,
-            captureTopFrameNavigation: task.captureTopFrameNavigation,
+            handle.injectJavaScript(task.buildScript(task.requestId, task.timeoutMs));
           });
-          handle.injectJavaScript(task.buildScript(task.requestId, task.timeoutMs));
-        });
 
-        if (task.refreshAfterSuccess && result.ok && isNodeSeekUrl(task.targetUrl)) {
-          loadedUrlRef.current = '';
-          isLoadingRef.current = true;
-          handle.injectJavaScript(
-            `window.location.replace(${JSON.stringify(task.targetUrl)}); true;`,
-          );
+          if (task.refreshAfterSuccess && result.ok && isNodeSeekUrl(task.targetUrl)) {
+            currentTargetRef.current = task.targetUrl;
+            loadedUrlRef.current = '';
+            isLoadingRef.current = true;
+            handle.injectJavaScript(
+              `window.location.replace(${JSON.stringify(task.targetUrl)}); true;`,
+            );
+          }
+
+          return result;
+        } finally {
+          if (!isReadOnlyShared) {
+            activeWriteCountRef.current = Math.max(0, activeWriteCountRef.current - 1);
+          }
         }
-
-        return result;
       },
     });
 

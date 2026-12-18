@@ -311,6 +311,7 @@ export default function HotListScreen() {
       }
       />
       <RefreshFeedbackPill
+        refreshing={pullToRefresh.refreshing}
         feedback={pullToRefresh.feedback}
         onHidden={pullToRefresh.clearFeedback}
       />

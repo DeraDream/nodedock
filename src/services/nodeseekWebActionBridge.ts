@@ -1,10 +1,16 @@
 import {
+  getWebSession,
+  notifyWebSessionActive,
   notifyWebSessionExpired,
   NodeSeekApiError,
   registerWebViewTextFetcher,
 } from '@/api/client';
 import { DEFAULT_API_HOST, getNodeSeekCategory } from '@/api/config';
-import { syncWebViewCookies } from '@/utils/cookieBridge';
+import {
+  ensureCookieHeaderInWebView,
+  getCachedNodeSeekCookieHeader,
+  syncWebViewCookies,
+} from '@/utils/cookieBridge';
 
 export interface WebActionBridgeResult<T = Record<string, unknown>> {
   ok: boolean;
@@ -18,6 +24,8 @@ export interface WebActionTask {
   requestId: string;
   targetUrl: string;
   reuseAnyNodeSeekPage?: boolean;
+  readOnlyShared?: boolean;
+  forceReload?: boolean;
   captureTopFrameNavigation?: boolean;
   buildScript: (requestId: string, timeoutMs: number) => string;
   timeoutMs: number;
@@ -65,6 +73,33 @@ function enqueueWebAction<T>(fn: () => Promise<T>): Promise<T> {
     () => undefined,
   );
   return next;
+}
+
+/**
+ * 执行写操作并在首次检测到 `login_required` 时尝试从本地已保存会话回补缺失的 WebView Cookie 重试一次，
+ * 避免 WKWebView 进程重建或页面切换竞态导致偶发误报「当前未检测到有效登录态」。
+ */
+async function executeWriteTaskWithSessionRecovery(
+  driver: WebActionHostDriver,
+  buildTask: (requestId: string, forceReload: boolean) => WebActionTask,
+): Promise<WebActionBridgeResult> {
+  const firstResult = await driver.execute(buildTask(nextRequestId(), false));
+  if (firstResult.ok) {
+    notifyWebSessionActive();
+    return firstResult;
+  }
+  if (firstResult.reason === 'login_required' && getWebSession()?.username) {
+    await ensureCookieHeaderInWebView(
+      'nodeseek.com',
+      getCachedNodeSeekCookieHeader() || getWebSession()?.cookie,
+    );
+    const retryResult = await driver.execute(buildTask(nextRequestId(), true));
+    if (retryResult.ok) {
+      notifyWebSessionActive();
+    }
+    return retryResult;
+  }
+  return firstResult;
 }
 
 function throwForBridgeFailure(
@@ -145,9 +180,41 @@ const PAGE_GUARD_JS_SNIPPET = `
       return { blocked: true, reason: 'login_required', message: '登录状态已失效，请重新登录 NodeSeek' };
     }
 
-    const guestSignInLink = document.querySelector('a[href="/signIn.html"], a[href="signIn.html"]');
-    const configUser = window.__config__ && window.__config__.user;
-    if (!configUser && guestSignInLink && !document.querySelector('.user-card a[href^="/space/"]')) {
+    const readTempScriptUser = () => {
+      const tempEl = document.getElementById('temp-script');
+      if (!tempEl || !tempEl.textContent) return null;
+      try {
+        const raw = tempEl.textContent.trim();
+        if (!raw) return null;
+        const jsonStr = raw.startsWith('{')
+          ? raw
+          : decodeURIComponent(
+              Array.prototype.map
+                .call(atob(raw), function (c) {
+                  return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+                })
+                .join('')
+            );
+        const parsed = JSON.parse(jsonStr);
+        return (parsed && parsed.user) || null;
+      } catch (_) {
+        return null;
+      }
+    };
+
+    const configUser = (window.__config__ && window.__config__.user) || readTempScriptUser();
+    const hasLoggedInUser = Boolean(
+      (configUser && (configUser.member_id || configUser.uid || configUser.member_name || configUser.username)) ||
+      document.querySelector('.user-card a[href^="/space/"], #nsk-head a[href^="/space/"], header a[href^="/space/"]')
+    );
+    if (hasLoggedInUser) {
+      return { blocked: false };
+    }
+
+    const guestSignInChrome = document.querySelector(
+      '.login-notes a[href*="signIn.html"], #nsk-head a[href*="signIn.html"], header a[href*="signIn.html"], .user-card a[href*="signIn.html"]'
+    );
+    if (guestSignInChrome) {
       return { blocked: true, reason: 'login_required', message: '当前未检测到有效登录态，请先登录 NodeSeek' };
     }
 
@@ -168,19 +235,20 @@ export async function submitCommentViaWebView(params: {
     throw new NodeSeekApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
   }
 
-  const requestId = nextRequestId();
   const timeoutMs = params.timeoutMs ?? 18_000;
   const targetUrl = `${DEFAULT_API_HOST}/post-${params.topicId}-1`;
-  const serializedRequestId = JSON.stringify(requestId);
   const serializedContent = JSON.stringify(params.content);
 
   const result = await enqueueWebAction(() =>
-    driver.execute({
-      requestId,
+    executeWriteTaskWithSessionRecovery(driver, (reqId, forceReload) => ({
+      requestId: reqId,
       targetUrl,
+      forceReload,
       timeoutMs,
       refreshAfterSuccess: true,
-      buildScript: (_id, budgetMs) => `
+      buildScript: (_id, budgetMs) => {
+        const serializedRequestId = JSON.stringify(reqId);
+        return `
 (function() {
   const requestId = ${serializedRequestId};
   const commentText = ${serializedContent};
@@ -405,8 +473,9 @@ export async function submitCommentViaWebView(params: {
   })();
 })();
 true;
-`,
-    }),
+`;
+      },
+    })),
   );
 
   void syncWebViewCookies('nodeseek.com');
@@ -440,23 +509,24 @@ export async function submitNewDiscussionViaWebView(params: {
   const categoryKey = catMeta?.name ?? (params.category || 'daily');
   const categoryTitle = catMeta?.title ?? categoryKey;
 
-  const requestId = nextRequestId();
   const timeoutMs = params.timeoutMs ?? 22_000;
   const targetUrl = `${DEFAULT_API_HOST}/new-discussion`;
 
-  const sReqId = JSON.stringify(requestId);
   const sTitle = JSON.stringify(params.title.trim());
   const sContent = JSON.stringify(params.content);
   const sCatKey = JSON.stringify(categoryKey);
   const sCatTitle = JSON.stringify(categoryTitle);
 
   const result = await enqueueWebAction(() =>
-    driver.execute({
-      requestId,
+    executeWriteTaskWithSessionRecovery(driver, (reqId, forceReload) => ({
+      requestId: reqId,
       targetUrl,
+      forceReload,
       timeoutMs,
       refreshAfterSuccess: false,
-      buildScript: (_id, budgetMs) => `
+      buildScript: (_id, budgetMs) => {
+        const sReqId = JSON.stringify(reqId);
+        return `
 (function() {
   const requestId = ${sReqId};
   const postTitle = ${sTitle};
@@ -708,8 +778,9 @@ export async function submitNewDiscussionViaWebView(params: {
   })();
 })();
 true;
-`,
-    }),
+`;
+      },
+    })),
   );
 
   void syncWebViewCookies('nodeseek.com');
@@ -758,24 +829,25 @@ export async function fetchNodeSeekJsonViaWebView<T = Record<string, unknown>>(p
     throw new NodeSeekApiError('页面组件尚未就绪', 503, 'API_ERROR');
   }
 
-  const requestId = nextRequestId();
   const timeoutMs = params.timeoutMs ?? 15_000;
   const pagePath = params.pagePath.startsWith('/') ? params.pagePath : `/${params.pagePath}`;
   const targetUrl = `${DEFAULT_API_HOST}${pagePath}`;
 
-  const sReqId = JSON.stringify(requestId);
   const sApiPath = JSON.stringify(params.apiPath);
   const sMethod = JSON.stringify(params.method ?? 'POST');
   const sBody = params.body !== undefined ? JSON.stringify(JSON.stringify(params.body)) : 'null';
 
   const result = await enqueueWebAction(() =>
-    driver.execute({
-      requestId,
+    executeWriteTaskWithSessionRecovery(driver, (reqId, forceReload) => ({
+      requestId: reqId,
       targetUrl,
       reuseAnyNodeSeekPage: params.reuseAnyNodeSeekPage ?? false,
+      forceReload,
       timeoutMs,
       refreshAfterSuccess: false,
-      buildScript: (_id, budgetMs) => `
+      buildScript: (_id, budgetMs) => {
+        const sReqId = JSON.stringify(reqId);
+        return `
 (function() {
   const requestId = ${sReqId};
   const apiPath = ${sApiPath};
@@ -836,8 +908,9 @@ export async function fetchNodeSeekJsonViaWebView<T = Record<string, unknown>>(p
   })();
 })();
 true;
-`,
-    }),
+`;
+      },
+    })),
   );
 
   void syncWebViewCookies('nodeseek.com');
@@ -881,6 +954,7 @@ export async function fetchNodeSeekTextViaWebView(params: {
       requestId,
       targetUrl: `${DEFAULT_API_HOST}/`,
       reuseAnyNodeSeekPage: true,
+      readOnlyShared: true,
       timeoutMs,
       refreshAfterSuccess: false,
       buildScript: (_id, budgetMs) => `

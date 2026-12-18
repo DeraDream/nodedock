@@ -11,7 +11,7 @@ import {
   type RefreshItemKey,
 } from '@/utils/refreshResult';
 
-const DEFAULT_MIN_REFRESH_DURATION_MS = 350;
+const DEFAULT_MIN_REFRESH_DURATION_MS = 480;
 
 export function triggerRefreshStartHaptic(): void {
   if (Platform.OS === 'ios') {
@@ -32,6 +32,8 @@ export interface UsePullToRefreshOptions {
   minDurationMs?: number;
   progressViewOffset?: number;
   successMessage?: string | false;
+  /** Hide UIKit's default 8-spoke wheel on iOS when `RefreshFeedbackPill` renders the floating Qingbo dual-ring spinner. */
+  hideIosNativeSpinner?: boolean;
 }
 
 export interface UsePullToRefreshResult {
@@ -50,6 +52,7 @@ export function usePullToRefresh({
   minDurationMs = DEFAULT_MIN_REFRESH_DURATION_MS,
   progressViewOffset,
   successMessage = '已更新',
+  hideIosNativeSpinner,
 }: UsePullToRefreshOptions): UsePullToRefreshResult {
   const { colors } = useAppTheme();
   const [refreshing, setRefreshing] = useState(false);
@@ -149,19 +152,30 @@ export function usePullToRefresh({
     runRefresh(false);
   }, [runRefresh]);
 
+  const shouldHideIosWheel =
+    Platform.OS === 'ios' && (hideIosNativeSpinner ?? Boolean(getItemIds));
+
   const refreshControl = useMemo<ReactElement<RefreshControlProps> | undefined>(() => {
     if (!enabled) return undefined;
     return (
       <RefreshControl
         refreshing={refreshing}
         onRefresh={handlePullRefresh}
-        tintColor={colors.brand}
+        tintColor={shouldHideIosWheel ? 'transparent' : colors.brand}
         colors={[colors.brand]}
         progressBackgroundColor={colors.card}
         progressViewOffset={progressViewOffset}
       />
     );
-  }, [colors.brand, colors.card, enabled, handlePullRefresh, progressViewOffset, refreshing]);
+  }, [
+    colors.brand,
+    colors.card,
+    enabled,
+    handlePullRefresh,
+    progressViewOffset,
+    refreshing,
+    shouldHideIosWheel,
+  ]);
 
   return {
     refreshing,

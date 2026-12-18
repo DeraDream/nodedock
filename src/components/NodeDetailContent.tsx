@@ -121,7 +121,7 @@ export function NodeDetailContent({
 
   const nodeDisplayTitle = node?.title || nodeName || '节点';
 
-  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
+  const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: async () => {
       const [, topicsResult] = await Promise.allSettled([refetchNode(), refetch()]);
       return topicsResult;
@@ -286,7 +286,7 @@ export function NodeDetailContent({
           />
         }
       />
-      <RefreshFeedbackPill feedback={feedback} onHidden={clearFeedback} />
+      <RefreshFeedbackPill refreshing={refreshing} feedback={feedback} onHidden={clearFeedback} />
     </View>
   );
 

@@ -808,6 +808,7 @@ export default function SearchScreen() {
       )}
       {activePullRefresh ? (
         <RefreshFeedbackPill
+          refreshing={activePullRefresh.refreshing}
           feedback={activePullRefresh.feedback}
           onHidden={activePullRefresh.clearFeedback}
         />

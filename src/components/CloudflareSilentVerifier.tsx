@@ -2,13 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
-import { WEB_USER_AGENT } from '@/api/client';
+import { getWebSession, WEB_USER_AGENT } from '@/api/client';
 import { DEFAULT_API_HOST } from '@/api/config';
 import {
   registerSilentVerifier,
   type SilentVerifyOutcome,
 } from '@/services/cloudflareSilentVerify';
-import { syncNativeCookiesToWebView, syncWebViewCookies } from '@/utils/cookieBridge';
+import { ensureCookieHeaderInWebView, syncWebViewCookies } from '@/utils/cookieBridge';
 
 const VERIFY_TIMEOUT_MS = 15_000;
 const VERIFY_ORIGIN_WHITELIST = ['https://*'];
@@ -86,7 +86,7 @@ export function CloudflareSilentVerifier() {
     registerSilentVerifier(
       () =>
         new Promise<SilentVerifyOutcome>((resolve) => {
-          void syncNativeCookiesToWebView('nodeseek.com').finally(() => {
+          void ensureCookieHeaderInWebView('nodeseek.com', getWebSession()?.cookie).finally(() => {
             resolverRef.current = resolve;
             timerRef.current = setTimeout(() => finish('timeout'), VERIFY_TIMEOUT_MS);
             setSession(Date.now());

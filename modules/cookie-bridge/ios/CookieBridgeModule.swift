@@ -24,12 +24,22 @@ public class CookieBridgeModule: Module {
     AsyncFunction("syncWebViewCookiesToNative") { (domain: String, promise: Promise) in
       Task { @MainActor in
         let normalizedTarget = Self.normalizeDomain(domain)
+        let now = Date()
         let store = WKWebsiteDataStore.default().httpCookieStore
         let cookies = await Self.getAllWebCookies(from: store)
         let sharedStorage = HTTPCookieStorage.shared
         var syncedCount = 0
 
-        for cookie in cookies where Self.matches(cookie: cookie, targetDomain: normalizedTarget) {
+        // Purge expired cookies in HTTPCookieStorage first so stale tokens never linger.
+        for existing in (sharedStorage.cookies ?? [])
+          where Self.matches(cookie: existing, targetDomain: normalizedTarget)
+            && !Self.isCookieAlive(existing, now: now) {
+          sharedStorage.deleteCookie(existing)
+        }
+
+        for cookie in cookies
+          where Self.matches(cookie: cookie, targetDomain: normalizedTarget)
+            && Self.isCookieAlive(cookie, now: now) {
           // Drop stale same-name cookies stored under a different subdomain variant first.
           for stale in (sharedStorage.cookies ?? []) where stale.name == cookie.name
             && stale.domain != cookie.domain
@@ -47,12 +57,22 @@ public class CookieBridgeModule: Module {
     AsyncFunction("syncNativeCookiesToWebView") { (domain: String, promise: Promise) in
       Task { @MainActor in
         let normalizedTarget = Self.normalizeDomain(domain)
+        let now = Date()
         let store = WKWebsiteDataStore.default().httpCookieStore
+        let existingWebCookies = await Self.getAllWebCookies(from: store)
+          .filter { Self.matches(cookie: $0, targetDomain: normalizedTarget) && Self.isCookieAlive($0, now: now) }
+        // WKWebView is the authoritative source for live web sessions and rotated cookies;
+        // only backfill missing cookies and NEVER overwrite a live WebView cookie with an older HTTPCookieStorage copy.
+        var existingNames = Set(existingWebCookies.map { $0.name })
         let cookies = HTTPCookieStorage.shared.cookies ?? []
         var syncedCount = 0
 
-        for cookie in cookies where Self.matches(cookie: cookie, targetDomain: normalizedTarget) {
+        for cookie in cookies
+          where Self.matches(cookie: cookie, targetDomain: normalizedTarget)
+            && Self.isCookieAlive(cookie, now: now)
+            && !existingNames.contains(cookie.name) {
           await Self.setWebCookie(cookie, in: store)
+          existingNames.insert(cookie.name)
           syncedCount += 1
         }
 
@@ -63,15 +83,23 @@ public class CookieBridgeModule: Module {
     AsyncFunction("getCookieHeader") { (domain: String, promise: Promise) in
       Task { @MainActor in
         let normalizedTarget = Self.normalizeDomain(domain)
+        let now = Date()
         let store = WKWebsiteDataStore.default().httpCookieStore
         let webCookies = await Self.getAllWebCookies(from: store)
         let sharedStorage = HTTPCookieStorage.shared
 
         var byName: [String: String] = [:]
-        for cookie in (sharedStorage.cookies ?? []) where Self.matches(cookie: cookie, targetDomain: normalizedTarget) {
-          byName[cookie.name] = cookie.value
+        for cookie in (sharedStorage.cookies ?? [])
+          where Self.matches(cookie: cookie, targetDomain: normalizedTarget) {
+          if Self.isCookieAlive(cookie, now: now) {
+            byName[cookie.name] = cookie.value
+          } else {
+            sharedStorage.deleteCookie(cookie)
+          }
         }
-        for cookie in webCookies where Self.matches(cookie: cookie, targetDomain: normalizedTarget) {
+        for cookie in webCookies
+          where Self.matches(cookie: cookie, targetDomain: normalizedTarget)
+            && Self.isCookieAlive(cookie, now: now) {
           sharedStorage.setCookie(cookie)
           byName[cookie.name] = cookie.value
         }
@@ -522,6 +550,13 @@ public class CookieBridgeModule: Module {
     return cookieDomain == targetDomain
       || cookieDomain.hasSuffix(".\(targetDomain)")
       || targetDomain.hasSuffix(".\(cookieDomain)")
+  }
+
+  private static func isCookieAlive(_ cookie: HTTPCookie, now: Date = Date()) -> Bool {
+    if let expires = cookie.expiresDate {
+      return expires > now
+    }
+    return true
   }
 
   @MainActor

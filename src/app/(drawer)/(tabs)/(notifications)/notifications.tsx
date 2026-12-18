@@ -220,7 +220,7 @@ export default function NotificationsScreen() {
     return listResult;
   }, [hasWebSession, refetch, refetchUnreadCounts]);
 
-  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
+  const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: handleRefresh,
     getItemIds: () => extractQueryDataIds(data),
   });
@@ -372,6 +372,7 @@ export default function NotificationsScreen() {
               }
             />
             <RefreshFeedbackPill
+              refreshing={refreshing}
               feedback={feedback}
               onHidden={clearFeedback}
               followCollapsibleHeader

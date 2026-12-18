@@ -167,7 +167,7 @@ export function NodesListContent({
     return refetch();
   }, [refetch]);
 
-  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
+  const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: handleRefresh,
     getItemIds: () => extractQueryDataIds(allNodes),
   });
@@ -430,7 +430,7 @@ export function NodesListContent({
             />
           }
           />
-          <RefreshFeedbackPill feedback={feedback} onHidden={clearFeedback} />
+          <RefreshFeedbackPill refreshing={refreshing} feedback={feedback} onHidden={clearFeedback} />
         </View>
       )}
     </>

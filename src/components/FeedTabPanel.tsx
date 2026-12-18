@@ -82,7 +82,7 @@ export function FeedTabPanel({
     return feedResult;
   }, [queryClient, refetch]);
 
-  const { refreshControl, feedback, clearFeedback } = usePullToRefresh({
+  const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: handleRefresh,
     getItemIds: () => extractQueryDataIds(data),
   });
@@ -215,7 +215,12 @@ export function FeedTabPanel({
   return (
     <>
       {list}
-      <RefreshFeedbackPill feedback={feedback} onHidden={clearFeedback} followCollapsibleHeader />
+      <RefreshFeedbackPill
+        refreshing={refreshing}
+        feedback={feedback}
+        onHidden={clearFeedback}
+        followCollapsibleHeader
+      />
       {feedUpdates ? (
         <FeedUpdatesBanner count={feedUpdates} onPress={handleShowFeedUpdates} />
       ) : null}
