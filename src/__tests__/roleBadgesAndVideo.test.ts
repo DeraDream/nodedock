@@ -1,4 +1,5 @@
 import { extractAuthorBadgesFromHtml, parseNodeSeekPostPageHtml } from '@/api/parsers';
+import { parseCategoryChipLabel } from '@/utils/categoryChipLabel';
 import { resolveAuthorBadgeVisual } from '@/utils/roleBadges';
 import { isDirectPlayableVideoUrl } from '@/utils/videoPlayer';
 
@@ -68,5 +69,12 @@ describe('Role badges & direct video playback helpers', () => {
     expect(isDirectPlayableVideoUrl('https://cdn.example.com/live/index.m3u8')).toBe(true);
     expect(isDirectPlayableVideoUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(false);
     expect(isDirectPlayableVideoUrl('https://www.nodeseek.com/post-1142882-1')).toBe(false);
+  });
+
+  it('parses unread count badges out of category chip labels cleanly', () => {
+    expect(parseCategoryChipLabel('回复 (3)')).toEqual({ title: '回复', badgeCount: 3 });
+    expect(parseCategoryChipLabel('@我 (12)')).toEqual({ title: '@我', badgeCount: 12 });
+    expect(parseCategoryChipLabel('收藏')).toEqual({ title: '收藏', badgeCount: null });
+    expect(parseCategoryChipLabel('我的主题')).toEqual({ title: '我的主题', badgeCount: null });
   });
 });

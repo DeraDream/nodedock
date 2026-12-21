@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { router, Stack, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { DefaultTabBar, Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
+import { Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import {
   type NotificationItem,
   type NotificationTabCategory,
 } from '@/api';
+import { CategoryChipTabBar } from '@/components/CategoryChipTabBar';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { NotificationRow } from '@/components/NotificationRow';
@@ -263,26 +264,8 @@ export default function NotificationsScreen() {
   });
 
   const renderTabBar = useCallback(
-    (props: TabBarRenderProps) => (
-      <DefaultTabBar
-        {...props}
-        scrollable={false}
-        activeColor={colors.brand}
-        inactiveColor={colors.textSecondary}
-        indicatorColor={colors.brand}
-        indicatorStyle={{
-          height: 2.5,
-          borderRadius: 2,
-        }}
-        style={{
-          backgroundColor: colors.card,
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: colors.divider,
-        }}
-        labelStyle={styles.tabLabel}
-      />
-    ),
-    [colors.brand, colors.textSecondary, colors.card, colors.divider],
+    (props: TabBarRenderProps) => <CategoryChipTabBar {...props} equalDistribution />,
+    [],
   );
 
   if (!isAuthenticated) {

@@ -1,8 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import React, { useCallback, useMemo } from 'react';
-import { Alert, StyleSheet } from 'react-native';
-import { DefaultTabBar, Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
+import { Alert } from 'react-native';
+import { Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
 import type { SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,6 +18,7 @@ import {
   type MemberReplyItem,
   type TopicSummary,
 } from '@/api';
+import { CategoryChipTabBar } from '@/components/CategoryChipTabBar';
 import {
   BrowsingHistoryTab,
   FavoriteNodesTab,
@@ -410,29 +411,9 @@ export function MemberProfileContent({
 
   const renderTabBar = useCallback(
     (props: TabBarRenderProps) => (
-      <DefaultTabBar
-        {...props}
-        scrollable={isSelf}
-        activeColor={colors.brand}
-        inactiveColor={colors.textSecondary}
-        indicatorColor={colors.brand}
-        indicatorStyle={{
-          height: 2.5,
-          borderRadius: 2,
-        }}
-        style={{
-          backgroundColor: colors.card,
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-          overflow: 'hidden',
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: colors.divider,
-        }}
-        tabStyle={isSelf ? styles.selfTabItem : undefined}
-        labelStyle={styles.tabLabel}
-      />
+      <CategoryChipTabBar {...props} equalDistribution={!isSelf} roundedTop />
     ),
-    [isSelf, colors.brand, colors.textSecondary, colors.card, colors.divider],
+    [isSelf],
   );
 
   const topicsLabel = isSelf ? '我的主题' : '主题';

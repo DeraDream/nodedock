@@ -6,7 +6,6 @@ import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
-  DefaultTabBar,
   Tabs,
   useHeaderScrollY,
   type TabBarRenderProps,
@@ -23,6 +22,7 @@ import { AvatarImage } from '@/components/AvatarImage';
 import { FeedTabPanel } from '@/components/FeedTabPanel';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { HotTopicsHeader } from '@/components/HotTopicsHeader';
+import { LiquidGlassTabBar } from '@/components/LiquidGlassTabBar';
 import { SafeScreen } from '@/components/SafeScreen';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useDuo } from '@/hooks/useDuo';
@@ -206,46 +206,9 @@ export function HomeFeedContent({
 
   const renderTabBar = useCallback(
     (props: TabBarRenderProps) => (
-      <View
-        style={[
-          styles.tabBarRow,
-          {
-            backgroundColor: colors.card,
-          },
-        ]}
-      >
-        <View style={styles.tabBarFlex}>
-          <DefaultTabBar
-            {...props}
-            scrollable
-            activeColor={colors.brand}
-            inactiveColor={colors.textSecondary}
-            indicatorColor={colors.brand}
-            indicatorStyle={{
-              height: 2.5,
-              borderRadius: 2,
-            }}
-            style={{ backgroundColor: colors.card, borderBottomWidth: 0 }}
-            tabStyle={styles.tabItem}
-            labelStyle={styles.tabLabel}
-          />
-        </View>
-        <View style={[styles.tabEditDivider, { backgroundColor: colors.divider }]} />
-        <Pressable
-          onPress={handleOpenEditTabs}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel="编辑首页标签"
-          style={({ pressed }) => [
-            styles.tabEditButton,
-            { backgroundColor: colors.card, opacity: pressed ? 0.6 : 1 },
-          ]}
-        >
-          <Ionicons name="options-outline" size={18} color={colors.textSecondary} />
-        </Pressable>
-      </View>
+      <LiquidGlassTabBar {...props} onPressEditTabs={handleOpenEditTabs} />
     ),
-    [colors.brand, colors.textSecondary, colors.card, colors.divider, handleOpenEditTabs],
+    [handleOpenEditTabs],
   );
 
   const feedBody = !isLoaded ? (
