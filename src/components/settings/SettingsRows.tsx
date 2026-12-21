@@ -14,8 +14,35 @@ import {
   lineLimit,
   shapes,
 } from '@expo/ui/swift-ui/modifiers';
+import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
+import { Platform } from 'react-native';
+
+/**
+ * 为基于 SwiftUI `Form` 的 iOS 原生设置页生成系统级透明滚动边缘导航栏配置：
+ * - iOS 26+：完全透明顶栏 + 系统原生 `scrollEdgeEffects` 渐进液态边缘模糊，列表内容直接从标题下方通透滑过；
+ * - 旧版 iOS：`headerTransparent` + 系统 `systemChromeMaterial` 毛玻璃。
+ */
+export function getIosNativeFormScreenOptions(title: string, isDark: boolean) {
+  if (Platform.OS !== 'ios') {
+    return { title };
+  }
+  const hasLiquidGlass = isLiquidGlassAvailable();
+  return {
+    title,
+    headerTransparent: true,
+    headerStyle: { backgroundColor: 'transparent' },
+    headerShadowVisible: false,
+    ...(hasLiquidGlass
+      ? { scrollEdgeEffects: { top: 'automatic' as const } }
+      : {
+          headerBlurEffect: isDark
+            ? ('systemChromeMaterialDark' as const)
+            : ('systemChromeMaterialLight' as const),
+        }),
+  };
+}
 
 export type SFSymbol = NonNullable<React.ComponentProps<typeof Image>['systemName']>;
 

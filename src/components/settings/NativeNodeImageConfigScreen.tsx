@@ -25,6 +25,7 @@ import { Alert, StyleSheet } from 'react-native';
 import { WEB_USER_AGENT } from '@/api';
 import { SafeScreen } from '@/components/SafeScreen';
 import {
+  getIosNativeFormScreenOptions,
   SettingsIcon,
   SettingsIconTitle,
   SettingsLinkRow,
@@ -158,7 +159,7 @@ export function NativeNodeImageConfigScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: 'NodeImage 图床' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('NodeImage 图床', colors.isDark)} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button onPress={() => router.back()}>关闭</Stack.Toolbar.Button>
       </Stack.Toolbar>

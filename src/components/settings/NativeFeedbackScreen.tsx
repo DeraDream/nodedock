@@ -32,6 +32,7 @@ import { Linking, Platform, Share, StyleSheet } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
 import {
+  getIosNativeFormScreenOptions,
   SettingsIconTitle,
   type SFSymbol,
 } from '@/components/settings/SettingsRows';
@@ -343,7 +344,7 @@ export function NativeFeedbackScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '反馈与支持' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('反馈与支持', colors.isDark)} />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
         <Form modifiers={[tint(colors.brand)]}>
           {/* 1. Describe Your Feedback */}

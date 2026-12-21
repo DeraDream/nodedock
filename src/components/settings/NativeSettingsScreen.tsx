@@ -43,6 +43,7 @@ import { getCurrentAppIconAsset } from '@/components/app-icon-picker';
 import { minutesToTodayDate } from '@/components/QuietHoursTimePicker';
 import { SafeScreen } from '@/components/SafeScreen';
 import {
+  getIosNativeFormScreenOptions,
   SettingsIcon,
   SettingsIconTitle,
   SettingsLinkRow,
@@ -362,7 +363,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions(title, colors.isDark)} />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
         <Form modifiers={[tint(colors.brand)]}>
           {/* MARK: 账号 */}

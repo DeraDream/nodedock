@@ -18,7 +18,11 @@ import { Alert, Linking, StyleSheet } from 'react-native';
 
 import { NODESEEK_CATEGORIES } from '@/api';
 import { SafeScreen } from '@/components/SafeScreen';
-import { SettingsIcon, SettingsIconTitle } from '@/components/settings/SettingsRows';
+import {
+  getIosNativeFormScreenOptions,
+  SettingsIcon,
+  SettingsIconTitle,
+} from '@/components/settings/SettingsRows';
 import { disableKeywordAlerts, enableKeywordAlerts } from '@/services/backgroundNotifications';
 import {
   addKeywordAlertKeyword,
@@ -140,7 +144,7 @@ export function NativeKeywordAlertsScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '关键词提醒' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('关键词提醒', colors.isDark)} />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
         <Form modifiers={[tint(colors.brand)]}>
           <Section

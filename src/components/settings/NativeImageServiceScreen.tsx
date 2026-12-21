@@ -29,7 +29,11 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text as RNText, View } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
-import { SettingsIcon, SettingsIconTitle } from '@/components/settings/SettingsRows';
+import {
+  getIosNativeFormScreenOptions,
+  SettingsIcon,
+  SettingsIconTitle,
+} from '@/components/settings/SettingsRows';
 import {
   buildTopicImageUrl,
   IMAGE_SERVICE_FORMAT_NOTES,
@@ -114,7 +118,7 @@ export function NativeImageServiceScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '热议海报封面' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('热议海报封面', colors.isDark)} />
       {enabled && useCustomServer && hasUnsavedChanges ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button

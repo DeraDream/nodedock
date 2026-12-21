@@ -17,7 +17,7 @@ import React from 'react';
 import { Alert, StyleSheet } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
-import { SettingsIcon } from '@/components/settings/SettingsRows';
+import { getIosNativeFormScreenOptions, SettingsIcon } from '@/components/settings/SettingsRows';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { formatDate } from '@/utils/format';
@@ -104,7 +104,7 @@ export function NativeModerationScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '屏蔽管理' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('屏蔽管理', colors.isDark)} />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
         <Form modifiers={[tint(colors.brand)]}>
           <Section

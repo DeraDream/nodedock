@@ -24,7 +24,11 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, StyleSheet, Text as RNText, View } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
-import { SettingsIcon, SettingsIconTitle } from '@/components/settings/SettingsRows';
+import {
+  getIosNativeFormScreenOptions,
+  SettingsIcon,
+  SettingsIconTitle,
+} from '@/components/settings/SettingsRows';
 import { useAuth } from '@/store/AuthProvider';
 import { enforceImageCacheLimit } from '@/services/imageCacheLimit';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
@@ -184,7 +188,7 @@ export function NativeStorageScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '储存空间与缓存' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('储存空间与缓存', colors.isDark)} />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
         <Form modifiers={[tint(colors.brand)]}>
           <Section title="储存空间概览">

@@ -27,6 +27,7 @@ import { StyleSheet, View } from 'react-native';
 import { AvatarImage } from '@/components/AvatarImage';
 import { getCurrentAppIconAsset } from '@/components/app-icon-picker';
 import { SafeScreen } from '@/components/SafeScreen';
+import { getIosNativeFormScreenOptions } from '@/components/settings/SettingsRows';
 import { getCurrentUpdateLabel } from '@/services/appUpdates';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { openExternalUrl } from '@/utils/externalLink';
@@ -126,7 +127,7 @@ export function NativeAboutScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '关于与鸣谢' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('关于与鸣谢', colors.isDark)} />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
         <Form modifiers={[tint(colors.brand)]}>
           {/* 1. Odysseus AboutView Hero Header (AppIcon 72pt + Bold Accent LargeTitle + Footnote Version) */}
