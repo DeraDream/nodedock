@@ -38,6 +38,7 @@ export interface Member {
   avatar?: string;
   created?: number;
   isPro?: boolean;
+  badges?: string[];
   rank?: number;
   coin?: number;
   stardust?: number;
@@ -89,6 +90,7 @@ export interface TopicSummary {
     username: string;
     avatar?: string;
     isPro?: boolean;
+    badges?: string[];
   };
   node?: {
     name: string;
@@ -140,6 +142,7 @@ export interface Reply {
     username: string;
     avatar?: string;
     isPro?: boolean;
+    badges?: string[];
   };
 }
 

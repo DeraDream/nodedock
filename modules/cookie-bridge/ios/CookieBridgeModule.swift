@@ -1,3 +1,5 @@
+import AVFoundation
+import AVKit
 import CryptoKit
 import ExpoModulesCore
 import Foundation
@@ -417,6 +419,67 @@ public class CookieBridgeModule: Module {
           sheet.selectedDetentIdentifier = .large
         }
         presenter.present(nav, animated: true)
+      }
+    }
+
+    AsyncFunction("presentVideoPlayer") {
+      (videoUrl: String, userAgent: String, cookieHeader: String?, promise: Promise) in
+      Task { @MainActor in
+        let trimmed = videoUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else {
+          promise.reject("INVALID_VIDEO_URL", "无效的视频地址")
+          return
+        }
+
+        if let host = url.host?.lowercased(),
+           host == "nodeseek.com" || host.hasSuffix(".nodeseek.com") {
+          _ = await Self.seedCookiesIntoWebStore(domain: "nodeseek.com", cookieHeader: cookieHeader)
+        }
+
+        guard let presenter = Self.topViewController() else {
+          promise.reject("NO_VIEW_CONTROLLER", "无法找到当前页面容器")
+          return
+        }
+
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+        try? AVAudioSession.sharedInstance().setActive(true)
+
+        var assetOptions: [String: Any] = [:]
+        if #available(iOS 16.0, *), !userAgent.isEmpty {
+          assetOptions[AVURLAssetHTTPUserAgentKey] = userAgent
+        }
+
+        var mergedCookies: [HTTPCookie] = HTTPCookieStorage.shared.cookies(for: url) ?? []
+        if let host = url.host?.lowercased() {
+          let webCookies = await Self.getAllWebCookies(from: WKWebsiteDataStore.default().httpCookieStore)
+          var existingKeys = Set(mergedCookies.map { "\($0.domain)|\($0.path)|\($0.name)" })
+          for c in webCookies where Self.matches(cookie: c, targetDomain: host) && Self.isCookieAlive(c, now: Date()) {
+            let key = "\(c.domain)|\(c.path)|\(c.name)"
+            if !existingKeys.contains(key) {
+              existingKeys.insert(key)
+              mergedCookies.append(c)
+            }
+          }
+        }
+        if !mergedCookies.isEmpty {
+          assetOptions[AVURLAssetHTTPCookiesKey] = mergedCookies
+        }
+
+        let asset = AVURLAsset(url: url, options: assetOptions)
+        let playerItem = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: playerItem)
+        let playerVC = NativeInlineAVPlayerViewController()
+        playerVC.player = player
+        playerVC.allowsPictureInPicturePlayback = true
+        playerVC.updatesNowPlayingInfoCenter = true
+        playerVC.modalPresentationStyle = .fullScreen
+
+        presenter.present(playerVC, animated: true) {
+          player.play()
+          promise.resolve(true)
+        }
       }
     }
 
@@ -1601,6 +1664,17 @@ private final class StardustPaymentSheetViewController: UIViewController, WKNavi
       completionHandler(true)
     })
     present(alert, animated: true)
+  }
+}
+
+private final class NativeInlineAVPlayerViewController: AVPlayerViewController {
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed || navigationController?.isBeingDismissed == true {
+      player?.pause()
+      player = nil
+      try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
   }
 }
 //

@@ -17,6 +17,7 @@ import { AvatarImage } from '@/components/AvatarImage';
 import { AccountShortcuts } from '@/components/member-profile/AccountShortcuts';
 import { ProfileCoverPattern } from '@/components/member-profile/ProfileCoverPattern';
 import { ProBadge } from '@/components/ProBadge';
+import { RoleBadges } from '@/components/RoleBadges';
 import { typography, type AppColors } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import type { ProfileCoverPreset } from '@/utils/profileCoverTheme';
@@ -143,6 +144,11 @@ export function ProfileHeaderCard({
               {member?.username ?? username ?? (isLoadingMember ? '加载中...' : 'NodeSeek 用户')}
             </Text>
             {member?.isPro ? <ProBadge /> : null}
+            <RoleBadges
+              badges={member?.badges}
+              skipPro={Boolean(member?.isPro)}
+              onCover
+            />
             {isSelf && rank > 0 ? (
               <View style={styles.levelPill}>
                 <Text style={styles.levelPillText} allowFontScaling={false}>

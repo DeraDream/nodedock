@@ -123,11 +123,17 @@ export function trimTopicForSnapshot(topic: unknown): TopicSummary | null {
     if (username) {
       const memberId = finiteNumber(candidate.member.id);
       const avatar = optionalNonEmptyString(candidate.member.avatar);
+      const badges = Array.isArray(candidate.member.badges)
+        ? candidate.member.badges.filter(
+            (b): b is string => typeof b === 'string' && b.trim().length > 0,
+          )
+        : undefined;
       member = {
         username,
         ...(memberId !== undefined ? { id: memberId } : {}),
         ...(avatar ? { avatar } : {}),
         ...(candidate.member.isPro === true ? { isPro: true } : {}),
+        ...(badges && badges.length > 0 ? { badges } : {}),
       };
     }
   }

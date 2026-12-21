@@ -57,6 +57,7 @@ import {
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
 import { extractStardustReceipts, stripStardustMarkers } from '@/utils/stardustMarker';
+import { openNativeOrFallbackVideo } from '@/utils/videoPlayer';
 import { extractVoteIds, stripVoteMarkers } from '@/utils/voteMarker';
 
 export type { RichContentProps };
@@ -466,7 +467,7 @@ function InlineVideoAttachmentCard({ uri }: { uri: string }) {
         onPress={() => {
           if (Date.now() < cooldownRef.current) return;
           void Haptics.selectionAsync();
-          openRichContentLink(uri);
+          void openNativeOrFallbackVideo(uri);
         }}
         accessibilityRole="button"
         accessibilityLabel={`播放视频 ${fileName}，长按可保存到相册`}
@@ -487,7 +488,7 @@ function InlineVideoAttachmentCard({ uri }: { uri: string }) {
             {fileName}
           </Text>
           <Text style={[typography.metadata, { color: colors.textSecondary }]} numberOfLines={1}>
-            点击播放 · 按住可保存视频到相册
+            点击直接播放 · 按住可保存视频到相册
           </Text>
         </View>
         <Ionicons name="film-outline" size={18} color={colors.textTertiary} />

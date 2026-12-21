@@ -9,6 +9,7 @@ import { AvatarImage } from '@/components/AvatarImage';
 import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
 import { ProBadge } from '@/components/ProBadge';
 import { RichContent } from '@/components/RichContent';
+import { RoleBadges } from '@/components/RoleBadges';
 import type { ReplyDisplayMode } from '@/theme/ThemeProvider';
 import type { AppColors, AppTypography } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
@@ -78,6 +79,10 @@ export function TopicHeader({
                 {topic.member?.username ?? '匿名'}
               </Text>
               {topic.member?.isPro ? <ProBadge /> : null}
+              <RoleBadges
+                badges={topic.member?.badges}
+                skipPro={Boolean(topic.member?.isPro)}
+              />
             </View>
             <Text style={[typography.metadata, { color: colors.textSecondary }]}>
               {topic.created ? `${formatRelativeTime(topic.created)} • ` : ''}

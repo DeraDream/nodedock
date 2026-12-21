@@ -130,6 +130,7 @@ export interface NodeSeekTempScriptUser {
   fans?: number;
   collectionCount?: number;
   avatar?: string;
+  roles?: (string | { name?: string; title?: string })[];
   unViewedCount?: {
     message?: number;
     atMe?: number;
@@ -151,7 +152,8 @@ export interface NodeSeekTempScriptComment {
     profile?: string;
     isOp?: boolean;
     isMe?: boolean;
-    roles?: string[];
+    isAdmin?: boolean;
+    roles?: (string | { name?: string; title?: string })[];
   };
   time?: {
     createdDate?: string;
@@ -841,6 +843,7 @@ export function parseNodeSeekPostListHtml(
         id: uid,
         username,
         avatar: normalizeAvatarUrl(avatarMatch?.[1] ?? (uid ? `/avatar/${uid}.png` : undefined)),
+        badges: extractAuthorBadgesFromHtml(block),
       },
       node,
     });
@@ -963,12 +966,106 @@ export interface ParsedNodeSeekPostPage {
   };
 }
 
+const AUTHOR_BADGE_TAG_REGEX =
+  /<(?:span|a|div|em|strong)\b([^>]*\bclass=["'][^"']*\b(?:nsk-badge|role-tag)\b[^"']*["'][^>]*)>([\s\S]*?)<\/(?:span|a|div|em|strong)>/gi;
+
+const IGNORED_BADGE_CLASSES_REGEX = /\b(?:hot-badge|is-poster|pined-comment-badge)\b/i;
+
+function normalizeRoleBadgeToken(raw: string): string | null {
+  const cleaned = stripHtml(raw).replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (lower === '楼主' || lower === 'op' || lower === '热' || lower === '置顶') {
+    return null;
+  }
+  switch (lower) {
+    case 'admin':
+    case 'administrator':
+      return '管理';
+    case 'superadmin':
+      return '超管';
+    case 'mod':
+    case 'moderator':
+      return '版主';
+    case 'dev':
+    case 'developer':
+      return 'DEV';
+    case 'sponsor':
+      return '赞助';
+    case 'vendor':
+    case 'merchant':
+      return '商家';
+    case 'channel':
+      return '频道';
+    case 'bot':
+      return 'BOT';
+    default:
+      return cleaned;
+  }
+}
+
+export function extractAuthorBadgesFromHtml(
+  htmlSnippet?: string | null,
+  rawRoles?: unknown,
+  isAdmin?: boolean,
+): string[] | undefined {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushBadge = (candidate: string | null) => {
+    if (!candidate) return;
+    const dedupKey = candidate.toUpperCase();
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+    out.push(candidate);
+  };
+
+  if (isAdmin) {
+    pushBadge('管理');
+  }
+
+  if (Array.isArray(rawRoles)) {
+    for (const entry of rawRoles) {
+      if (typeof entry === 'string') {
+        pushBadge(normalizeRoleBadgeToken(entry));
+      } else if (entry && typeof entry === 'object') {
+        const obj = entry as { title?: unknown; name?: unknown };
+        const text =
+          typeof obj.title === 'string'
+            ? obj.title
+            : typeof obj.name === 'string'
+              ? obj.name
+              : '';
+        pushBadge(normalizeRoleBadgeToken(text));
+      }
+    }
+  }
+
+  if (htmlSnippet) {
+    // 优先截取头部作者信息栏（排除正文 <article class="post-content"> 避免误匹配正文标签）
+    const articleIdx = htmlSnippet.search(/<article\b[^>]*\bpost-content\b/i);
+    const headerScope = articleIdx > 0 ? htmlSnippet.slice(0, articleIdx) : htmlSnippet;
+    AUTHOR_BADGE_TAG_REGEX.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = AUTHOR_BADGE_TAG_REGEX.exec(headerScope)) !== null) {
+      const attrs = match[1] ?? '';
+      if (IGNORED_BADGE_CLASSES_REGEX.test(attrs)) continue;
+      pushBadge(normalizeRoleBadgeToken(match[2] ?? ''));
+    }
+  }
+
+  return out.length > 0 ? out : undefined;
+}
+
 function extractRenderedArticlesByCommentId(html: string): {
   byCommentId: Map<number, string>;
   byFloor: Map<number, string>;
+  badgesByCommentId: Map<number, string[]>;
+  badgesByFloor: Map<number, string[]>;
 } {
   const byCommentId = new Map<number, string>();
   const byFloor = new Map<number, string>();
+  const badgesByCommentId = new Map<number, string[]>();
+  const badgesByFloor = new Map<number, string[]>();
 
   const divItems = extractBalancedElements(
     html,
@@ -984,6 +1081,16 @@ function extractRenderedArticlesByCommentId(html: string): {
   for (const item of [...divItems, ...liItems]) {
     const commentIdMatch = item.attrs.match(/\bdata-comment-id=["'](\d+)["']/i);
     const floorIdMatch = item.attrs.match(/\bid=["'](\d+)["']/i);
+    const badges = extractAuthorBadgesFromHtml(item.innerHtml);
+    if (badges) {
+      if (commentIdMatch) {
+        badgesByCommentId.set(Number(commentIdMatch[1]), badges);
+      }
+      if (floorIdMatch) {
+        badgesByFloor.set(Number(floorIdMatch[1]), badges);
+      }
+    }
+
     const articles = extractBalancedElements(
       item.innerHtml,
       'article',
@@ -1001,7 +1108,7 @@ function extractRenderedArticlesByCommentId(html: string): {
     }
   }
 
-  return { byCommentId, byFloor };
+  return { byCommentId, byFloor, badgesByCommentId, badgesByFloor };
 }
 
 /**
@@ -1015,7 +1122,8 @@ export function parseNodeSeekPostPageHtml(
 ): ParsedNodeSeekPostPage {
   const tempRoot = parseNodeSeekTempScript(html);
   const postData = tempRoot?.postData;
-  const { byCommentId, byFloor } = extractRenderedArticlesByCommentId(html);
+  const { byCommentId, byFloor, badgesByCommentId, badgesByFloor } =
+    extractRenderedArticlesByCommentId(html);
 
   const restrictedMessage = parseMessageFromHtml(html);
 
@@ -1071,6 +1179,13 @@ export function parseNodeSeekPostPageHtml(
         replyThanksMap[commentId] = totalThanks;
       }
 
+      const domBadges = badgesByCommentId.get(commentId) ?? badgesByFloor.get(floor);
+      const mergedBadges = extractAuthorBadgesFromHtml(
+        undefined,
+        [...(c.poster?.roles ?? []), ...(domBadges ?? [])],
+        c.poster?.isAdmin,
+      );
+
       return {
         id: commentId,
         floor,
@@ -1091,12 +1206,14 @@ export function parseNodeSeekPostPageHtml(
         isHot: Boolean(c.hot),
         isPinned: Boolean(c.pined),
         signature: c.signature ? stripHtml(c.signature) : undefined,
+        badges: mergedBadges,
         member: {
           id: uid,
           username: c.poster?.name || (uid ? `uid_${uid}` : 'NodeSeek'),
           avatar: normalizeAvatarUrl(
             c.poster?.avatar ?? (uid ? `/avatar/${uid}.png` : undefined),
           ),
+          badges: mergedBadges,
         },
       };
     });
@@ -1139,6 +1256,16 @@ export function parseNodeSeekPostPageHtml(
         id: opUid,
         username: opName,
         avatar: opAvatar,
+        badges: extractAuthorBadgesFromHtml(
+          undefined,
+          [
+            ...(opComment?.poster?.roles ?? []),
+            ...((mainCommentId ? badgesByCommentId.get(mainCommentId) : undefined) ??
+              badgesByFloor.get(0) ??
+              []),
+          ],
+          opComment?.poster?.isAdmin,
+        ),
       },
       node,
     };
@@ -1233,6 +1360,11 @@ export function parseNodeSeekPostPageHtml(
     const isHot = /\bhot-badge\b/.test(li.innerHtml);
     const rendered = byCommentId.get(cid) ?? byFloor.get(floor) ?? '';
 
+    const replyBadges =
+      badgesByCommentId.get(cid) ??
+      badgesByFloor.get(floor) ??
+      extractAuthorBadgesFromHtml(li.innerHtml);
+
     return {
       id: cid,
       floor,
@@ -1243,12 +1375,14 @@ export function parseNodeSeekPostPageHtml(
       thanked: false,
       isPoster,
       isHot,
+      badges: replyBadges,
       member: {
         id: uid,
         username: stripHtml(authorMatch?.[1]) || (uid ? `uid_${uid}` : 'NodeSeek'),
         avatar: normalizeAvatarUrl(
           avatarMatch?.[1] ?? (uid ? `/avatar/${uid}.png` : undefined),
         ),
+        badges: replyBadges,
       },
     };
   });
@@ -1398,6 +1532,7 @@ export function parseNodeSeekMemberFromSpaceHtml(
       nComment: tempRoot.user.nComment,
       follows: tempRoot.user.follows,
       fans: tempRoot.user.fans,
+      badges: extractAuthorBadgesFromHtml(html, tempRoot.user.roles, tempRoot.user.isAdmin),
     };
   }
 
@@ -1428,6 +1563,11 @@ export function parseNodeSeekMemberFromSpaceHtml(
       rank,
       coin,
       stardust,
+      badges: extractAuthorBadgesFromHtml(
+        html,
+        candidateObj.roles,
+        Boolean(candidateObj.isAdmin),
+      ),
     };
   }
 
@@ -1454,5 +1594,6 @@ export function parseNodeSeekMemberFromSpaceHtml(
     id: uid,
     username: resolvedName,
     avatar: uid ? `${DEFAULT_API_HOST}/avatar/${uid}.png` : undefined,
+    badges: extractAuthorBadgesFromHtml(html),
   };
 }

@@ -8,6 +8,7 @@ import { stripHtml, type TopicSummary } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { HighlightedTitle } from '@/components/HighlightedTitle';
 import { ProBadge } from '@/components/ProBadge';
+import { RoleBadges } from '@/components/RoleBadges';
 import { useIsTopicRead } from '@/store/BrowsingHistoryProvider';
 import { useAppTheme, type ViewMode } from '@/theme/ThemeProvider';
 import { radius, spacing, type AppTypography } from '@/theme/tokens';
@@ -121,6 +122,10 @@ export function TopicCard({
             {topic.member?.username ?? '匿名'}
           </Text>
           {topic.member?.isPro ? <ProBadge /> : null}
+          <RoleBadges
+            badges={topic.member?.badges}
+            skipPro={Boolean(topic.member?.isPro)}
+          />
         </Pressable>
 
         {timeLabel ? (

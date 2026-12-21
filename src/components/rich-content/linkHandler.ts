@@ -5,6 +5,7 @@ import { DEFAULT_API_HOST } from '@/api/config';
 import { openExternalUrl } from '@/utils/externalLink';
 import { parseStardustReceiptUrl } from '@/utils/stardustMarker';
 import { openStardustPaymentFlow } from '@/utils/stardustPayment';
+import { isDirectPlayableVideoUrl, openNativeOrFallbackVideo } from '@/utils/videoPlayer';
 
 function safeDecodeURIComponent(value: string): string | null {
   try {
@@ -123,5 +124,11 @@ export function openRichContentLink(url: string) {
     trimmed.startsWith('/') && !trimmed.startsWith('//')
       ? `${DEFAULT_API_HOST}${trimmed}`
       : trimmed;
+
+  if (isDirectPlayableVideoUrl(resolvedUrl)) {
+    void openNativeOrFallbackVideo(resolvedUrl);
+    return;
+  }
+
   void openExternalUrl(resolvedUrl);
 }

@@ -5,6 +5,7 @@ import {
   canNativeUploadNodeImage,
   canPresentNativeNodeImageAuth,
   canPresentNativeStardustPayment,
+  canPresentNativeVideoPlayer,
   clearBridgedCookies as rawClearBridgedCookies,
   clearNativeSeekMailData,
   dismissNativeLaunchAnimation,
@@ -27,6 +28,7 @@ import {
   presentNativeNodeImageAuth,
   presentNativeSeekMail,
   presentNativeStardustPayment,
+  presentNativeVideoPlayer,
   replayNativeLaunchAnimation,
   requestNativeStoreReview,
   setNativeBlurInAppSwitcher,
@@ -44,6 +46,7 @@ import {
   type NativeRenderedAnsiTerminalResult,
   type NativeSeekMailState,
   type PresentNativeStardustPaymentParams,
+  type PresentNativeVideoPlayerParams,
   type PrivacyLockGracePeriod,
 } from '../../modules/cookie-bridge';
 
@@ -54,6 +57,7 @@ export {
   canNativeUploadNodeImage,
   canPresentNativeNodeImageAuth,
   canPresentNativeStardustPayment,
+  canPresentNativeVideoPlayer,
   clearNativeSeekMailData,
   dismissNativeLaunchAnimation,
   ensureCookieHeaderInWebView,
@@ -74,6 +78,7 @@ export {
   presentNativeNodeImageAuth,
   presentNativeSeekMail,
   presentNativeStardustPayment,
+  presentNativeVideoPlayer,
   replayNativeLaunchAnimation,
   requestNativeStoreReview,
   setNativeBlurInAppSwitcher,
@@ -90,6 +95,7 @@ export {
   type NativeRenderedAnsiTerminalResult,
   type NativeSeekMailState,
   type PresentNativeStardustPaymentParams,
+  type PresentNativeVideoPlayerParams,
   type PrivacyLockGracePeriod,
 };
 

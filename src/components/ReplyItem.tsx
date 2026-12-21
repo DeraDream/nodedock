@@ -10,6 +10,7 @@ import { DrumstickIcon } from '@/components/DrumstickIcon';
 import { ProBadge } from '@/components/ProBadge';
 import { ReplyMoreMenu } from '@/components/ReplyMoreMenu';
 import { RichContent } from '@/components/RichContent';
+import { RoleBadges } from '@/components/RoleBadges';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
@@ -250,6 +251,10 @@ function ReplyItemBody({
                 {reply.member.username}
               </Text>
               {reply.member.isPro ? <ProBadge /> : null}
+              <RoleBadges
+                badges={reply.member.badges ?? reply.badges}
+                skipPro={Boolean(reply.member.isPro)}
+              />
             </Pressable>
 
             {isOp ? (
@@ -496,6 +501,10 @@ function ReplyItemBody({
               {reply.member.username}
             </Text>
             {reply.member.isPro ? <ProBadge /> : null}
+            <RoleBadges
+              badges={reply.member.badges ?? reply.badges}
+              skipPro={Boolean(reply.member.isPro)}
+            />
           </Pressable>
 
           {isOp ? (

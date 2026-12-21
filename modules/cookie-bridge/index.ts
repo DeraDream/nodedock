@@ -69,6 +69,11 @@ interface CookieBridgeNativeModule {
     userAgent: string,
     cookieHeader?: string | null,
   ): Promise<boolean>;
+  presentVideoPlayer?(
+    videoUrl: string,
+    userAgent: string,
+    cookieHeader?: string | null,
+  ): Promise<boolean>;
   uploadNodeImage?(
     fileUri: string,
     fileName: string,
@@ -226,6 +231,31 @@ export async function presentNativeStardustPayment(
       params.paymentUrl,
       params.memberId,
       params.refId,
+      params.userAgent,
+      params.cookieHeader ?? null,
+    ),
+  );
+}
+
+export interface PresentNativeVideoPlayerParams {
+  url: string;
+  userAgent: string;
+  cookieHeader?: string | null;
+}
+
+export function canPresentNativeVideoPlayer(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.presentVideoPlayer === 'function';
+}
+
+export async function presentNativeVideoPlayer(
+  params: PresentNativeVideoPlayerParams,
+): Promise<boolean> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.presentVideoPlayer !== 'function') {
+    return false;
+  }
+  return Boolean(
+    await nativeModule.presentVideoPlayer(
+      params.url,
       params.userAgent,
       params.cookieHeader ?? null,
     ),
