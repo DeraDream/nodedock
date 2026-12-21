@@ -28,6 +28,7 @@ import { ProfileHeaderCard } from '@/components/member-profile/ProfileHeaderCard
 import { styles } from '@/components/member-profile/styles';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import type { OpenTopicOptions } from '@/hooks/useSplitTopicPane';
 import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistory, type BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
 import { useModeration } from '@/store/ModerationProvider';
@@ -47,7 +48,7 @@ export interface MemberProfileContentProps {
   onRefreshMember: () => void | Promise<unknown>;
   isSelf?: boolean;
   /** 自定义打开帖子的方式（双栏里在右栏打开）；不传则照旧推入帖子页。 */
-  onOpenTopic?: (topic: TopicSummary | number) => void;
+  onOpenTopic?: (topic: TopicSummary | number, options?: OpenTopicOptions) => void;
   /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
   selectedTopicId?: number | null;
 }
@@ -297,7 +298,7 @@ export function MemberProfileContent({
   }, []);
 
   const handleOpenReplyTopic = useCallback(
-    (item: MemberReplyItem) => handleOpenTopic(item.topicId),
+    (item: MemberReplyItem) => handleOpenTopic(item.topicId, { floor: item.floor }),
     [handleOpenTopic],
   );
 

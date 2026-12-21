@@ -50,6 +50,7 @@ export function useFloorJump({
   const pendingJumpRef = useRef<PendingJump | null>(null);
   const lastFetchAtRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestFrameRef = useRef<number | null>(null);
   const snapTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const settledSeqRef = useRef(0);
   const [settled, setSettled] = useState<JumpSettled | null>(null);
@@ -73,6 +74,10 @@ export function useFloorJump({
     pendingJumpRef.current = null;
     lastFetchAtRef.current = 0;
     return () => {
+      if (requestFrameRef.current !== null) {
+        cancelAnimationFrame(requestFrameRef.current);
+        requestFrameRef.current = null;
+      }
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
       clearSnapTimers();
@@ -129,7 +134,8 @@ export function useFloorJump({
       case 'scroll': {
         const targetIndex = step.index;
         const target = displayRows[targetIndex];
-        const shouldAnimate = pending.reason === 'user' || pending.reason === 'restore';
+        const shouldAnimate =
+          pending.reason === 'user' || pending.reason === 'restore' || pending.reason === 'reply';
         settle('found');
         clearSnapTimers();
         listRef.current?.scrollToIndex({
@@ -154,7 +160,7 @@ export function useFloorJump({
         flashHighlightReply(target.reply.id);
         if (pending.reason === 'restore' || pending.reason === 'auto-restore') {
           toastSuccess(`已回到上次读到的 #${target.floor}`, { iosIcon: 'bookmark.fill' });
-        } else if (target.floor !== pending.floor) {
+        } else if (pending.reason !== 'reply' && target.floor !== pending.floor) {
           toastSuccess(
             opOnly
               ? `已跳到楼主的 #${target.floor}`
@@ -192,6 +198,31 @@ export function useFloorJump({
           );
           return;
         }
+        if (pending.reason === 'reply') {
+          if (last) {
+            const lastIndex = displayRows.length - 1;
+            clearSnapTimers();
+            listRef.current?.scrollToIndex({
+              index: lastIndex,
+              animated: true,
+              viewPosition: 0,
+              viewOffset: topOffset,
+            });
+            snapTimersRef.current = [360].map((delayMs) =>
+              setTimeout(() => {
+                if (pendingJumpRef.current) return;
+                listRef.current?.scrollToIndex({
+                  index: lastIndex,
+                  animated: false,
+                  viewPosition: 0,
+                  viewOffset: topOffset,
+                });
+              }, delayMs),
+            );
+            flashHighlightReply(last.reply.id);
+          }
+          return;
+        }
         if (pending.reason === 'user') {
           if (last) {
             listRef.current?.scrollToIndex({
@@ -225,16 +256,34 @@ export function useFloorJump({
 
   useEffect(() => {
     if (!pendingJumpRef.current) return;
-    const frame = requestAnimationFrame(resolvePendingJump);
-    return () => cancelAnimationFrame(frame);
+    if (requestFrameRef.current !== null) {
+      cancelAnimationFrame(requestFrameRef.current);
+    }
+    const frame = requestAnimationFrame(() => {
+      requestFrameRef.current = null;
+      resolvePendingJump();
+    });
+    requestFrameRef.current = frame;
+    return () => {
+      cancelAnimationFrame(frame);
+      if (requestFrameRef.current === frame) {
+        requestFrameRef.current = null;
+      }
+    };
   }, [resolvePendingJump, retryTick]);
 
   const requestJumpToFloor = useCallback(
     (floor: number, reason: JumpReason) => {
       clearSnapTimers();
+      if (requestFrameRef.current !== null) {
+        cancelAnimationFrame(requestFrameRef.current);
+      }
       pendingJumpRef.current = { floor, reason, fetches: 0 };
       setActiveJump({ floor, reason, fetches: 0 });
-      requestAnimationFrame(resolvePendingJump);
+      requestFrameRef.current = requestAnimationFrame(() => {
+        requestFrameRef.current = null;
+        resolvePendingJump();
+      });
     },
     [clearSnapTimers, resolvePendingJump],
   );

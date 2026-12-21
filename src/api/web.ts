@@ -624,6 +624,7 @@ export const web = {
     async reply(topicId: number, content: string): Promise<Reply> {
       const refererPath = `/post-${topicId}-1`;
       let newCommentId: number | undefined;
+      let newFloor: number | undefined;
 
       if (isNodeSeekWebActionHostMounted()) {
         const submitted = await submitCommentViaWebView({
@@ -631,6 +632,7 @@ export const web = {
           content,
         });
         newCommentId = submitted.commentId;
+        newFloor = submitted.floor;
       } else {
         const csrf = await ensureCsrfToken(refererPath);
         const res = await requestNodeSeekJson<{
@@ -639,6 +641,8 @@ export const web = {
           msg?: string;
           error?: string;
           commentId?: number;
+          floor?: number;
+          floor_id?: number;
         }>('/api/content/new-comment', {
           method: 'POST',
           refererPath,
@@ -658,6 +662,10 @@ export const web = {
           );
         }
         newCommentId = res?.commentId ? Number(res.commentId) : undefined;
+        const rawFloor = res?.floor ?? res?.floor_id;
+        if (typeof rawFloor === 'number' && Number.isFinite(rawFloor) && rawFloor > 0) {
+          newFloor = Math.floor(rawFloor);
+        }
       }
 
       invalidatePostPageCache(topicId);
@@ -666,6 +674,7 @@ export const web = {
 
       return {
         id: Number(newCommentId || Date.now()),
+        floor: newFloor,
         content: cleanNodeSeekMarkdown(content),
         rawMarkdown: content,
         isMe: true,

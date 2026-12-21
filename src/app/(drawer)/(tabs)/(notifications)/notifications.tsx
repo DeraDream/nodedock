@@ -188,7 +188,7 @@ export default function NotificationsScreen() {
         markOneMutation.mutate(item);
       }
       if (item.topicId) {
-        openTopic(item.topicId);
+        openTopic(item.topicId, { floor: item.floor });
         return;
       }
       if (item.tab === 'message') {

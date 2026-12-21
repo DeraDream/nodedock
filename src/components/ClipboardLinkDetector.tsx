@@ -88,7 +88,11 @@ export function ClipboardLinkDetector() {
         return;
       }
       void Haptics.selectionAsync();
-      router.push({ pathname: '/topic/[id]', params: { id: String(link.topicId) } });
+      const params: { id: string; floor?: string } = { id: String(link.topicId) };
+      if (link.floor && link.floor > 0) {
+        params.floor = String(link.floor);
+      }
+      router.push({ pathname: '/topic/[id]', params });
     },
     [hide],
   );

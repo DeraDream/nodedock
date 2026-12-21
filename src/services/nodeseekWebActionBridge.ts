@@ -229,7 +229,7 @@ export async function submitCommentViaWebView(params: {
   topicId: number;
   content: string;
   timeoutMs?: number;
-}): Promise<{ commentId?: number; message?: string | null }> {
+}): Promise<{ commentId?: number; floor?: number; message?: string | null }> {
   const driver = activeDriver;
   if (!driver?.isReady()) {
     throw new NodeSeekApiError('页面组件尚未就绪，请稍后重试', 503, 'API_ERROR');
@@ -485,8 +485,11 @@ true;
   }
 
   const rawCommentId = result.data?.commentId ?? result.data?.id;
+  const rawFloor = result.data?.floor ?? result.data?.floor_id ?? result.data?.floorIndex;
+  const parsedFloor = rawFloor !== undefined && rawFloor !== null ? Number(rawFloor) : NaN;
   return {
     commentId: rawCommentId ? Number(rawCommentId) : undefined,
+    floor: Number.isFinite(parsedFloor) && parsedFloor > 0 ? Math.floor(parsedFloor) : undefined,
     message: result.message,
   };
 }

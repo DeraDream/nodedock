@@ -13,7 +13,14 @@ function safeDecodeURIComponent(value: string): string | null {
   }
 }
 
-function tryOpenNodeSeekPath(pathname: string, search = ''): boolean {
+function parseHashFloor(hash = ''): string | undefined {
+  const cleaned = hash.replace(/^#/, '').trim();
+  if (!/^\d{1,6}$/.test(cleaned)) return undefined;
+  const floor = Number(cleaned);
+  return floor > 0 ? String(floor) : undefined;
+}
+
+function tryOpenNodeSeekPath(pathname: string, search = '', hash = ''): boolean {
   // NodeSeek external jump redirect: /jump?to=https%3A%2F%2F...
   if (pathname === '/jump' && search) {
     const params = new URLSearchParams(search);
@@ -29,7 +36,10 @@ function tryOpenNodeSeekPath(pathname: string, search = ''): boolean {
     pathname.match(/^\/post-(\d+)(?:-\d+)?(?:\/|$)/i) ??
     pathname.match(/^\/(?:post|t)\/(\d+)(?:\/|$)/i);
   if (topicMatch) {
-    router.push({ pathname: '/topic/[id]', params: { id: topicMatch[1] } });
+    const floor = parseHashFloor(hash);
+    const params: { id: string; floor?: string } = { id: topicMatch[1] };
+    if (floor) params.floor = floor;
+    router.push({ pathname: '/topic/[id]', params });
     return true;
   }
 
@@ -65,10 +75,13 @@ function tryOpenNodeSeekPath(pathname: string, search = ''): boolean {
 function tryOpenNodeSeekInternalUrl(url: string): boolean {
   const trimmed = url.trim();
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    const qIdx = trimmed.indexOf('?');
-    const pathname = qIdx >= 0 ? trimmed.slice(0, qIdx) : trimmed;
-    const search = qIdx >= 0 ? trimmed.slice(qIdx) : '';
-    return tryOpenNodeSeekPath(pathname.split('#')[0], search);
+    const hashIdx = trimmed.indexOf('#');
+    const hash = hashIdx >= 0 ? trimmed.slice(hashIdx) : '';
+    const withoutHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+    const qIdx = withoutHash.indexOf('?');
+    const pathname = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+    const search = qIdx >= 0 ? withoutHash.slice(qIdx) : '';
+    return tryOpenNodeSeekPath(pathname, search, hash);
   }
 
   try {
@@ -81,7 +94,7 @@ function tryOpenNodeSeekInternalUrl(url: string): boolean {
       return false;
     }
 
-    return tryOpenNodeSeekPath(parsed.pathname, parsed.search);
+    return tryOpenNodeSeekPath(parsed.pathname, parsed.search, parsed.hash);
   } catch {
     return false;
   }

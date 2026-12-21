@@ -160,6 +160,9 @@ export function TopicDetailContent({
   const replyScrollAnchorYRef = useRef<number | null>(null);
   const [editTarget, setEditTarget] = useState<EditContentModalTarget | null>(null);
   const [collapsedThreadIds, setCollapsedThreadIds] = useState<Set<number>>(() => new Set());
+  const [replyJumpTick, setReplyJumpTick] = useState(0);
+  const pendingReplyJumpRef = useRef<{ topicId: number; floor: number } | null>(null);
+  const activeTopicIdRef = useRef(topicId);
   const { promptFloor, promptText, floorPromptElement } = useFloorPrompt();
 
   const updateReplyBarExpanded = useCallback((next: boolean) => {
@@ -184,6 +187,8 @@ export function TopicDetailContent({
   const cancelJumpSnapRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    activeTopicIdRef.current = topicId;
+    pendingReplyJumpRef.current = null;
     headerHeightRef.current = 0;
     replyBarExpandedRef.current = false;
     replyScrollAnchorYRef.current = null;
@@ -834,17 +839,58 @@ export function TopicDetailContent({
     readingMenuOptions,
   });
 
+  useEffect(() => {
+    const pending = pendingReplyJumpRef.current;
+    if (!pending || pending.topicId !== topicId) return;
+    if (isRefetchingReplies) return;
+    if (opOnly && !isSelfTopic) return;
+    if (displayRows.length === 0 && !hasNextPage) return;
+    pendingReplyJumpRef.current = null;
+    requestJumpToFloor(pending.floor, 'reply');
+  }, [
+    displayRows.length,
+    hasNextPage,
+    isRefetchingReplies,
+    isSelfTopic,
+    opOnly,
+    replyJumpTick,
+    requestJumpToFloor,
+    topicId,
+  ]);
+
   const submitReplyNow = async (trimmed: string) => {
     if (submittingReplyRef.current || createReplyMutation.isPending) return;
     submittingReplyRef.current = true;
+    const targetTopicId = topicId;
+    const prevLoadedMaxFloor = replies.reduce((max, r) => Math.max(max, r.floor ?? 0), 0);
+    const prevKnownReplies = Math.max(topic?.replies ?? 0, prevLoadedMaxFloor, replies.length);
     try {
-      await createReplyMutation.mutateAsync(trimmed);
+      const createdReply = await createReplyMutation.mutateAsync(trimmed);
       composerRef.current?.clearAfterSubmit();
       setComposerOpen(false);
+      if (opOnly && !isSelfTopic) {
+        toggleOpOnly();
+      }
       toastSuccess('回复已发布', {
         iosIcon: 'bubble.left.fill',
         iosIconColor: colors.brand,
       });
+
+      void (async () => {
+        const [topicRes] = await Promise.allSettled([refetchTopic(), refetchReplies()]);
+        if (activeTopicIdRef.current !== targetTopicId) return;
+        const freshTotalReplies =
+          topicRes.status === 'fulfilled' && typeof topicRes.value.data?.replies === 'number'
+            ? topicRes.value.data.replies
+            : 0;
+        const targetFloor = Math.max(
+          createdReply.floor ?? 0,
+          freshTotalReplies,
+          prevKnownReplies + 1,
+        );
+        pendingReplyJumpRef.current = { topicId: targetTopicId, floor: targetFloor };
+        setReplyJumpTick((tick) => tick + 1);
+      })();
     } catch (err) {
       if (
         err instanceof NodeSeekApiError &&

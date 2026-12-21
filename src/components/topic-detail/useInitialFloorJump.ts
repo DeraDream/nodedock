@@ -21,11 +21,12 @@ export function useInitialFloorJump({
   ready,
   requestJumpToFloor,
 }: InitialFloorJumpOptions): void {
-  const jumpedTopicRef = useRef<number | null>(null);
+  const jumpedKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || !initialFloor || initialFloor <= 0) return;
-    if (jumpedTopicRef.current === topicId) return;
-    jumpedTopicRef.current = topicId;
+    const targetKey = `${topicId}:${initialFloor}`;
+    if (jumpedKeyRef.current === targetKey) return;
+    jumpedKeyRef.current = targetKey;
     requestJumpToFloor(initialFloor, 'user');
   }, [initialFloor, ready, requestJumpToFloor, topicId]);
 }
