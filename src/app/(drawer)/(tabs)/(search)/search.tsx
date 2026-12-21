@@ -39,6 +39,7 @@ import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
+import { getIosNativeFormScreenOptions } from '@/components/settings/SettingsRows';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
 import { TopicCard } from '@/components/TopicCard';
@@ -663,6 +664,7 @@ export default function SearchScreen() {
                 options={SEARCH_SCOPES}
                 selectedKey={scope}
                 onSelect={handleSelectScope}
+                equalDistribution
               />
               {linkTarget ? (
                 <TopicLinkResultRow target={linkTarget} onPress={openLinkTarget} />
@@ -686,6 +688,7 @@ export default function SearchScreen() {
                 options={SEARCH_SCOPES}
                 selectedKey={scope}
                 onSelect={handleSelectScope}
+                equalDistribution
               />
               {linkTarget ? (
                 <TopicLinkResultRow target={linkTarget} onPress={openLinkTarget} />
@@ -743,6 +746,7 @@ export default function SearchScreen() {
                 options={SEARCH_SCOPES}
                 selectedKey={scope}
                 onSelect={handleSelectScope}
+                equalDistribution
               />
               {linkTarget ? (
                 <TopicLinkResultRow target={linkTarget} onPress={openLinkTarget} />
@@ -838,7 +842,7 @@ export default function SearchScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '搜索' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('搜索', colors.isDark)} />
       <Stack.SearchBar
         ref={searchBarRef}
         placeholder="搜索主题、帖子 ID、节点或用户"

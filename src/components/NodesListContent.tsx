@@ -16,6 +16,7 @@ import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
+import { getIosNativeFormScreenOptions } from '@/components/settings/SettingsRows';
 import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
@@ -512,7 +513,7 @@ export function NodesListContent({
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '节点' }} />
+      <Stack.Screen options={getIosNativeFormScreenOptions('节点', colors.isDark)} />
       {useNativeIosSearchBar ? (
         <Stack.SearchBar
           placeholder="搜索版块名称或标识（如 日常 / trade / dev）"
