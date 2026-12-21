@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import React, { useCallback, useMemo } from 'react';
 import { Alert, StyleSheet } from 'react-native';
 import { DefaultTabBar, Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
+import type { SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -38,6 +39,10 @@ import {
   showActionMenu,
   showReportReasonSheet,
 } from '@/utils/moderationActions';
+import {
+  resolveProfileCover,
+  useProfileCoverPreference,
+} from '@/utils/profileCoverTheme';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -47,6 +52,10 @@ export interface MemberProfileContentProps {
   isLoadingMember: boolean;
   onRefreshMember: () => void | Promise<unknown>;
   isSelf?: boolean;
+  /** 沉浸式透明导航栏占用的顶部安全高度（iOS 单栏下为 statusBar + 44） */
+  topHeaderInset?: number;
+  /** 同步折叠进度（0..1）给原生透明导航栏标题淡入动画 */
+  collapseProgressShared?: SharedValue<number>;
   /** 自定义打开帖子的方式（双栏里在右栏打开）；不传则照旧推入帖子页。 */
   onOpenTopic?: (topic: TopicSummary | number, options?: OpenTopicOptions) => void;
   /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
@@ -59,11 +68,14 @@ export function MemberProfileContent({
   isLoadingMember,
   onRefreshMember,
   isSelf = false,
+  topHeaderInset = 0,
+  collapseProgressShared,
   onOpenTopic,
   selectedTopicId = null,
 }: MemberProfileContentProps) {
   const { colors, viewMode } = useAppTheme();
-  const { hasWebSession, webSession } = useAuth();
+  const { accountKey, hasWebSession, webSession } = useAuth();
+  const { preference: coverPreference } = useProfileCoverPreference(accountKey);
   const {
     items: rawHistoryItems,
     isLoaded: isHistoryLoaded,
@@ -150,6 +162,16 @@ export function MemberProfileContent({
   }, [targetUsername, isOwnProfile, isBlocked, blockUser, unblockUser, colors.brand]);
 
   const resolvedMemberId = memberActionState?.memberId ?? (member?.id || undefined);
+  const cover = useMemo(
+    () =>
+      resolveProfileCover({
+        isSelf: isOwnProfile,
+        preference: coverPreference,
+        memberId: resolvedMemberId ?? (isOwnProfile ? webSession?.uid : undefined),
+        username: targetUsername,
+      }),
+    [coverPreference, isOwnProfile, resolvedMemberId, targetUsername, webSession?.uid],
+  );
 
   const handleToggleFollow = useCallback(async () => {
     if (!targetUsername || isOwnProfile || toggleFollowMutation.isPending) return;
@@ -343,6 +365,9 @@ export function MemberProfileContent({
     () => (
       <ProfileHeaderCard
         colors={colors}
+        cover={cover}
+        topInset={topHeaderInset}
+        collapseProgressShared={collapseProgressShared}
         member={member}
         username={username}
         isLoadingMember={isLoadingMember}
@@ -359,6 +384,9 @@ export function MemberProfileContent({
     ),
     [
       colors,
+      cover,
+      topHeaderInset,
+      collapseProgressShared,
       member,
       username,
       isLoadingMember,
@@ -388,6 +416,9 @@ export function MemberProfileContent({
         }}
         style={{
           backgroundColor: colors.card,
+          borderTopLeftRadius: 16,
+          borderTopRightRadius: 16,
+          overflow: 'hidden',
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.divider,
         }}
@@ -407,10 +438,11 @@ export function MemberProfileContent({
   return (
     <Tabs.Container
       lazy
+      minHeaderHeight={topHeaderInset}
       renderHeader={renderHeader}
       renderTabBar={renderTabBar}
-      headerBackgroundColor={colors.card}
-      headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
+      headerBackgroundColor={cover.bottomColor}
+      headerContainerStyle={[styles.headerContainer, { backgroundColor: cover.bottomColor }]}
       onTabChange={() => {
         void Haptics.selectionAsync();
         if (isSelf) {

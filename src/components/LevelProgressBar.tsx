@@ -8,13 +8,23 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { computeLevelProgress, formatLevelProgress } from '@/utils/levelProgress';
 
 /** 自己主页上的等级进度：iOS 用原生 ProgressView（SwiftUI），其他平台用简单进度条。 */
-export function LevelProgressBar({ balance }: { balance: BalanceInfo }) {
+export function LevelProgressBar({
+  balance,
+  onCover = false,
+}: {
+  balance: BalanceInfo;
+  onCover?: boolean;
+}) {
   const { colors } = useAppTheme();
   const progress = useMemo(
     () => computeLevelProgress(balance.rank ?? balance.silver, balance.coin ?? balance.bronze ?? 0),
     [balance.bronze, balance.coin, balance.rank, balance.silver],
   );
   const label = formatLevelProgress(progress);
+  const labelColor = onCover ? 'rgba(255, 255, 255, 0.90)' : colors.textSecondary;
+  const countColor = onCover ? 'rgba(255, 255, 255, 0.72)' : colors.textTertiary;
+  const barTint = onCover ? '#FFFFFF' : colors.brand;
+  const trackBg = onCover ? 'rgba(255, 255, 255, 0.22)' : colors.surface2;
 
   return (
     <View
@@ -25,23 +35,23 @@ export function LevelProgressBar({ balance }: { balance: BalanceInfo }) {
       accessibilityValue={{ min: 0, max: 100, now: Math.round(progress.fraction * 100) }}
     >
       <View style={styles.labelRow}>
-        <Text style={[styles.label, { color: colors.textSecondary }]}>{label}</Text>
+        <Text style={[styles.label, { color: labelColor }]}>{label}</Text>
         {!progress.isMax ? (
-          <Text style={[styles.count, { color: colors.textTertiary }]}>
+          <Text style={[styles.count, { color: countColor }]}>
             {progress.coin} / {progress.target}
           </Text>
         ) : null}
       </View>
-      {Platform.OS === 'ios' ? (
+      {Platform.OS === 'ios' && !onCover ? (
         <Host matchContents={{ vertical: true }} style={styles.host}>
-          <ProgressView value={progress.fraction} modifiers={[tint(colors.brand)]} />
+          <ProgressView value={progress.fraction} modifiers={[tint(barTint)]} />
         </Host>
       ) : (
-        <View style={[styles.track, { backgroundColor: colors.surface2 }]}>
+        <View style={[styles.track, { backgroundColor: trackBg }]}>
           <View
             style={[
               styles.fill,
-              { backgroundColor: colors.brand, width: `${Math.round(progress.fraction * 100)}%` },
+              { backgroundColor: barTint, width: `${Math.round(progress.fraction * 100)}%` },
             ]}
           />
         </View>

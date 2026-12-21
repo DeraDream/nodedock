@@ -2,7 +2,8 @@ import { StyleSheet } from 'react-native';
 
 import { radius, spacing } from '@/theme/tokens';
 
-export const PROFILE_HEADER_HEIGHT = 116;
+export const PROFILE_HEADER_HEIGHT = 240;
+export const AVATAR_SIZE = 84;
 
 export const styles = StyleSheet.create({
   headerContainer: {
@@ -10,99 +11,144 @@ export const styles = StyleSheet.create({
     elevation: 0,
   },
   profileCard: {
-    minHeight: 88,
     flexDirection: 'column',
     paddingHorizontal: spacing.lg,
-    paddingTop: 14,
-    paddingBottom: 14,
-    gap: 13,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 18,
+    overflow: 'hidden',
   },
-  identityRow: {
+  coverAnimatedContent: {
     width: '100%',
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
+  },
+  avatarCenterWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  avatarPressable: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
   },
   avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
+    borderWidth: 2.5,
+    borderColor: 'rgba(255, 255, 255, 0.36)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(0, 0, 0, 0.42)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatarPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  profileInfo: {
-    flex: 1,
-    minWidth: 0,
+  identityCenterBlock: {
+    width: '100%',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
     gap: 4,
   },
-  topRow: {
+  centeredNameRow: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  nameRow: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
     gap: 7,
   },
   usernameText: {
-    fontSize: 21,
-    lineHeight: 26,
+    fontSize: 22,
+    lineHeight: 28,
     fontWeight: '700',
     letterSpacing: -0.3,
+    color: '#FFFFFF',
     flexShrink: 1,
   },
   levelPill: {
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 2.5,
     borderRadius: radius.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.26)',
   },
   levelPillText: {
     fontSize: 11.5,
     fontWeight: '700',
+    color: '#FFFFFF',
     fontVariant: ['tabular-nums'],
   },
   bioText: {
-    fontSize: 14,
+    fontSize: 13.5,
     lineHeight: 19,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexShrink: 0,
-  },
-  followBtn: {
-    minWidth: 68,
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moreBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
+    color: 'rgba(255, 255, 255, 0.88)',
+    textAlign: 'center',
   },
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'center',
     columnGap: 6,
     rowGap: 2,
+    marginTop: 1,
+  },
+  metaText: {
+    color: 'rgba(255, 255, 255, 0.74)',
+  },
+  peerActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
     marginTop: 2,
+  },
+  peerPrimaryPill: {
+    minWidth: 92,
+    height: 36,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  peerSolidWhitePill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+  },
+  peerFrostedPill: {
+    backgroundColor: 'rgba(0, 0, 0, 0.22)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  peerBlockedBtn: {
+    backgroundColor: 'rgba(255, 59, 48, 0.34)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 180, 180, 0.48)',
+  },
+  peerCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  peerPillLabel: {
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   selfTabItem: {
     paddingHorizontal: 11,

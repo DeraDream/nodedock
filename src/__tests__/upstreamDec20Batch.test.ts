@@ -22,6 +22,12 @@ import {
   shouldFetchCurrentMemberForHome,
 } from '@/utils/memberProfilePolicy';
 import {
+  parseProfileCoverPreference,
+  PROFILE_COVER_PRESETS,
+  resolvePeerCoverPreset,
+  resolveProfileCover,
+} from '@/utils/profileCoverTheme';
+import {
   isNodesListScrollMounted,
   supportsTabBarMinimize,
 } from '@/utils/tabBarScrollSync';
@@ -311,5 +317,38 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
     } finally {
       pushSpy.mockRestore();
     }
+  });
+
+  it('resolves Telegram-style profile cover presets for self preference and deterministic peers', () => {
+    expect(PROFILE_COVER_PRESETS).toHaveLength(8);
+    expect(parseProfileCoverPreference('aurora')).toBe('aurora');
+    expect(parseProfileCoverPreference('auto')).toBe('auto');
+    expect(parseProfileCoverPreference('invalid-color')).toBe('ocean');
+
+    const selfCustom = resolveProfileCover({
+      isSelf: true,
+      preference: 'sakura',
+      memberId: 1001,
+      username: 'alice',
+    });
+    expect(selfCustom.key).toBe('sakura');
+    expect(selfCustom.backgroundImage).toContain('radial-gradient');
+    expect(selfCustom.backgroundImage).toContain('linear-gradient');
+
+    // Peer profiles ignore self preference and hash deterministically across the 7 vibrant colors
+    const peerA1 = resolveProfileCover({
+      isSelf: false,
+      preference: 'slate',
+      memberId: 31037,
+      username: 'Bob',
+    });
+    const peerA2 = resolvePeerCoverPreset(31037, 'bob');
+    expect(peerA1.key).toBe(peerA2.key);
+    expect(peerA1.key).not.toBe('slate');
+
+    // Case-insensitive username fallback when memberId is not yet loaded
+    const byNameUpper = resolvePeerCoverPreset(undefined, 'NodeSeeker');
+    const byNameLower = resolvePeerCoverPreset(undefined, 'nodeseeker');
+    expect(byNameUpper.key).toBe(byNameLower.key);
   });
 });

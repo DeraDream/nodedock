@@ -12,6 +12,8 @@ import { radius, type AppColors } from '@/theme/tokens';
 export interface AccountShortcutsProps {
   colors: AppColors;
   balance?: BalanceInfo | null;
+  /** 渲染在 Telegram 风格彩色封面内时使用半透明磨砂暗色卡片与高对比白色文字 */
+  onCover?: boolean;
 }
 
 /**
@@ -20,9 +22,18 @@ export interface AccountShortcutsProps {
  * - 三等分对称指标栏：鸡腿明细 / 星辰账簿 / 签到统计，下方衔接全宽等级进度条
  * - 双等分并排入口：我的关注 / 我的粉丝
  */
-export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
+export function AccountShortcuts({ colors, balance, onCover = false }: AccountShortcutsProps) {
   const coin = balance ? (balance.coin ?? balance.bronze ?? 0) : null;
   const stardust = balance ? (balance.stardust ?? balance.gold ?? 0) : null;
+
+  const panelBg = onCover ? 'rgba(0, 0, 0, 0.18)' : colors.surface2;
+  const panelBorderColor = onCover ? 'rgba(255, 255, 255, 0.16)' : 'transparent';
+  const primaryText = onCover ? '#FFFFFF' : colors.textPrimary;
+  const secondaryText = onCover ? 'rgba(255, 255, 255, 0.78)' : colors.textSecondary;
+  const tertiaryIcon = onCover ? 'rgba(255, 255, 255, 0.58)' : colors.textTertiary;
+  const dividerColor = onCover ? 'rgba(255, 255, 255, 0.16)' : colors.divider;
+  const accentIconColor = onCover ? '#FFFFFF' : colors.brand;
+  const heartIconColor = onCover ? '#FF9EB5' : '#FF375F';
 
   const navigate = (href: Href) => {
     void Haptics.selectionAsync();
@@ -31,7 +42,16 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.statsCard, { backgroundColor: colors.surface2 }]}>
+      <View
+        style={[
+          styles.statsCard,
+          {
+            backgroundColor: panelBg,
+            borderColor: panelBorderColor,
+            borderWidth: onCover ? StyleSheet.hairlineWidth : 0,
+          },
+        ]}
+      >
         <View style={styles.metricsRow}>
           <Pressable
             onPress={() => navigate('/credit-history')}
@@ -42,7 +62,7 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
             <View style={styles.metricValueRow}>
               <DrumstickIcon colored size={16} />
               <Text
-                style={[styles.metricNumber, { color: colors.textPrimary }]}
+                style={[styles.metricNumber, { color: primaryText }]}
                 numberOfLines={1}
                 allowFontScaling={false}
               >
@@ -50,14 +70,14 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
               </Text>
             </View>
             <View style={styles.metricLabelRow}>
-              <Text style={[styles.metricLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+              <Text style={[styles.metricLabel, { color: secondaryText }]} numberOfLines={1}>
                 鸡腿明细
               </Text>
-              <Ionicons name="chevron-forward" size={11} color={colors.textTertiary} />
+              <Ionicons name="chevron-forward" size={11} color={tertiaryIcon} />
             </View>
           </Pressable>
 
-          <View style={[styles.metricDivider, { backgroundColor: colors.divider }]} />
+          <View style={[styles.metricDivider, { backgroundColor: dividerColor }]} />
 
           <Pressable
             onPress={() => navigate('/stardust-history')}
@@ -68,9 +88,9 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
             style={({ pressed }) => [styles.metricCell, { opacity: pressed ? 0.68 : 1 }]}
           >
             <View style={styles.metricValueRow}>
-              <Ionicons name="sparkles" size={14} color="#F5A623" />
+              <Ionicons name="sparkles" size={14} color="#FFD466" />
               <Text
-                style={[styles.metricNumber, { color: colors.textPrimary }]}
+                style={[styles.metricNumber, { color: primaryText }]}
                 numberOfLines={1}
                 allowFontScaling={false}
               >
@@ -78,14 +98,14 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
               </Text>
             </View>
             <View style={styles.metricLabelRow}>
-              <Text style={[styles.metricLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+              <Text style={[styles.metricLabel, { color: secondaryText }]} numberOfLines={1}>
                 星辰账簿
               </Text>
-              <Ionicons name="chevron-forward" size={11} color={colors.textTertiary} />
+              <Ionicons name="chevron-forward" size={11} color={tertiaryIcon} />
             </View>
           </Pressable>
 
-          <View style={[styles.metricDivider, { backgroundColor: colors.divider }]} />
+          <View style={[styles.metricDivider, { backgroundColor: dividerColor }]} />
 
           <Pressable
             onPress={() => navigate('/checkin-stats')}
@@ -94,9 +114,9 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
             style={({ pressed }) => [styles.metricCell, { opacity: pressed ? 0.68 : 1 }]}
           >
             <View style={styles.metricValueRow}>
-              <Ionicons name="calendar-outline" size={15} color={colors.brand} />
+              <Ionicons name="calendar-outline" size={15} color={accentIconColor} />
               <Text
-                style={[styles.metricActionTitle, { color: colors.textPrimary }]}
+                style={[styles.metricActionTitle, { color: primaryText }]}
                 numberOfLines={1}
                 allowFontScaling={false}
               >
@@ -104,17 +124,17 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
               </Text>
             </View>
             <View style={styles.metricLabelRow}>
-              <Text style={[styles.metricLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+              <Text style={[styles.metricLabel, { color: secondaryText }]} numberOfLines={1}>
                 签到统计
               </Text>
-              <Ionicons name="chevron-forward" size={11} color={colors.textTertiary} />
+              <Ionicons name="chevron-forward" size={11} color={tertiaryIcon} />
             </View>
           </Pressable>
         </View>
 
         {balance ? (
-          <View style={[styles.progressSection, { borderTopColor: colors.divider }]}>
-            <LevelProgressBar balance={balance} />
+          <View style={[styles.progressSection, { borderTopColor: dividerColor }]}>
+            <LevelProgressBar balance={balance} onCover={onCover} />
           </View>
         ) : null}
       </View>
@@ -126,14 +146,19 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
           accessibilityLabel="查看我的关注"
           style={({ pressed }) => [
             styles.socialButton,
-            { backgroundColor: colors.surface2, opacity: pressed ? 0.72 : 1 },
+            {
+              backgroundColor: panelBg,
+              borderColor: panelBorderColor,
+              borderWidth: onCover ? StyleSheet.hairlineWidth : 0,
+              opacity: pressed ? 0.72 : 1,
+            },
           ]}
         >
           <View style={styles.socialLeft}>
-            <Ionicons name="people-outline" size={16} color={colors.brand} />
-            <Text style={[styles.socialText, { color: colors.textPrimary }]}>我的关注</Text>
+            <Ionicons name="people-outline" size={16} color={accentIconColor} />
+            <Text style={[styles.socialText, { color: primaryText }]}>我的关注</Text>
           </View>
-          <Ionicons name="chevron-forward" size={14} color={colors.textTertiary} />
+          <Ionicons name="chevron-forward" size={14} color={tertiaryIcon} />
         </Pressable>
 
         <Pressable
@@ -142,14 +167,19 @@ export function AccountShortcuts({ colors, balance }: AccountShortcutsProps) {
           accessibilityLabel="查看我的粉丝"
           style={({ pressed }) => [
             styles.socialButton,
-            { backgroundColor: colors.surface2, opacity: pressed ? 0.72 : 1 },
+            {
+              backgroundColor: panelBg,
+              borderColor: panelBorderColor,
+              borderWidth: onCover ? StyleSheet.hairlineWidth : 0,
+              opacity: pressed ? 0.72 : 1,
+            },
           ]}
         >
           <View style={styles.socialLeft}>
-            <Ionicons name="heart-outline" size={16} color="#FF375F" />
-            <Text style={[styles.socialText, { color: colors.textPrimary }]}>我的粉丝</Text>
+            <Ionicons name="heart-outline" size={16} color={heartIconColor} />
+            <Text style={[styles.socialText, { color: primaryText }]}>我的粉丝</Text>
           </View>
-          <Ionicons name="chevron-forward" size={14} color={colors.textTertiary} />
+          <Ionicons name="chevron-forward" size={14} color={tertiaryIcon} />
         </Pressable>
       </View>
     </View>
