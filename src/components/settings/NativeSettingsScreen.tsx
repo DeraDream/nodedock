@@ -636,8 +636,8 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               }}
             >
               <SettingsIconTitle
-                title="列表左滑操作"
-                subtitle="首页和节点列表向左滑：稍后阅读、收藏、标为已读"
+                title="首页卡片左滑操作"
+                subtitle="关闭时左右滑动切换板块（长按帖子可弹出快捷菜单）；开启后接管首页横滑"
                 systemName="hand.draw.fill"
                 color="orange"
               />

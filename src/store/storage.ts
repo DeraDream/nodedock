@@ -38,7 +38,7 @@ export const STORAGE_KEYS = {
   IMAGE_WIFI_ONLY: 'ns2_image_wifi_only_v1',
   CLIPBOARD_LINK_DETECT: 'ns2_clipboard_link_detect_v1',
   READ_LATER: 'ns2_read_later_v1',
-  LIST_SWIPE_ACTIONS: 'ns2_list_swipe_actions_v1',
+  LIST_SWIPE_ACTIONS: 'ns2_list_swipe_actions_v2',
   SILENT_CHALLENGE_VERIFY: 'ns2_silent_challenge_verify_v1',
   IMAGE_CACHE_LIMIT_MB: 'ns2_image_cache_limit_mb_v1',
   SHOW_PINNED_TOPICS: 'ns2_show_pinned_topics_v1',

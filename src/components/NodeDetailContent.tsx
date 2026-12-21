@@ -243,6 +243,7 @@ export function NodeDetailContent({
         <SwipeableTopicCard
           topic={item}
           selected={selectedTopicId === item.id}
+          alwaysAllowSwipe
           onPress={handleOpenTopic}
           onPressMember={handleOpenMember}
         />

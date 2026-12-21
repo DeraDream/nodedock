@@ -1,24 +1,35 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { useQueryClient } from '@tanstack/react-query';
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import React, { useCallback, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
 
-import { queryKeys, topics as topicsApi, type TopicActionState } from '@/api';
+import { DEFAULT_API_HOST, queryKeys, topics as topicsApi, type TopicActionState } from '@/api';
 import { TopicCard } from '@/components/TopicCard';
 import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistoryActions, useIsTopicRead } from '@/store/BrowsingHistoryProvider';
 import { useDevicePrefs } from '@/store/devicePrefs';
+import { useModeration } from '@/store/ModerationProvider';
 import { useReadLater } from '@/store/readLater';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
+import {
+  NativeTopicContextMenuView,
+  type NativeTopicMenuActionType,
+} from '@/utils/cookieBridge';
 import { toastError, toastSuccess } from '@/utils/toast';
 
-type TopicCardProps = React.ComponentProps<typeof TopicCard>;
+type BaseTopicCardProps = React.ComponentProps<typeof TopicCard>;
+
+export interface SwipeableTopicCardProps extends BaseTopicCardProps {
+  /** 在没有多标签横滑切换的页面（如单节点详情页），即使首页关闭了卡片左滑也可保持左滑操作可用 */
+  alwaysAllowSwipe?: boolean;
+}
 
 const ACTION_WIDTH = 74;
 
@@ -32,44 +43,51 @@ interface SwipeAction {
 }
 
 /**
- * 列表卡片左滑操作：稍后阅读 / 收藏 / 标为已读。
- * 只响应向左滑（从右侧拉出操作），向右滑完全不拦截，留给侧边栏和返回手势；
- * 需要至少横向拖动 24pt 才会激活，减少和首页左右切换分类的冲突。可以在设置里关闭。
+ * 列表帖子卡片交互包装：
+ * - iOS 默认支持原生长按 3D 浮起毛玻璃快捷菜单（`UIContextMenuInteraction`：稍后阅读、收藏主题、标为已读、复制链接、分享、隐藏此帖），
+ *   与首页左右滑动切换板块彻底零手势冲突；
+ * - 若用户在设置中开启「首页卡片左滑操作」，或位于无多板块横滑的单节点页（`alwaysAllowSwipe`），同时启用卡片左滑抽屉。
  */
-export function SwipeableTopicCard(props: TopicCardProps) {
-  const { listSwipeActions } = useDevicePrefs();
-  if (!listSwipeActions || Platform.OS === 'web') {
+export function SwipeableTopicCard(props: SwipeableTopicCardProps) {
+  if (Platform.OS === 'web') {
     return <TopicCard {...props} />;
   }
   return <SwipeableTopicCardInner key={props.topic.id} {...props} />;
 }
 
-function SwipeableTopicCardInner(props: TopicCardProps) {
-  const { topic } = props;
+function SwipeableTopicCardInner({ alwaysAllowSwipe = false, ...cardProps }: SwipeableTopicCardProps) {
+  const { topic, onPress, onLongPress } = cardProps;
   const { viewMode } = useAppTheme();
+  const { listSwipeActions } = useDevicePrefs();
+  const swipeEnabled = listSwipeActions || alwaysAllowSwipe;
+
   const swipeRef = useRef<SwipeableMethods | null>(null);
+  const menuCooldownUntilRef = useRef(0);
   const queryClient = useQueryClient();
   const { hasWebSession } = useAuth();
   const { isInReadLater, toggle } = useReadLater();
   const { recordTopicView } = useBrowsingHistoryActions();
+  const { hideTopic } = useModeration();
   const isRead = useIsTopicRead(topic.id);
   const inReadLater = isInReadLater(topic.id);
 
-  const close = useCallback(() => swipeRef.current?.close(), []);
+  const closeSwipe = useCallback(() => swipeRef.current?.close(), []);
+
+  const topicUrl = topic.url || `${DEFAULT_API_HOST}/post-${topic.id}-1`;
 
   const handleReadLater = useCallback(() => {
-    close();
+    closeSwipe();
     const added = toggle(topic);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     toastSuccess(added ? '已加入稍后阅读' : '已移出稍后阅读');
-  }, [close, toggle, topic]);
+  }, [closeSwipe, toggle, topic]);
 
   const actionStateKey = queryKeys.topicActionState(topic.id);
   const cachedActionState = queryClient.getQueryData<TopicActionState>(actionStateKey);
   const isCollected = cachedActionState?.isCollected ?? false;
 
   const handleFavorite = useCallback(async () => {
-    close();
+    closeSwipe();
     if (!hasWebSession) {
       toastError('收藏需要先登录 NodeSeek');
       return;
@@ -97,13 +115,171 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
       void queryClient.invalidateQueries({ queryKey: actionStateKey });
       void queryClient.invalidateQueries({ queryKey: queryKeys.favoriteTopics() });
     }
-  }, [actionStateKey, close, hasWebSession, queryClient, topic.id]);
+  }, [actionStateKey, closeSwipe, hasWebSession, queryClient, topic.id]);
 
   const handleMarkRead = useCallback(() => {
-    close();
+    closeSwipe();
     recordTopicView(topic);
     void Haptics.selectionAsync();
-  }, [close, recordTopicView, topic]);
+    toastSuccess('已标为已读');
+  }, [closeSwipe, recordTopicView, topic]);
+
+  const handleCopyLink = useCallback(async () => {
+    await Clipboard.setStringAsync(topicUrl);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    toastSuccess('已复制帖子链接');
+  }, [topicUrl]);
+
+  const handleShare = useCallback(async () => {
+    try {
+      await Share.share(
+        Platform.OS === 'ios'
+          ? { title: topic.title, url: topicUrl }
+          : { title: topic.title, message: `${topic.title}\n${topicUrl}` },
+      );
+    } catch {
+      // 用户取消分享
+    }
+  }, [topic.title, topicUrl]);
+
+  const handleHideTopic = useCallback(() => {
+    hideTopic(topic.id, topic.title);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    toastSuccess('已隐藏此帖');
+  }, [hideTopic, topic.id, topic.title]);
+
+  const handleNativeMenuAction = useCallback(
+    (action: NativeTopicMenuActionType) => {
+      switch (action) {
+        case 'readLater':
+          handleReadLater();
+          break;
+        case 'favorite':
+          void handleFavorite();
+          break;
+        case 'markRead':
+          handleMarkRead();
+          break;
+        case 'copyLink':
+          void handleCopyLink();
+          break;
+        case 'share':
+          void handleShare();
+          break;
+        case 'hideTopic':
+          handleHideTopic();
+          break;
+        case 'open':
+          onPress(topic);
+          break;
+      }
+    },
+    [
+      handleCopyLink,
+      handleFavorite,
+      handleHideTopic,
+      handleMarkRead,
+      handleReadLater,
+      handleShare,
+      onPress,
+      topic,
+    ],
+  );
+
+  const handleGuardedPress = useCallback(
+    (pressedTopic: typeof topic) => {
+      if (Date.now() < menuCooldownUntilRef.current) {
+        return;
+      }
+      onPress(pressedTopic);
+    },
+    [onPress],
+  );
+
+  const handleFallbackLongPress = useCallback(
+    (pressedTopic: typeof topic) => {
+      if (onLongPress) {
+        onLongPress(pressedTopic);
+        return;
+      }
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      Alert.alert(pressedTopic.title, undefined, [
+        {
+          text: inReadLater ? '移出稍后阅读' : '稍后阅读',
+          onPress: handleReadLater,
+        },
+        {
+          text: isCollected ? '取消收藏' : '收藏主题',
+          onPress: () => void handleFavorite(),
+        },
+        ...(!isRead
+          ? [
+              {
+                text: '标为已读',
+                onPress: handleMarkRead,
+              },
+            ]
+          : []),
+        {
+          text: '复制帖子链接',
+          onPress: () => void handleCopyLink(),
+        },
+        {
+          text: '隐藏此帖',
+          style: 'destructive',
+          onPress: handleHideTopic,
+        },
+        {
+          text: '取消',
+          style: 'cancel',
+        },
+      ]);
+    },
+    [
+      handleCopyLink,
+      handleFavorite,
+      handleHideTopic,
+      handleMarkRead,
+      handleReadLater,
+      inReadLater,
+      isCollected,
+      isRead,
+      onLongPress,
+    ],
+  );
+
+  const useNativeContextMenu = Boolean(NativeTopicContextMenuView && !onLongPress);
+  const isCardMode = viewMode === 'card';
+
+  const cardElement = useNativeContextMenu && NativeTopicContextMenuView ? (
+    <NativeTopicContextMenuView
+      inReadLater={inReadLater}
+      isCollected={isCollected}
+      isRead={isRead}
+      isCardMode={isCardMode}
+      menuEnabled
+      onMenuVisibilityChange={(e) => {
+        menuCooldownUntilRef.current = e.nativeEvent.visible
+          ? Number.MAX_SAFE_INTEGER
+          : Date.now() + 260;
+      }}
+      onMenuAction={(e) => handleNativeMenuAction(e.nativeEvent.action)}
+    >
+      <TopicCard {...cardProps} onPress={handleGuardedPress} />
+    </NativeTopicContextMenuView>
+  ) : (
+    <TopicCard
+      {...cardProps}
+      onPress={handleGuardedPress}
+      onLongPress={handleFallbackLongPress}
+    />
+  );
+
+  const [actionsMounted, setActionsMounted] = useState(false);
+
+  if (!swipeEnabled) {
+    return cardElement;
+  }
 
   const actions: SwipeAction[] = [
     {
@@ -135,11 +311,6 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
           } satisfies SwipeAction,
         ]),
   ];
-
-  // 操作按钮只在开始左滑后才渲染：手势库会一直把它们铺在卡片下面，
-  // 卡片有外边距和圆角，不这样处理时按钮颜色会从卡片缝隙里露出来。
-  const [actionsMounted, setActionsMounted] = useState(false);
-  const isCardMode = viewMode === 'card';
 
   return (
     <ReanimatedSwipeable
@@ -186,7 +357,7 @@ function SwipeableTopicCardInner(props: TopicCardProps) {
         </View>
       )}
     >
-      <TopicCard {...props} />
+      {cardElement}
     </ReanimatedSwipeable>
   );
 }

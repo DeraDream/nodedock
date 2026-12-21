@@ -638,6 +638,30 @@ public class CookieBridgeModule: Module {
         view.menuEnabled = enabled ?? true
       }
     }
+
+    View(TopicContextMenuView.self) {
+      Events("onMenuAction", "onMenuVisibilityChange")
+
+      Prop("inReadLater") { (view: TopicContextMenuView, val: Bool?) in
+        view.inReadLater = val ?? false
+      }
+
+      Prop("isCollected") { (view: TopicContextMenuView, val: Bool?) in
+        view.isCollected = val ?? false
+      }
+
+      Prop("isRead") { (view: TopicContextMenuView, val: Bool?) in
+        view.isRead = val ?? false
+      }
+
+      Prop("isCardMode") { (view: TopicContextMenuView, val: Bool?) in
+        view.isCardMode = val ?? true
+      }
+
+      Prop("menuEnabled") { (view: TopicContextMenuView, enabled: Bool?) in
+        view.menuEnabled = enabled ?? true
+      }
+    }
   }
 
   private static func parseHexColor(_ hex: String?) -> Color? {
@@ -1675,6 +1699,144 @@ private final class NativeInlineAVPlayerViewController: AVPlayerViewController {
       player = nil
       try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
+  }
+}
+
+public final class TopicContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
+  let onMenuAction = EventDispatcher()
+  let onMenuVisibilityChange = EventDispatcher()
+
+  var inReadLater: Bool = false
+  var isCollected: Bool = false
+  var isRead: Bool = false
+  var isCardMode: Bool = true
+  var menuEnabled: Bool = true
+
+  public required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    let interaction = UIContextMenuInteraction(delegate: self)
+    addInteraction(interaction)
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configurationForMenuAtLocation location: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    guard menuEnabled else { return nil }
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+      self?.buildTopicUIMenu()
+    }
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configuration: UIContextMenuConfiguration,
+    highlightPreviewForItemWithIdentifier identifier: any NSCopying
+  ) -> UITargetedPreview? {
+    guard bounds.width > 0, bounds.height > 0, window != nil else { return nil }
+    let params = UIPreviewParameters()
+    if isCardMode && bounds.width > 40 && bounds.height > 16 {
+      params.backgroundColor = .clear
+      let cardRect = bounds.insetBy(dx: 16, dy: 4)
+      params.visiblePath = UIBezierPath(roundedRect: cardRect, cornerRadius: 12)
+    } else {
+      params.visiblePath = UIBezierPath(rect: bounds)
+    }
+    return UITargetedPreview(view: self, parameters: params)
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
+    animator: any UIContextMenuInteractionCommitAnimating
+  ) {
+    animator.addCompletion { [weak self] in
+      self?.onMenuAction(["action": "open"])
+    }
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willDisplayMenuFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    onMenuVisibilityChange(["visible": true])
+  }
+
+  public func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willEndFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    if let animator {
+      animator.addCompletion { [weak self] in
+        self?.onMenuVisibilityChange(["visible": false])
+      }
+    } else {
+      onMenuVisibilityChange(["visible": false])
+    }
+  }
+
+  private func buildTopicUIMenu() -> UIMenu {
+    var primaryItems: [UIMenuElement] = [
+      UIAction(
+        title: inReadLater ? "移出稍后阅读" : "稍后阅读",
+        image: UIImage(systemName: inReadLater ? "bookmark.slash" : "bookmark")
+      ) { [weak self] _ in
+        self?.onMenuAction(["action": "readLater"])
+      },
+      UIAction(
+        title: isCollected ? "取消收藏" : "收藏主题",
+        image: UIImage(systemName: isCollected ? "star.slash" : "star")
+      ) { [weak self] _ in
+        self?.onMenuAction(["action": "favorite"])
+      },
+    ]
+
+    if !isRead {
+      primaryItems.append(
+        UIAction(
+          title: "标为已读",
+          image: UIImage(systemName: "checkmark.circle")
+        ) { [weak self] _ in
+          self?.onMenuAction(["action": "markRead"])
+        }
+      )
+    }
+
+    let shareItems: [UIMenuElement] = [
+      UIAction(
+        title: "复制帖子链接",
+        image: UIImage(systemName: "link")
+      ) { [weak self] _ in
+        self?.onMenuAction(["action": "copyLink"])
+      },
+      UIAction(
+        title: "分享帖子…",
+        image: UIImage(systemName: "square.and.arrow.up")
+      ) { [weak self] _ in
+        self?.onMenuAction(["action": "share"])
+      },
+    ]
+
+    let moderationItems: [UIMenuElement] = [
+      UIAction(
+        title: "隐藏此帖",
+        image: UIImage(systemName: "eye.slash"),
+        attributes: .destructive
+      ) { [weak self] _ in
+        self?.onMenuAction(["action": "hideTopic"])
+      },
+    ]
+
+    return UIMenu(
+      title: "",
+      children: [
+        UIMenu(title: "", options: .displayInline, children: primaryItems),
+        UIMenu(title: "", options: .displayInline, children: shareItems),
+        UIMenu(title: "", options: .displayInline, children: moderationItems),
+      ]
+    )
   }
 }
 //

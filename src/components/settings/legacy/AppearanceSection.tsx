@@ -592,7 +592,7 @@ function DevicePrefSwitches({ colors }: { colors: AppColors }) {
     },
     {
       key: 'swipe',
-      title: '列表左滑操作',
+      title: '首页卡片左滑操作',
       value: listSwipeActions,
       onChange: setListSwipeActions,
     },

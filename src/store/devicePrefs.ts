@@ -25,7 +25,7 @@ export const IMAGE_CACHE_LIMIT_OPTIONS = [0, 200, 500, 1000] as const;
 const DEFAULT_PREFS: DevicePrefs = {
   imageWifiOnly: false,
   clipboardLinkDetect: true,
-  listSwipeActions: true,
+  listSwipeActions: false,
   silentChallengeVerify: true,
   imageCacheLimitMB: 0,
   showPinnedTopics: true,
@@ -70,7 +70,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
     snapshot = {
       imageWifiOnly: wifiOnly === '1',
       clipboardLinkDetect: clipboard !== '0',
-      listSwipeActions: swipe !== '0',
+      listSwipeActions: swipe === '1',
       silentChallengeVerify: silent !== '0',
       imageCacheLimitMB: parseCacheLimit(cacheLimit),
       showPinnedTopics: showPinned !== '0',

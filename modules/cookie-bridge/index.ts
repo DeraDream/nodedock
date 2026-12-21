@@ -388,6 +388,30 @@ export const NativeMediaContextMenuView: React.ComponentType<NativeMediaContextM
     ? requireNativeView<NativeMediaContextMenuViewProps>('CookieBridge', 'MediaContextMenuView')
     : null;
 
+export type NativeTopicMenuActionType =
+  | 'readLater'
+  | 'favorite'
+  | 'markRead'
+  | 'copyLink'
+  | 'share'
+  | 'hideTopic'
+  | 'open';
+
+export interface NativeTopicContextMenuViewProps extends ViewProps {
+  inReadLater?: boolean;
+  isCollected?: boolean;
+  isRead?: boolean;
+  isCardMode?: boolean;
+  menuEnabled?: boolean;
+  onMenuAction?: (event: { nativeEvent: { action: NativeTopicMenuActionType } }) => void;
+  onMenuVisibilityChange?: (event: { nativeEvent: { visible: boolean } }) => void;
+}
+
+export const NativeTopicContextMenuView: React.ComponentType<NativeTopicContextMenuViewProps> | null =
+  Platform.OS === 'ios'
+    ? requireNativeView<NativeTopicContextMenuViewProps>('CookieBridge', 'TopicContextMenuView')
+    : null;
+
 export async function nativeCopyImageToPasteboard(
   fileUri: string,
   isGif = false,

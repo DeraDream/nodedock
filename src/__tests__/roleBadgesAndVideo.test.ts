@@ -1,4 +1,5 @@
 import { extractAuthorBadgesFromHtml, parseNodeSeekPostPageHtml } from '@/api/parsers';
+import { getDevicePrefs, setListSwipeActions } from '@/store/devicePrefs';
 import { parseCategoryChipLabel } from '@/utils/categoryChipLabel';
 import { resolveAuthorBadgeVisual } from '@/utils/roleBadges';
 import { isDirectPlayableVideoUrl } from '@/utils/videoPlayer';
@@ -76,5 +77,13 @@ describe('Role badges & direct video playback helpers', () => {
     expect(parseCategoryChipLabel('@我 (12)')).toEqual({ title: '@我', badgeCount: 12 });
     expect(parseCategoryChipLabel('收藏')).toEqual({ title: '收藏', badgeCount: null });
     expect(parseCategoryChipLabel('我的主题')).toEqual({ title: '我的主题', badgeCount: null });
+  });
+
+  it('defaults listSwipeActions to false so Home pager swipes tabs horizontally by default', () => {
+    expect(getDevicePrefs().listSwipeActions).toBe(false);
+    setListSwipeActions(true);
+    expect(getDevicePrefs().listSwipeActions).toBe(true);
+    setListSwipeActions(false);
+    expect(getDevicePrefs().listSwipeActions).toBe(false);
   });
 });
