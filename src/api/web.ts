@@ -1481,13 +1481,15 @@ export const web = {
           if (isAbortError(err)) throw err;
           return { success: false, data: [] };
         }),
-        requestNodeSeekJson<{ success?: boolean; msgArray?: NodeSeekMessageListItem[] }>(
-          `/api/notification/message/list${pageQuery}`,
-          { refererPath: '/notification', signal },
-        ).catch((err) => {
-          if (isAbortError(err)) throw err;
-          return { success: false, msgArray: [] };
-        }),
+        normalizedPage === 1
+          ? requestNodeSeekJson<{ success?: boolean; msgArray?: NodeSeekMessageListItem[] }>(
+              '/api/notification/message/list',
+              { refererPath: '/notification', signal },
+            ).catch((err) => {
+              if (isAbortError(err)) throw err;
+              return { success: false, msgArray: [] };
+            })
+          : Promise.resolve({ success: true, msgArray: [] as NodeSeekMessageListItem[] }),
       ]);
 
       const items: NotificationItem[] = [];

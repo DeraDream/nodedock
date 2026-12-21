@@ -9,6 +9,7 @@ import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  queryKeys,
   useMarkAllNotificationsViewed,
   useMarkNotificationViewed,
   useNotifications,
@@ -77,6 +78,7 @@ export default function NotificationsScreen() {
   const {
     data,
     isLoading,
+    isRefetching,
     isFetchingNextPage,
     hasNextPage,
     error,
@@ -92,13 +94,19 @@ export default function NotificationsScreen() {
   useFocusEffect(
     useCallback(() => {
       scheduleTabBarScrollSync({ force: true });
-      if (!isAuthenticated) return;
+      if (!isHydrated || !isAuthenticated) return;
       let active = true;
 
       void (async () => {
+        const listAlreadyFetching =
+          queryClient.getQueryState(queryKeys.notifications())?.fetchStatus === 'fetching';
+        const countsAlreadyFetching =
+          queryClient.getQueryState(queryKeys.notificationUnreadCounts())?.fetchStatus ===
+          'fetching';
+
         const [listRes, countRes] = await Promise.all([
-          refetch(),
-          hasWebSession ? refetchUnreadCounts() : Promise.resolve(null),
+          listAlreadyFetching ? Promise.resolve(null) : refetch(),
+          hasWebSession && !countsAlreadyFetching ? refetchUnreadCounts() : Promise.resolve(null),
         ]);
         if (!active) return;
 
@@ -107,7 +115,8 @@ export default function NotificationsScreen() {
           await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT, String(countRes.data.total));
         }
 
-        const latestId = listRes.data?.pages[0]?.items[0]?.id;
+        const latestId =
+          listRes?.data?.pages[0]?.items[0]?.id ?? data?.pages[0]?.items[0]?.id;
         if (latestId) {
           const prevRaw = await getPrefItem(STORAGE_KEYS.LAST_NOTIFIED_ID);
           const prevId = prevRaw ? Number(prevRaw) : 0;
@@ -120,17 +129,28 @@ export default function NotificationsScreen() {
       return () => {
         active = false;
       };
-    }, [isAuthenticated, hasWebSession, refetch, refetchUnreadCounts]),
+    }, [
+      data,
+      hasWebSession,
+      isAuthenticated,
+      isHydrated,
+      queryClient,
+      refetch,
+      refetchUnreadCounts,
+    ]),
   );
 
-  const allNotifications = useMemo<NotificationItem[]>(
-    () =>
-      (data?.pages.flatMap((p) => p.items) ?? []).filter(
-        (item) =>
-          !isUserBlocked(item.actorUsername) && !(item.topicId && isTopicHidden(item.topicId)),
-      ),
-    [data, isUserBlocked, isTopicHidden],
-  );
+  const allNotifications = useMemo<NotificationItem[]>(() => {
+    const rawItems = data?.pages.flatMap((p) => p.items) ?? [];
+    const seen = new Set<number>();
+    return rawItems.filter((item) => {
+      if (seen.has(item.id)) return false;
+      if (isUserBlocked(item.actorUsername)) return false;
+      if (item.topicId && isTopicHidden(item.topicId)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [data, isUserBlocked, isTopicHidden]);
 
   const grouped = useMemo<Record<NotificationTabCategory, NotificationItem[]>>(
     () => ({
@@ -280,8 +300,11 @@ export default function NotificationsScreen() {
     );
   }
 
-  const tabsBody = (
+  const tabsBody = !hasVisited ? (
+    <EmptyState loading title="正在加载提醒..." />
+  ) : (
     <Tabs.Container
+      lazy
       renderTabBar={renderTabBar}
       headerBackgroundColor={colors.card}
       headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
@@ -295,6 +318,8 @@ export default function NotificationsScreen() {
         const tabUnread = tabUnreadCounts[tab.key];
         const olderUnreadCount = Math.max(0, tabUnread - loadedUnreadByTab[tab.key]);
         const tabLabel = tabUnread > 0 ? `${tab.label} (${tabUnread})` : tab.label;
+        // NodeSeek 私信列表接口不分页（始终返回全部最近会话），且单栏不足一页时无需触发上拉加载下一页
+        const canPaginateTab = tab.key !== 'message' && items.length >= 15;
 
         return (
           <Tabs.Tab key={tab.key} name={tab.key} label={tabLabel}>
@@ -355,8 +380,15 @@ export default function NotificationsScreen() {
                 />
               )}
               onEndReached={() => {
-                if (hasNextPage && !isFetchingNextPage) {
-                  void fetchNextPage();
+                if (
+                  canPaginateTab &&
+                  hasNextPage &&
+                  !isFetchingNextPage &&
+                  !isRefetching &&
+                  !isLoading &&
+                  !error
+                ) {
+                  void fetchNextPage({ cancelRefetch: false });
                 }
               }}
               onEndReachedThreshold={0.4}
@@ -381,8 +413,8 @@ export default function NotificationsScreen() {
               }
               ListFooterComponent={
                 <ListFooter
-                  isLoadingMore={isFetchingNextPage}
-                  hasMore={Boolean(hasNextPage)}
+                  isLoadingMore={canPaginateTab && isFetchingNextPage}
+                  hasMore={canPaginateTab && Boolean(hasNextPage)}
                   hasItems={items.length > 0}
                   endLabel="已加载全部提醒"
                 />

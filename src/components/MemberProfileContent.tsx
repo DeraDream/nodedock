@@ -251,7 +251,13 @@ export function MemberProfileContent({
   const replies = useMemo<MemberReplyItem[]>(() => {
     if (!isOwnProfile && isBlocked) return [];
     const all = repliesData?.pages.flatMap((p) => p.items) ?? [];
-    return all.filter((item) => !isTopicHidden(item.topicId));
+    const seen = new Set<string>();
+    return all.filter((item) => {
+      if (seen.has(item.id)) return false;
+      if (isTopicHidden(item.topicId)) return false;
+      seen.add(item.id);
+      return true;
+    });
   }, [repliesData, isOwnProfile, isBlocked, isTopicHidden]);
   const repliesPrivate = Boolean(repliesData?.pages[0]?.isPrivate);
 

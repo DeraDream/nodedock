@@ -52,7 +52,7 @@ const KEY_BUILDERS: UserListsSnapshotKeyBuilders = {
 };
 
 describe('userListsSnapshotCache (NodeDock adaptations)', () => {
-  it('preserves NodeSeek NotificationItem fields (floor, tab, actorUid, isUnread) while stripping once', () => {
+  it('preserves NodeSeek NotificationItem fields (floor, tab, actorUid, isUnread, safe once) while stripping unsafe once', () => {
     const trimmed = trimNotificationItemForSnapshot({
       id: 901,
       kind: 'mention',
@@ -90,6 +90,17 @@ describe('userListsSnapshotCache (NodeDock adaptations)', () => {
       timeText: '3 分钟前',
     });
     expect(trimmed && 'once' in trimmed).toBe(false);
+
+    const withSafeTag = trimNotificationItemForSnapshot({
+      id: 902,
+      kind: 'mention',
+      actorUsername: 'bob',
+      summary: '@了你',
+      created: 1_750_000_001,
+      rawText: 'raw',
+      once: 'atMe:4567',
+    });
+    expect(withSafeTag?.once).toBe('atMe:4567');
   });
 
   it('preserves floor in MemberReplyItem snapshot', () => {

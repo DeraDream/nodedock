@@ -22,7 +22,7 @@ export const MAX_MEMBER_TOPICS_SNAPSHOT_ITEMS = 30;
 export const MAX_MEMBER_REPLIES_SNAPSHOT_ITEMS = 30;
 export const MAX_FAVORITE_TOPICS_SNAPSHOT_ITEMS = 30;
 export const MAX_FAVORITE_NODES_SNAPSHOT_ITEMS = 120;
-export const MAX_NOTIFICATIONS_SNAPSHOT_ITEMS = 50;
+export const MAX_NOTIFICATIONS_SNAPSHOT_ITEMS = 80;
 export const MAX_REPLY_CONTENT_CHARS = 500;
 export const MAX_NOTIFICATION_PAYLOAD_CHARS = 500;
 export const SAVE_DEBOUNCE_MS = 1_000;
@@ -37,6 +37,7 @@ const VALID_NOTIFICATION_KINDS = new Set<NotificationKind>([
   'other',
 ]);
 const VALID_NOTIFICATION_TABS = new Set<NotificationTabCategory>(['reply', 'atMe', 'message']);
+const SAFE_NODESEEK_NOTIFICATION_ONCE_RE = /^(?:reply|atMe|message):\d+$/;
 
 export interface UserListsSnapshotScope {
   accountKey: string;
@@ -255,6 +256,10 @@ export function trimNotificationItemForSnapshot(raw: unknown): NotificationItem 
   const payload = clipText(candidate.payload, MAX_NOTIFICATION_PAYLOAD_CHARS);
   const created = optionalNonNegativeFiniteNumber(candidate.created) ?? 0;
   const timeText = optionalNonEmptyString(candidate.timeText);
+  const once =
+    typeof candidate.once === 'string' && SAFE_NODESEEK_NOTIFICATION_ONCE_RE.test(candidate.once)
+      ? candidate.once
+      : undefined;
 
   return {
     id,
@@ -272,6 +277,7 @@ export function trimNotificationItemForSnapshot(raw: unknown): NotificationItem 
     created,
     rawText: candidate.rawText.slice(0, MAX_NOTIFICATION_PAYLOAD_CHARS),
     ...(timeText ? { timeText } : {}),
+    ...(once ? { once } : {}),
   };
 }
 
