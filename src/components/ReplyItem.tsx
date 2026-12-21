@@ -23,6 +23,8 @@ import {
 interface ReplyItemProps {
   reply: Reply;
   floor: number;
+  topicId?: number;
+  commentsPerPage?: number;
   isOp: boolean;
   isThanked?: boolean;
   thanksCount?: number;
@@ -72,6 +74,8 @@ export function ReplyItem(props: ReplyItemProps) {
 function ReplyItemBody({
   reply,
   floor,
+  topicId,
+  commentsPerPage,
   isOp,
   isThanked = false,
   thanksCount,
@@ -307,7 +311,13 @@ function ReplyItemBody({
             </Text>
           </View>
 
-          <RichContent content={bodyData.content} contentRendered={bodyData.contentRendered} />
+          <RichContent
+            content={bodyData.content}
+            contentRendered={bodyData.contentRendered}
+            topicId={topicId}
+            floor={floor}
+            commentsPerPage={commentsPerPage}
+          />
 
           <View style={styles.threadActions}>
             {onReplyToUser ? (
@@ -625,7 +635,13 @@ function ReplyItemBody({
           </View>
         ) : null}
 
-        <RichContent content={reply.content} contentRendered={reply.contentRendered} />
+        <RichContent
+          content={reply.content}
+          contentRendered={reply.contentRendered}
+          topicId={topicId}
+          floor={floor}
+          commentsPerPage={commentsPerPage}
+        />
 
         {onReplyToUser || onThankReply || (canEdit && onEditReply) || onMore ? (
           <View style={styles.actions}>

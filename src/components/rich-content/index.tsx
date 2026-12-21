@@ -20,7 +20,7 @@ import {
   type TextSelectionMenuConfig,
 } from 'react-native-enriched-markdown';
 
-import { DEFAULT_API_HOST } from '@/api';
+import { DEFAULT_API_HOST, stripHtml } from '@/api';
 import { openBase64Decode } from '@/components/Base64DecodeModal';
 import { BlockImage } from '@/components/rich-content/ContentImages';
 import {
@@ -31,6 +31,7 @@ import {
 import { ImageGalleryModal } from '@/components/rich-content/ImageGalleryModal';
 import { openRichContentLink } from '@/components/rich-content/linkHandler';
 import { NativeMediaContextMenu } from '@/components/rich-content/NativeMediaContextMenu';
+import { StardustCard } from '@/components/rich-content/StardustCard';
 import { VoteCard } from '@/components/rich-content/VoteCard';
 import {
   extractMarkdownImageUris,
@@ -55,6 +56,7 @@ import {
   isNodeSeekStickerUrl,
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
+import { extractStardustReceipts, stripStardustMarkers } from '@/utils/stardustMarker';
 import { extractVoteIds, stripVoteMarkers } from '@/utils/voteMarker';
 
 export type { RichContentProps };
@@ -136,17 +138,66 @@ export function RichContent(props: RichContentProps) {
     () => extractVoteIds(props.content, props.contentRendered),
     [props.content, props.contentRendered],
   );
-  if (voteIds.length === 0) {
+  const stardustReceipts = useMemo(
+    () => extractStardustReceipts(props.contentRendered, props.content),
+    [props.content, props.contentRendered],
+  );
+
+  const hasCards = voteIds.length > 0 || stardustReceipts.length > 0;
+
+  const strippedContent = useMemo(() => {
+    if (!hasCards) return props.content;
+    let next = props.content;
+    if (voteIds.length > 0) next = stripVoteMarkers(next);
+    if (stardustReceipts.length > 0) next = stripStardustMarkers(next);
+    return next;
+  }, [hasCards, props.content, stardustReceipts.length, voteIds.length]);
+
+  const strippedContentRendered = useMemo(() => {
+    if (!hasCards) return props.contentRendered;
+    let next = props.contentRendered;
+    if (voteIds.length > 0) next = stripVoteMarkers(next);
+    if (stardustReceipts.length > 0) next = stripStardustMarkers(next);
+    return next;
+  }, [hasCards, props.contentRendered, stardustReceipts.length, voteIds.length]);
+
+  const hasRemainingBody = useMemo(() => {
+    if (!hasCards) return true;
+    if (strippedContent?.trim()) return true;
+    if (stripHtml(strippedContentRendered)?.trim()) return true;
+    if (
+      strippedContentRendered &&
+      /<(?:img|video|iframe|table|hr|pre|blockquote)\b/i.test(strippedContentRendered)
+    ) {
+      return true;
+    }
+    return false;
+  }, [hasCards, strippedContent, strippedContentRendered]);
+
+  if (!hasCards) {
     return <RichContentBody {...props} />;
   }
-  // 投票标记从正文里去掉，改为在正文后面单独显示投票卡片
+
+  // 投票标记与星辰收款标记从正文里剥离，单独渲染原生交互卡片
   return (
-    <View style={styles.container}>
-      <RichContentBody
-        {...props}
-        content={stripVoteMarkers(props.content)}
-        contentRendered={stripVoteMarkers(props.contentRendered)}
-      />
+    <View style={[styles.container, props.style]}>
+      {hasRemainingBody ? (
+        <RichContentBody
+          {...props}
+          content={strippedContent}
+          contentRendered={strippedContentRendered}
+        />
+      ) : null}
+      {stardustReceipts.map((receipt, index) => (
+        <StardustCard
+          key={receipt.key}
+          receipt={receipt}
+          topicId={props.topicId}
+          floor={props.floor}
+          commentsPerPage={props.commentsPerPage}
+          compactTop={!hasRemainingBody && index === 0}
+        />
+      ))}
       {voteIds.map((id) => (
         <VoteCard key={id} voteId={id} topicId={props.topicId} />
       ))}

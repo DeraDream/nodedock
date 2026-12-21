@@ -149,6 +149,92 @@ export async function fetchStardustPage(
   return parseStardustPage(raw);
 }
 
+export interface StardustReceiptStatus {
+  /** 当前登录用户是否已参与过该笔星辰互动 */
+  paid: boolean;
+  /** 参与总笔数 */
+  count: number;
+  /** 累计正数星辰总额 */
+  total: number;
+  /** 是否超出最大统计分页（超过时前端展示 `+`） */
+  hasMore: boolean;
+}
+
+const MAX_STARDUST_RECEIPT_PAGES = 6;
+
+export async function fetchStardustReceiptStatus(
+  memberId: number,
+  refId: number,
+  viewerUid?: number,
+  signal?: AbortSignal,
+): Promise<StardustReceiptStatus> {
+  const readPage = async (extra: Record<string, string>): Promise<StardustPage> => {
+    const params = new URLSearchParams({
+      member_id: String(memberId),
+      ref_id: String(refId),
+      ...extra,
+    });
+    const raw = await requestNodeSeekJson<unknown>(`/api/stardust/list?${params.toString()}`, {
+      refererPath: `/stardust/list?member_id=${memberId}&ref_id=${refId}`,
+      signal,
+    });
+    if (raw && typeof raw === 'object' && (raw as SuccessJson).success === false) {
+      throw new NodeSeekApiError(
+        (raw as SuccessJson).message || '读取星辰流水失败',
+        400,
+        'API_ERROR',
+      );
+    }
+    return parseStardustPage(raw);
+  };
+
+  const hasValidViewer = typeof viewerUid === 'number' && Number.isSafeInteger(viewerUid) && viewerUid > 0;
+  const [personalPage, firstPage] = await Promise.all([
+    hasValidViewer ? readPage({ peer_id: String(viewerUid) }) : Promise.resolve(null),
+    readPage({}),
+  ]);
+
+  let paid = Boolean(personalPage && personalPage.records.length > 0);
+  let count = 0;
+  let total = 0;
+
+  const accumulate = (page: StardustPage) => {
+    count += page.records.length;
+    for (const rec of page.records) {
+      if (hasValidViewer && rec.peerId === viewerUid) {
+        paid = true;
+      }
+      if (rec.diff > 0) {
+        total += rec.diff;
+      }
+    }
+  };
+
+  accumulate(firstPage);
+
+  let currentPage = firstPage;
+  let pageCount = 1;
+  let prevCursorNum = Number.POSITIVE_INFINITY;
+
+  while (currentPage.hasMore && currentPage.cursor !== undefined && pageCount < MAX_STARDUST_RECEIPT_PAGES) {
+    const nextCursorNum = Number(currentPage.cursor);
+    if (!Number.isFinite(nextCursorNum) || nextCursorNum <= 0 || nextCursorNum >= prevCursorNum) {
+      break;
+    }
+    prevCursorNum = nextCursorNum;
+    currentPage = await readPage({ before_id: String(currentPage.cursor) });
+    pageCount += 1;
+    accumulate(currentPage);
+  }
+
+  return {
+    paid,
+    count,
+    total,
+    hasMore: Boolean(currentPage.hasMore),
+  };
+}
+
 // MARK: 关注 / 粉丝
 
 export type ConnectionKind = 'follow' | 'fans';

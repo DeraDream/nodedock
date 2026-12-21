@@ -3,6 +3,8 @@ import { router } from 'expo-router';
 
 import { DEFAULT_API_HOST } from '@/api/config';
 import { openExternalUrl } from '@/utils/externalLink';
+import { parseStardustReceiptUrl } from '@/utils/stardustMarker';
+import { openStardustPaymentFlow } from '@/utils/stardustPayment';
 
 function safeDecodeURIComponent(value: string): string | null {
   try {
@@ -104,6 +106,14 @@ export function openRichContentLink(url: string) {
   void Haptics.selectionAsync();
   const trimmed = url.trim();
   if (!trimmed) return;
+
+  if (/^nsapp:\/\/stardust-receive\b/i.test(trimmed)) {
+    const receipt = parseStardustReceiptUrl(trimmed);
+    if (receipt) {
+      void openStardustPaymentFlow(receipt);
+    }
+    return;
+  }
 
   if (tryOpenNodeSeekInternalUrl(trimmed)) {
     return;

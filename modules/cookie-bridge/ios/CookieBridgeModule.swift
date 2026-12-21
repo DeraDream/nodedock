@@ -363,6 +363,63 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("presentStardustPayment") {
+      (
+        postUrl: String,
+        paymentUrl: String,
+        memberId: Int,
+        refId: Int,
+        userAgent: String,
+        cookieHeader: String?,
+        promise: Promise
+      ) in
+      Task { @MainActor in
+        _ = await Self.seedCookiesIntoWebStore(domain: "nodeseek.com", cookieHeader: cookieHeader)
+
+        guard let presenter = Self.topViewController() else {
+          promise.reject("NO_VIEW_CONTROLLER", "无法找到当前页面容器")
+          return
+        }
+
+        var settled = false
+        let finish: @MainActor (Bool) -> Void = { completed in
+          guard !settled else { return }
+          settled = true
+          Task { @MainActor in
+            let store = WKWebsiteDataStore.default().httpCookieStore
+            let cookies = await Self.getAllWebCookies(from: store)
+            for cookie in cookies where Self.matches(cookie: cookie, targetDomain: "nodeseek.com") {
+              HTTPCookieStorage.shared.setCookie(cookie)
+            }
+            promise.resolve(completed)
+          }
+        }
+
+        let paymentVC = StardustPaymentSheetViewController(
+          postUrlString: postUrl,
+          paymentUrlString: paymentUrl,
+          memberId: memberId,
+          refId: refId,
+          userAgent: userAgent,
+          onFinish: { completed in
+            finish(completed)
+          }
+        )
+
+        let nav = NodeImageAuthNavigationController(rootViewController: paymentVC)
+        nav.onInteractiveDismiss = {
+          finish(false)
+        }
+        nav.modalPresentationStyle = .pageSheet
+        if let sheet = nav.sheetPresentationController {
+          sheet.detents = [.medium(), .large()]
+          sheet.prefersGrabberVisible = true
+          sheet.selectedDetentIdentifier = .large
+        }
+        presenter.present(nav, animated: true)
+      }
+    }
+
     AsyncFunction("copyImageToPasteboard") { (fileUri: String, isGif: Bool, promise: Promise) in
       Task.detached(priority: .userInitiated) {
         do {
@@ -1182,6 +1239,368 @@ private final class NodeImageAuthViewController: UIViewController, WKNavigationD
     if let apiKey = dict["api_key"] as? String, !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       completeWithKey(apiKey)
     }
+  }
+}
+
+// MARK: - Native Stardust Payment Sheet (preserves parent-child WKWebView window.opener)
+
+private final class StardustPaymentSheetViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+  private let postUrlString: String
+  private let paymentUrlString: String
+  private let memberId: Int
+  private let refId: Int
+  private let userAgent: String
+  private let onFinish: @MainActor (Bool) -> Void
+
+  private var paymentChildWebView: WKWebView?
+  private var didTriggerCardOpen = false
+  private var didFinishFlow = false
+
+  private lazy var openerWebView: WKWebView = {
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .default()
+    config.preferences.javaScriptCanOpenWindowsAutomatically = true
+    let wv = WKWebView(frame: .zero, configuration: config)
+    if !userAgent.isEmpty {
+      wv.customUserAgent = userAgent
+    }
+    wv.navigationDelegate = self
+    wv.uiDelegate = self
+    wv.translatesAutoresizingMaskIntoConstraints = false
+    return wv
+  }()
+
+  private let loadingOverlay: UIView = {
+    let container = UIView()
+    container.backgroundColor = .systemBackground
+    container.translatesAutoresizingMaskIntoConstraints = false
+
+    let spinner = UIActivityIndicatorView(style: .medium)
+    spinner.startAnimating()
+    spinner.translatesAutoresizingMaskIntoConstraints = false
+
+    let label = UILabel()
+    label.text = "正在连接星辰收款台…"
+    label.font = .systemFont(ofSize: 14, weight: .medium)
+    label.textColor = .secondaryLabel
+    label.translatesAutoresizingMaskIntoConstraints = false
+
+    let stack = UIStackView(arrangedSubviews: [spinner, label])
+    stack.axis = .vertical
+    stack.alignment = .center
+    stack.spacing = 10
+    stack.translatesAutoresizingMaskIntoConstraints = false
+
+    container.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+      stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+    ])
+    return container
+  }()
+
+  private static let openStardustCardScript = """
+  const findTarget = () => {
+    const panels = Array.from(document.querySelectorAll('.stardust-panel'));
+    for (const panel of panels) {
+      const hasRef = Array.from(panel.querySelectorAll('text, span, div')).some(
+        (el) => (el.textContent || '').trim() === 'Ref ID ' + ref
+      );
+      const img = panel.querySelector('image, img');
+      const imgSrc =
+        img?.getAttribute('href') ||
+        img?.getAttribute('xlink:href') ||
+        img?.getAttribute('src') ||
+        '';
+      if (hasRef && (!imgSrc || imgSrc.includes('/avatar/' + member + '.png'))) {
+        return panel.querySelector('svg.stardust-pay-abstract')?.parentElement || panel;
+      }
+    }
+    for (const panel of panels) {
+      if ((panel.textContent || '').includes('Ref ID ' + ref)) {
+        return panel.querySelector('svg.stardust-pay-abstract')?.parentElement || panel;
+      }
+    }
+    return null;
+  };
+  const target =
+    findTarget() ||
+    (await new Promise((resolve) => {
+      const observer = new MutationObserver(() => {
+        const matched = findTarget();
+        if (matched) {
+          clearTimeout(timer);
+          observer.disconnect();
+          resolve(matched);
+        }
+      });
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        resolve(null);
+      }, 7000);
+      if (document.body) {
+        observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+      } else {
+        clearTimeout(timer);
+        resolve(null);
+      }
+    }));
+  if (!target) {
+    throw new Error('Stardust card unavailable');
+  }
+  target.click();
+  return true;
+  """
+
+  init(
+    postUrlString: String,
+    paymentUrlString: String,
+    memberId: Int,
+    refId: Int,
+    userAgent: String,
+    onFinish: @escaping @MainActor (Bool) -> Void
+  ) {
+    self.postUrlString = postUrlString.trimmingCharacters(in: .whitespacesAndNewlines)
+    self.paymentUrlString = paymentUrlString.trimmingCharacters(in: .whitespacesAndNewlines)
+    self.memberId = memberId
+    self.refId = refId
+    self.userAgent = userAgent
+    self.onFinish = onFinish
+    super.init(nibName: nil, bundle: nil)
+    title = "星辰收付"
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+
+    navigationItem.leftBarButtonItem = UIBarButtonItem(
+      title: "完成",
+      style: .done,
+      target: self,
+      action: #selector(handleCloseTap)
+    )
+
+    let hasPostOpener = !postUrlString.isEmpty && URL(string: postUrlString) != nil
+    if hasPostOpener {
+      navigationItem.rightBarButtonItem = UIBarButtonItem(
+        title: "查看原帖",
+        style: .plain,
+        target: self,
+        action: #selector(handleRevealPostTap)
+      )
+    }
+
+    view.addSubview(openerWebView)
+    view.addSubview(loadingOverlay)
+
+    let safe = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      openerWebView.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+      openerWebView.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+      openerWebView.topAnchor.constraint(equalTo: safe.topAnchor),
+      openerWebView.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+      loadingOverlay.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+      loadingOverlay.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+      loadingOverlay.topAnchor.constraint(equalTo: safe.topAnchor),
+      loadingOverlay.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+    ])
+
+    if hasPostOpener, let postUrl = URL(string: postUrlString) {
+      openerWebView.alpha = 0.01
+      loadingOverlay.isHidden = false
+      openerWebView.load(URLRequest(url: postUrl))
+    } else if let payUrl = URL(string: paymentUrlString) {
+      openerWebView.alpha = 1.0
+      loadingOverlay.isHidden = true
+      openerWebView.load(URLRequest(url: payUrl))
+    } else {
+      loadingOverlay.isHidden = true
+    }
+  }
+
+  @objc private func handleCloseTap() {
+    finishAndDismiss(completed: false)
+  }
+
+  @objc private func handleRevealPostTap() {
+    revealOpenerPage()
+  }
+
+  private func revealOpenerPage() {
+    if let child = paymentChildWebView {
+      child.removeFromSuperview()
+      paymentChildWebView = nil
+    }
+    openerWebView.isHidden = false
+    openerWebView.alpha = 1.0
+    loadingOverlay.isHidden = true
+  }
+
+  private func finishAndDismiss(completed: Bool) {
+    guard !didFinishFlow else { return }
+    didFinishFlow = true
+    dismiss(animated: true) { [onFinish] in
+      Task { @MainActor in
+        onFinish(completed)
+      }
+    }
+  }
+
+  private func isNodeSeekHost(_ host: String?) -> Bool {
+    guard let lower = host?.lowercased() else { return false }
+    return lower == "nodeseek.com" || lower.hasSuffix(".nodeseek.com")
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    if webView === paymentChildWebView {
+      loadingOverlay.isHidden = true
+      return
+    }
+
+    guard webView === openerWebView else { return }
+    guard !postUrlString.isEmpty, paymentChildWebView == nil, !didTriggerCardOpen else {
+      if postUrlString.isEmpty {
+        loadingOverlay.isHidden = true
+        openerWebView.alpha = 1.0
+      }
+      return
+    }
+    guard isNodeSeekHost(webView.url?.host) else {
+      revealOpenerPage()
+      return
+    }
+
+    didTriggerCardOpen = true
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      do {
+        _ = try await self.openerWebView.callAsyncJavaScript(
+          Self.openStardustCardScript,
+          arguments: [
+            "member": String(self.memberId),
+            "ref": String(self.refId),
+          ],
+          in: nil,
+          contentWorld: .page
+        )
+        try? await Task.sleep(nanoseconds: 2_200_000_000)
+        if self.paymentChildWebView == nil && !self.didFinishFlow {
+          self.revealOpenerPage()
+        }
+      } catch {
+        if self.paymentChildWebView == nil && !self.didFinishFlow {
+          self.revealOpenerPage()
+        }
+      }
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    if (error as NSError).code == NSURLErrorCancelled { return }
+    if webView === openerWebView && paymentChildWebView == nil {
+      revealOpenerPage()
+    } else if webView === paymentChildWebView {
+      loadingOverlay.isHidden = true
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    if (error as NSError).code == NSURLErrorCancelled { return }
+    if webView === openerWebView && paymentChildWebView == nil {
+      revealOpenerPage()
+    } else if webView === paymentChildWebView {
+      loadingOverlay.isHidden = true
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    createWebViewWith configuration: WKWebViewConfiguration,
+    for navigationAction: WKNavigationAction,
+    windowFeatures: WKWindowFeatures
+  ) -> WKWebView? {
+    guard webView === openerWebView,
+          paymentChildWebView == nil,
+          navigationAction.targetFrame == nil,
+          let targetUrl = navigationAction.request.url,
+          isNodeSeekHost(targetUrl.host) else {
+      return nil
+    }
+
+    let child = WKWebView(frame: .zero, configuration: configuration)
+    if !userAgent.isEmpty {
+      child.customUserAgent = userAgent
+    }
+    child.navigationDelegate = self
+    child.uiDelegate = self
+    child.translatesAutoresizingMaskIntoConstraints = false
+
+    paymentChildWebView = child
+    openerWebView.isHidden = true
+    view.insertSubview(child, belowSubview: loadingOverlay)
+
+    let safe = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      child.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+      child.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+      child.topAnchor.constraint(equalTo: safe.topAnchor),
+      child.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+    ])
+
+    navigationItem.rightBarButtonItem = UIBarButtonItem(
+      title: "查看原帖",
+      style: .plain,
+      target: self,
+      action: #selector(handleRevealPostTap)
+    )
+    return child
+  }
+
+  func webViewDidClose(_ webView: WKWebView) {
+    guard webView === paymentChildWebView else { return }
+    finishAndDismiss(completed: true)
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    runJavaScriptAlertPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard view.window != nil, presentedViewController == nil else {
+      completionHandler()
+      return
+    }
+    let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "好", style: .default) { _ in
+      completionHandler()
+    })
+    present(alert, animated: true)
+  }
+
+  func webView(
+    _ webView: WKWebView,
+    runJavaScriptConfirmPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo,
+    completionHandler: @escaping (Bool) -> Void
+  ) {
+    guard view.window != nil, presentedViewController == nil else {
+      completionHandler(false)
+      return
+    }
+    let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
+      completionHandler(false)
+    })
+    alert.addAction(UIAlertAction(title: "确认", style: .default) { _ in
+      completionHandler(true)
+    })
+    present(alert, animated: true)
   }
 }
 //

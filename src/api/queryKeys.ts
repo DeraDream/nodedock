@@ -30,6 +30,8 @@ export const queryKeys = {
   favoriteTopics: () => [...queryKeys.all, 'my', 'favoriteTopics'] as const,
   favoriteNodes: () => [...queryKeys.all, 'my', 'favoriteNodes'] as const,
   balance: () => [...queryKeys.all, 'my', 'balance'] as const,
+  stardustReceiptStatus: (accountKey: string, memberId: number, refId: number) =>
+    [...queryKeys.all, 'stardustReceipt', accountKey, memberId, refId] as const,
   checkinStatus: () => [...queryKeys.all, 'my', 'checkinStatus'] as const,
   searchTopics: (query: string, sort: 'sumup' | 'created') =>
     [...queryKeys.all, 'search', query, sort] as const,

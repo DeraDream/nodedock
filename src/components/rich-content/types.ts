@@ -5,8 +5,12 @@ export interface RichContentProps {
   contentRendered?: string | null;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
-  /** 所在主题 ID：投票卡片退回网页时用来打开原帖 */
+  /** 所在主题 ID：投票卡片 / 星辰收款卡用来定位原帖 */
   topicId?: number;
+  /** 所在楼层号（楼主正文为 0，回复从 1 开始） */
+  floor?: number;
+  /** 每页回复数（默认 10，用于定位回复所在页码） */
+  commentsPerPage?: number;
 }
 
 export interface ImageSize {

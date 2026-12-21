@@ -137,6 +137,8 @@ export function TopicHeader({
           content={topic.content}
           contentRendered={topic.contentRendered}
           topicId={topic.id}
+          floor={0}
+          commentsPerPage={topic.commentsPerPage}
         />
       ) : null}
 
@@ -168,7 +170,13 @@ export function TopicHeader({
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
                 附言 {idx + 1} • {formatRelativeTime(sup.created)}
               </Text>
-              <RichContent content={sup.content} contentRendered={sup.content_rendered} />
+              <RichContent
+                content={sup.content}
+                contentRendered={sup.content_rendered}
+                topicId={topic.id}
+                floor={0}
+                commentsPerPage={topic.commentsPerPage}
+              />
             </View>
           ))}
         </View>

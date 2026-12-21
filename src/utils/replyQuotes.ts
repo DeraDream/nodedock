@@ -1,4 +1,5 @@
-import { stripHtml, type Reply } from '@/api';
+import { stripHtml } from '@/api/parsers';
+import type { Reply } from '@/api/types';
 
 export interface ReplyMention {
   username: string;
@@ -22,6 +23,10 @@ const PLAIN_MENTION_REGEX =
 
 const MD_IMAGE_REGEX = /!\[[^\]]*\]\((?:<[^<>\n]+>|(?:[^()\n]|\([^()\n]*\))+)\)/g;
 const HTML_IMG_REGEX = /<img\b[^>]*>/gi;
+const QUOTE_STARDUST_REGEX =
+  /\[([^\]]*)\]\(\s*<?nsapp:\/\/stardust-receive\?[^)\s>]+>?\s*\)|<?nsapp:\/\/stardust-receive\?[^\s"'<>)\]`]+>?/gi;
+const QUOTE_VOTE_REGEX =
+  /\[([^\]]*)\]\(\s*<?nsapp:\/\/vote\?id=\d{1,10}>?\s*\)|<?nsapp:\/\/vote\?id=\d{1,10}>?/gi;
 
 function safeDecodeUsername(raw: string): string {
   try {
@@ -161,6 +166,8 @@ export function getQuotedPreviewText(reply: Pick<Reply, 'content' | 'contentRend
     .replace(/\r\n/g, '\n')
     .replace(MD_IMAGE_REGEX, '[图片]')
     .replace(HTML_IMG_REGEX, '[图片]')
+    .replace(QUOTE_STARDUST_REGEX, '[星辰收款]')
+    .replace(QUOTE_VOTE_REGEX, '[投票]')
     .replace(/\n{2,}/g, '\n')
     .trim();
 

@@ -291,9 +291,7 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
       hiddenReplyIds: [],
     });
     setTitleFilterSnapshot(
-      compileTitleFilters([
-        { id: '1', pattern: 'AFF推广', mode: 'keyword', enabled: true, createdAt: 1 },
-      ]),
+      compileTitleFilters([{ pattern: 'AFF推广', createdAt: 1 }]),
     );
 
     expect(isTopicModeratedSnapshot(1, 'SPAMMER', '普通标题')).toBe(true);

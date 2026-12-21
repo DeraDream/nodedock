@@ -1035,6 +1035,8 @@ export function TopicDetailContent({
               <ReplyItem
                 reply={item.reply}
                 floor={item.floor}
+                topicId={topicId}
+                commentsPerPage={topic?.commentsPerPage}
                 isOp={Boolean(
                   topic?.member?.username && item.reply.member.username === topic.member.username,
                 )}

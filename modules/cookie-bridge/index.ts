@@ -61,6 +61,14 @@ interface CookieBridgeNativeModule {
   clearCookies(domain: string): Promise<boolean>;
   ensureCookieHeaderInWebView?(domain: string, cookieHeader?: string | null): Promise<number>;
   presentNodeImageAuth?(userAgent: string, cookieHeader?: string | null): Promise<string>;
+  presentStardustPayment?(
+    postUrl: string,
+    paymentUrl: string,
+    memberId: number,
+    refId: number,
+    userAgent: string,
+    cookieHeader?: string | null,
+  ): Promise<boolean>;
   uploadNodeImage?(
     fileUri: string,
     fileName: string,
@@ -191,6 +199,37 @@ export async function presentNativeNodeImageAuth(
     return '';
   }
   return (await nativeModule.presentNodeImageAuth(userAgent, cookieHeader ?? null)) || '';
+}
+
+export interface PresentNativeStardustPaymentParams {
+  postUrl: string;
+  paymentUrl: string;
+  memberId: number;
+  refId: number;
+  userAgent: string;
+  cookieHeader?: string | null;
+}
+
+export function canPresentNativeStardustPayment(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.presentStardustPayment === 'function';
+}
+
+export async function presentNativeStardustPayment(
+  params: PresentNativeStardustPaymentParams,
+): Promise<boolean> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.presentStardustPayment !== 'function') {
+    return false;
+  }
+  return Boolean(
+    await nativeModule.presentStardustPayment(
+      params.postUrl,
+      params.paymentUrl,
+      params.memberId,
+      params.refId,
+      params.userAgent,
+      params.cookieHeader ?? null,
+    ),
+  );
 }
 
 const DEFAULT_PRIVACY_LOCK_STATE: NativePrivacyLockState = {
