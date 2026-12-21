@@ -3,6 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 
 import { clearHomeSnapshot } from '@/utils/homeSnapshotCache';
+import { clearUserListsSnapshot } from '@/utils/userListsSnapshotCache';
 
 export interface StorageBreakdown {
   /** expo-image / SDWebImage / Glide 等图片磁盘缓存（字节） */
@@ -187,11 +188,13 @@ export function clearOtherCache(): void {
 
 export function clearQueryCache(queryClient: QueryClient): void {
   queryClient.clear();
+  void clearHomeSnapshot();
+  void clearUserListsSnapshot();
 }
 
 export async function clearAllCaches(queryClient: QueryClient): Promise<void> {
   clearQueryCache(queryClient);
-  await clearHomeSnapshot();
+  await Promise.all([clearHomeSnapshot(), clearUserListsSnapshot()]);
   await clearImageCache();
   clearOtherCache();
 }

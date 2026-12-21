@@ -45,7 +45,7 @@ export function useNodeTopicsWidgetSync(): void {
   const { tabs, isLoaded: tabsLoaded } = useHomeTabs();
   const { blockedUsers, hiddenTopics, isLoaded: moderationLoaded } = useModeration();
   const [deferredReady, setDeferredReady] = useState(false);
-  const { data: allNodes } = useAllNodes();
+  const { data: allNodes } = useAllNodes(enabledPlatform && deferredReady);
   const { data: favoriteNodes } = useFavoriteNodes(enabledPlatform && deferredReady);
 
   useEffect(() => {

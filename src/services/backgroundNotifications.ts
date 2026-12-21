@@ -6,7 +6,9 @@ import * as TaskManager from 'expo-task-manager';
 import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
-import { configureApiClient, web, type WebSession } from '@/api';
+import { configureApiClient } from '@/api/client';
+import type { WebSession } from '@/api/types';
+import { web } from '@/api/web';
 import { resetKeywordAlertBaseline, runKeywordAlertCheck } from '@/services/keywordAlertCheck';
 import { dispatchNotificationNavigation } from '@/services/notificationNavigation';
 import {

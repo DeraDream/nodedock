@@ -257,12 +257,13 @@ export function MemberProfileContent({
   }, [favTopicsData, isTopicHidden, isUserBlocked]);
 
   const {
-    data: favNodes = [],
+    data: favNodesData,
     isLoading: isLoadingFavNodes,
     isRefetching: isRefetchingFavNodes,
     error: favNodesError,
     refetch: refetchFavNodes,
   } = useFavoriteNodes(isSelf);
+  const favNodes = favNodesData ?? [];
 
   const topicsPullRefresh = usePullToRefresh({
     onRefresh: () => Promise.allSettled([onRefreshMember(), refetchTopics()]),
@@ -430,6 +431,7 @@ export function MemberProfileContent({
           isBlocked={isBlocked}
           targetUsername={targetUsername}
           hasWebSession={hasWebSession}
+          hasTopicsData={Boolean(topicsData)}
           isLoadingMember={isLoadingMember}
           isLoadingTopics={isLoadingTopics}
           isRefetchingTopics={isRefetchingTopics}
@@ -457,6 +459,7 @@ export function MemberProfileContent({
           isSelf={isSelf}
           isBlocked={isBlocked}
           targetUsername={targetUsername}
+          hasRepliesData={Boolean(repliesData)}
           isLoadingMember={isLoadingMember}
           isLoadingReplies={isLoadingReplies}
           isRefetchingReplies={isRefetchingReplies}
@@ -480,6 +483,7 @@ export function MemberProfileContent({
             bottomInset={insets.bottom}
             hasWebSession={hasWebSession}
             favTopics={favTopics}
+            hasFavTopicsData={Boolean(favTopicsData)}
             isLoadingFavTopics={isLoadingFavTopics}
             isRefetchingFavTopics={isRefetchingFavTopics}
             isFetchingMoreFavTopics={isFetchingMoreFavTopics}
@@ -502,6 +506,7 @@ export function MemberProfileContent({
             bottomInset={insets.bottom}
             hasWebSession={hasWebSession}
             favNodes={favNodes}
+            hasFavNodesData={favNodesData !== undefined}
             isLoadingFavNodes={isLoadingFavNodes}
             isRefetchingFavNodes={isRefetchingFavNodes}
             favNodesError={favNodesError}

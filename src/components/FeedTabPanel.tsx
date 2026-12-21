@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTopicsFeed, queryKeys, type TopicSummary } from '@/api';
 import { AdjacentFeedPrefetch } from '@/components/AdjacentFeedPrefetch';
 import { EmptyState } from '@/components/EmptyState';
+import { renderFeedScrollView } from '@/components/FeedScrollView';
 import { FeedUpdatesBanner } from '@/components/FeedUpdatesBanner';
 import { ListFooter } from '@/components/ListFooter';
 import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
@@ -54,6 +55,7 @@ export function FeedTabPanel({
     data,
     dataUpdatedAt,
     isLoading,
+    isFetching,
     isRefetching,
     isFetchingNextPage,
     hasNextPage,
@@ -62,7 +64,7 @@ export function FeedTabPanel({
     fetchNextPage,
   } = useTopicsFeed(feedKey);
 
-  const ready = Boolean(data) && !error && !isRefetching && !isFetchingNextPage;
+  const ready = Boolean(data) && !error && !isFetching;
 
   const handleRefresh = useCallback(async () => {
     const tasks: Promise<unknown>[] = [refetch()];
@@ -142,6 +144,7 @@ export function FeedTabPanel({
   const list = (
     <TabLegendList
       ref={listRef}
+      renderScrollComponent={renderFeedScrollView}
       data={topics}
       extraData={selectedTopicId}
       keyExtractor={(item) => String(item.id)}

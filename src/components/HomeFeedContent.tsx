@@ -32,6 +32,10 @@ import { useDevicePrefs } from '@/store/devicePrefs';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
+import {
+  matchMemberForUsername,
+  shouldFetchCurrentMemberForHome,
+} from '@/utils/memberProfilePolicy';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 
 const HOME_TAB_WINDOW_CONFIG = { ahead: 2, behind: 2 };
@@ -69,11 +73,16 @@ export function HomeFeedContent({
   const insets = useSafeAreaInsets();
   const verticalBarEdge = useVerticalBarEdgeIOS();
   const usesDuoRail = !isSplitPrimary && isDuo && verticalBarEdge !== null;
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, webSession } = useAuth();
   const { listSwipeActions } = useDevicePrefs();
   const { tabs, defaultTabKey, isLoaded } = useHomeTabs();
-  const { data: member } = useCurrentMember();
-  const memberAvatar = member?.avatar;
+  const localAvatar = webSession?.avatar;
+  const { data: rawMember } = useCurrentMember({
+    enabled: shouldFetchCurrentMemberForHome(localAvatar),
+    deferOnColdStart: true,
+  });
+  const member = matchMemberForUsername(rawMember, webSession?.username);
+  const memberAvatar = member?.avatar ?? localAvatar;
   const navigation = useNavigation();
 
   const tabsSignature = useMemo(() => tabs.map((t) => t.key).join('|'), [tabs]);

@@ -75,21 +75,31 @@ export function AppIconPicker() {
   useEffect(() => {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
 
-    try {
-      // Delay loading so Expo Go and older development builds without the native module stay usable.
-      const module: AppIconsModule = require('expo-alternate-app-icons');
-      if (!module.supportsAlternateIcons) return;
-      appIcons.current = module;
-      setAvailable(true);
-      refreshIcon();
-    } catch {
-      return;
-    }
+    let cancelled = false;
+    let subscription: ReturnType<typeof AppState.addEventListener> | null = null;
+    const rafId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      try {
+        // Delay loading until after transition frame so opening the icon picker never stutters.
+        const module: AppIconsModule = require('expo-alternate-app-icons');
+        if (!module.supportsAlternateIcons) return;
+        appIcons.current = module;
+        setAvailable(true);
+        refreshIcon();
+      } catch {
+        return;
+      }
 
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && !switching.current) refreshIcon();
+      subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active' && !switching.current) refreshIcon();
+      });
     });
-    return () => subscription.remove();
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      subscription?.remove();
+    };
   }, []);
 
   const changeIcon = async (name: string | null) => {
@@ -156,7 +166,7 @@ export function AppIconPicker() {
                   ) : null}
                   {selected && !pending ? (
                     <View style={[styles.badge, { backgroundColor: colors.card }]}>
-                      <Ionicons name="checkmark-circle" size={20} color={colors.brand} />
+                      <Ionicons name="checkmark-circle" size={18} color={colors.brand} />
                     </View>
                   ) : null}
                 </View>
@@ -210,9 +220,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   tile: {
-    padding: 4,
+    padding: 3,
     borderWidth: 2,
-    borderRadius: 20,
+    borderRadius: 17,
     borderCurve: 'continuous',
   },
   tileLabel: {
@@ -220,9 +230,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   iconWrap: {
-    width: 68,
-    height: 68,
-    borderRadius: 16,
+    width: 60,
+    height: 60,
+    borderRadius: 13,
     borderCurve: 'continuous',
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
@@ -238,11 +248,11 @@ const styles = StyleSheet.create({
   },
   badge: {
     position: 'absolute',
-    right: 4,
-    bottom: 4,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    right: 3,
+    bottom: 3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },

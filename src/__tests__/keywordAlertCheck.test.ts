@@ -7,13 +7,13 @@ import { STORAGE_KEYS } from '@/store/storage';
 const mockList = jest.fn();
 const mockSchedule = jest.fn();
 
-jest.mock('@/api', () => ({
+jest.mock('@/api/web', () => ({
   web: { topics: { list: (...args: unknown[]) => mockList(...args) } },
 }));
 jest.mock('expo-notifications', () => ({
   scheduleNotificationAsync: (...args: unknown[]) => mockSchedule(...args),
 }));
-jest.mock('@/store/ModerationProvider', () => ({
+jest.mock('@/store/moderationSnapshot', () => ({
   loadModerationSnapshot: async () => ({
     blockedUsers: new Set(['blocked']),
     hiddenTopicIds: new Set<number>(),

@@ -11,6 +11,7 @@ import { AvatarImage } from '@/components/AvatarImage';
 import { getCurrentAppIconAsset } from '@/components/app-icon-picker';
 import { SafeScreen } from '@/components/SafeScreen';
 import { AppearanceSection } from '@/components/settings/legacy/AppearanceSection';
+import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
 import { NotificationsAndAboutSection } from '@/components/settings/legacy/NotificationsAndAboutSection';
 import { PrivacyLockSection } from '@/components/settings/legacy/PrivacyLockSection';
 import { ServicesAndCheckinSection } from '@/components/settings/legacy/ServicesAndCheckinSection';
@@ -34,6 +35,7 @@ import { useNodeImageConfig } from '@/store/NodeImageProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/tokens';
 import { confirmDeleteAccount, eraseLocalAccount } from '@/utils/accountDeletion';
+import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -45,6 +47,8 @@ export function LegacySettingsScreen() {
     setThemeMode,
     viewMode,
     setViewMode,
+    showTopicPreview,
+    setShowTopicPreview,
     replyDisplayMode,
     setReplyDisplayMode,
     fontSizeMode,
@@ -63,9 +67,12 @@ export function LegacySettingsScreen() {
     hasWebSession,
     webSessionExpired,
     authMode,
+    webSession,
     logout,
   } = useAuth();
-  const { data: member } = useCurrentMember();
+  const { hasVisited } = useHasVisitedScreen();
+  const { data: rawMember } = useCurrentMember({ enabled: hasVisited });
+  const member = matchMemberForUsername(rawMember, webSession?.username);
   const {
     enabled: imageServiceEnabled,
     useCustomServer: imageServiceCustom,
@@ -114,9 +121,7 @@ export function LegacySettingsScreen() {
     router.push('/web-signin');
   };
 
-  const [cacheSizeLabel, setCacheSizeLabel] = useState<string>(() =>
-    formatBytes(inspectAppStorage(queryClient).clearableBytes),
-  );
+  const [cacheSizeLabel, setCacheSizeLabel] = useState<string>('计算中...');
   const [currentAppIcon, setCurrentAppIcon] = useState(() => getCurrentAppIconAsset());
   const {
     enabled: autoCheckinEnabled,
@@ -319,6 +324,8 @@ export function LegacySettingsScreen() {
           setThemeMode={setThemeMode}
           viewMode={viewMode}
           setViewMode={setViewMode}
+          showTopicPreview={showTopicPreview}
+          setShowTopicPreview={setShowTopicPreview}
           replyDisplayMode={replyDisplayMode}
           setReplyDisplayMode={setReplyDisplayMode}
           fontSizeMode={fontSizeMode}

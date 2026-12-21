@@ -142,6 +142,8 @@ function Base64EncodeSheetBody({
 export function Base64EncodeModal({ visible, onClose, onConfirm }: Base64EncodeModalProps) {
   const { colors } = useAppTheme();
 
+  if (!visible) return null;
+
   return (
     <Host style={styles.sheetHost} colorScheme={colors.isDark ? 'dark' : 'light'}>
       <BottomSheet

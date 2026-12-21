@@ -155,7 +155,7 @@ export default function MessageThreadScreen() {
       return { paddingBottom: 0 };
     }
     return { paddingBottom: Math.max(bottomInset, keyboard.height.value + spacing.sm) };
-  }, [bottomInset, stickerPanelOpen]);
+  });
 
   const handleOpenPeer = useCallback(() => {
     if (!peerName) return;

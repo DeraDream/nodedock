@@ -15,6 +15,7 @@ import { ClipboardLinkDetector } from '@/components/ClipboardLinkDetector';
 import { CloudflareSilentVerifier } from '@/components/CloudflareSilentVerifier';
 import { HomeSnapshotSync } from '@/components/HomeSnapshotSync';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
+import { UserListsSnapshotSync } from '@/components/UserListsSnapshotSync';
 import { useDuo } from '@/hooks/useDuo';
 import { useKeywordAlertForegroundCheck } from '@/hooks/useKeywordAlertForegroundCheck';
 import { useNetworkRecovery } from '@/hooks/useNetworkRecovery';
@@ -33,6 +34,7 @@ import { ReadLaterProvider } from '@/store/readLater';
 import { AppThemeProvider, useAppTheme } from '@/theme/ThemeProvider';
 import { dismissNativeLaunchAnimation } from '@/utils/cookieBridge';
 import { preloadHomeSnapshot } from '@/utils/homeSnapshotCache';
+import { preloadUserListsSnapshot } from '@/utils/userListsSnapshotCache';
 import { useHotTopicsWidgetSync, useNodeTopicsWidgetSync } from '@/widgets';
 
 configureReanimatedLogger({
@@ -42,6 +44,7 @@ configureReanimatedLogger({
 
 void SplashScreen.preventAutoHideAsync();
 void preloadHomeSnapshot();
+void preloadUserListsSnapshot();
 SplashScreen.setOptions({
   fade: Platform.OS !== 'ios',
   duration: Platform.OS === 'ios' ? 0 : 220,
@@ -190,6 +193,7 @@ function RootNavigator() {
       <AgreementGate />
       <ClipboardLinkDetector />
       <HomeSnapshotSync />
+      <UserListsSnapshotSync />
       <AppBackgroundEffects />
     </ThemeProvider>
   );

@@ -1,6 +1,14 @@
 import { Button, Host, Image, Menu, Section } from '@expo/ui/swift-ui';
-import { frame, menuIndicator } from '@expo/ui/swift-ui/modifiers';
+import {
+  accessibilityLabel,
+  contentShape,
+  frame,
+  menuIndicator,
+  menuOrder,
+  shapes,
+} from '@expo/ui/swift-ui/modifiers';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 
 import type { ReplyMoreMenuProps } from './ReplyMoreMenu';
 
@@ -8,6 +16,13 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { REPORT_REASONS } from '@/utils/moderationActions';
 
 export type { ReplyMoreMenuProps };
+
+const MENU_MODIFIERS = [
+  menuIndicator('hidden'),
+  menuOrder('fixed'),
+  accessibilityLabel('更多操作'),
+];
+const ICON_MODIFIERS = [frame({ width: 32, height: 26 }), contentShape(shapes.rectangle())];
 
 export function ReplyMoreMenu({
   reply,
@@ -26,15 +41,15 @@ export function ReplyMoreMenu({
   const username = reply.member.username;
 
   return (
-    <Host matchContents colorScheme={colors.isDark ? 'dark' : 'light'}>
+    <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
       <Menu
-        modifiers={[menuIndicator('hidden')]}
+        modifiers={MENU_MODIFIERS}
         label={
           <Image
             systemName="ellipsis"
             size={14}
             color={colors.iconInactive}
-            modifiers={[frame({ width: 28, height: 22 })]}
+            modifiers={ICON_MODIFIERS}
           />
         }
       >
@@ -98,3 +113,10 @@ export function ReplyMoreMenu({
     </Host>
   );
 }
+
+const styles = StyleSheet.create({
+  host: {
+    width: 32,
+    height: 26,
+  },
+});

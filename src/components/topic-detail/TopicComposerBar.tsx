@@ -215,6 +215,7 @@ export function TopicComposerBar({
   const [draftReadyKey, setDraftReadyKey] = useState<string | null>(null);
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
   const [encodeModalOpen, setEncodeModalOpen] = useState(false);
+  const [mentionModalMounted, setMentionModalMounted] = useState(false);
   const [mentionModalOpen, setMentionModalOpen] = useState(false);
 
   if (prevScopeKey !== replyDraftKey) {
@@ -223,6 +224,7 @@ export function TopicComposerBar({
     setDraftReadyKey(null);
     setStickerPanelOpen(false);
     setEncodeModalOpen(false);
+    setMentionModalMounted(false);
     setMentionModalOpen(false);
   }
 
@@ -461,6 +463,7 @@ export function TopicComposerBar({
     pendingMentionFocusRef.current = false;
     setStickerPanelOpen(false);
     Keyboard.dismiss();
+    setMentionModalMounted(true);
     setMentionModalOpen(true);
   }, []);
 
@@ -496,6 +499,16 @@ export function TopicComposerBar({
     inputRef.current?.focus();
   }, []);
 
+  useEffect(() => {
+    if (!composerOpen) return;
+    const rafId = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [composerOpen]);
+
   const keyboard = useAnimatedKeyboard();
   const stickerPanelTotalHeight = NODESEEK_STICKER_PANEL_BODY_HEIGHT + bottomSafeInset;
   const composerAnimatedStyle = useAnimatedStyle(() => {
@@ -510,7 +523,7 @@ export function TopicComposerBar({
     return {
       paddingBottom: Math.max(bottomSafeInset, kbPadding),
     };
-  }, [bottomSafeInset, composerOpen, stickerPanelOpen, stickerPanelTotalHeight]);
+  });
 
   const toolNeutralBg = colors.isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)';
   const replyIconName = hasReplyDraft ? 'chatbubble-ellipses' : 'chatbubble-outline';
@@ -628,31 +641,35 @@ export function TopicComposerBar({
 
   const modals = (
     <>
-      <Base64EncodeModal
-        visible={encodeModalOpen}
-        onClose={() => setEncodeModalOpen(false)}
-        onConfirm={(encoded) => {
-          setDraftState((prev) => ({
-            ...prev,
-            text:
-              prev.text && !/\s$/.test(prev.text)
-                ? `${prev.text} ${encoded}`
-                : `${prev.text}${encoded}`,
-          }));
-          setTimeout(() => inputRef.current?.focus(), 60);
-        }}
-      />
-      <ReplyMentionModal
-        visible={mentionModalOpen}
-        candidates={mentionCandidates}
-        mentionedUsernames={mentionedUsernames}
-        hasMoreReplies={hasMoreReplies}
-        isLoadingMoreReplies={isLoadingMoreReplies}
-        onLoadMoreReplies={onLoadMoreReplies}
-        onConfirm={handleConfirmMentions}
-        onClose={handleCloseMentionModal}
-        onDismiss={handleMentionModalDismiss}
-      />
+      {encodeModalOpen ? (
+        <Base64EncodeModal
+          visible={encodeModalOpen}
+          onClose={() => setEncodeModalOpen(false)}
+          onConfirm={(encoded) => {
+            setDraftState((prev) => ({
+              ...prev,
+              text:
+                prev.text && !/\s$/.test(prev.text)
+                  ? `${prev.text} ${encoded}`
+                  : `${prev.text}${encoded}`,
+            }));
+            setTimeout(() => inputRef.current?.focus(), 60);
+          }}
+        />
+      ) : null}
+      {mentionModalMounted ? (
+        <ReplyMentionModal
+          visible={mentionModalOpen}
+          candidates={mentionCandidates}
+          mentionedUsernames={mentionedUsernames}
+          hasMoreReplies={hasMoreReplies}
+          isLoadingMoreReplies={isLoadingMoreReplies}
+          onLoadMoreReplies={onLoadMoreReplies}
+          onConfirm={handleConfirmMentions}
+          onClose={handleCloseMentionModal}
+          onDismiss={handleMentionModalDismiss}
+        />
+      ) : null}
     </>
   );
 
@@ -660,7 +677,6 @@ export function TopicComposerBar({
     <>
       <TextInput
         ref={inputRef}
-        autoFocus
         onChangeText={handleInputChangeText}
         onFocus={() => setStickerPanelOpen(false)}
         onSelectionChange={(e) => {

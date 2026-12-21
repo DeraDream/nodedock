@@ -9,22 +9,13 @@ import React, {
   useState,
 } from 'react';
 
-import {
-  auth,
-  clearNativeCookies,
-  configureApiClient,
-  DEFAULT_API_HOST,
-  isWithinUnreadMutationCooldown,
-  members,
-  queryKeys,
-  WEB_USER_AGENT,
-  type ApiHost,
-  type AuthMode,
-  type BalanceInfo,
-  type Member,
-  type RateLimitInfo,
-  type WebSession,
-} from '@/api';
+import { auth, members } from '@/api/api';
+import { clearNativeCookies, configureApiClient, WEB_USER_AGENT } from '@/api/client';
+import { DEFAULT_API_HOST, type ApiHost } from '@/api/config';
+import type { BalanceInfo } from '@/api/parsers';
+import { queryKeys } from '@/api/queryKeys';
+import type { AuthMode, Member, RateLimitInfo, WebSession } from '@/api/types';
+import { isWithinUnreadMutationCooldown } from '@/api/unreadCooldown';
 import {
   clearNotificationTrackingState,
   disableBackgroundNotifications,
@@ -37,6 +28,7 @@ import {
   STORAGE_KEYS,
 } from '@/store/storage';
 import { clearHomeSnapshot } from '@/utils/homeSnapshotCache';
+import { clearUserListsSnapshot } from '@/utils/userListsSnapshotCache';
 import { logger } from '@/utils/logger';
 import { syncNativeLaunchAccount } from '@/utils/cookieBridge';
 import { refreshNodeSeekCookieCache } from '@/utils/nodeseekImage';
@@ -142,6 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           clearNotificationTrackingState(),
           clearNativeCookies(),
           clearHomeSnapshot(),
+          clearUserListsSnapshot(),
         ]);
         webSessionRef.current = null;
         setWebSession(null);
@@ -345,6 +338,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           disableBackgroundNotifications(),
           clearAllStorage(),
           clearNativeCookies(),
+          clearHomeSnapshot(),
+          clearUserListsSnapshot(),
         ]);
         configureApiClient({
           webSession: null,

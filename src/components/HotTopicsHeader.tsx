@@ -113,7 +113,7 @@ function HotTopicCard({
       transform: [{ scale }],
       opacity,
     };
-  }, [targetOffset, snapInterval]);
+  });
 
   const isTopThree = rank <= 3;
   const shouldRenderImage = posterEnabled && Boolean(bgUri) && imageStatus !== 'error';
@@ -344,7 +344,7 @@ function PaginationDot({
       opacity,
       backgroundColor: distance < snapInterval * 0.5 ? activeColor : inactiveColor,
     };
-  }, [targetOffset, snapInterval, activeColor, inactiveColor]);
+  });
 
   return (
     <Pressable
@@ -483,33 +483,30 @@ export function HotTopicsHeader({ getBackgroundUri, onSelectTopic }: HotTopicsHe
     };
   }, [snapOffsets, scrollRef]);
 
-  const scrollHandler = useAnimatedScrollHandler(
-    {
-      onScroll: (event) => {
-        const x = event.contentOffset.x;
-        scrollX.value = x;
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      const x = event.contentOffset.x;
+      scrollX.value = x;
 
-        const count = snapOffsets.length;
-        if (count === 0) return;
+      const count = snapOffsets.length;
+      if (count === 0) return;
 
-        let nearest = 0;
-        let minDiff = Math.abs(x - snapOffsets[0]);
-        for (let i = 1; i < count; i += 1) {
-          const diff = Math.abs(x - snapOffsets[i]);
-          if (diff < minDiff) {
-            minDiff = diff;
-            nearest = i;
-          }
+      let nearest = 0;
+      let minDiff = Math.abs(x - snapOffsets[0]);
+      for (let i = 1; i < count; i += 1) {
+        const diff = Math.abs(x - snapOffsets[i]);
+        if (diff < minDiff) {
+          minDiff = diff;
+          nearest = i;
         }
+      }
 
-        if (nearest !== lastReportedIndex.value) {
-          lastReportedIndex.value = nearest;
-          runOnJS(syncActiveIndex)(nearest);
-        }
-      },
+      if (nearest !== lastReportedIndex.value) {
+        lastReportedIndex.value = nearest;
+        runOnJS(syncActiveIndex)(nearest);
+      }
     },
-    [snapOffsets, syncActiveIndex],
-  );
+  });
 
   const handleScrollBeginDrag = useCallback(() => {
     isDraggingRef.current = true;

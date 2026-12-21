@@ -1,7 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useFocusEffect } from 'expo-router';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DefaultTabBar, Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
@@ -22,6 +23,8 @@ import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SplitLayout } from '@/components/SplitLayout';
 import { SplitTopicPane } from '@/components/SplitTopicPane';
+import { USER_LISTS_SNAPSHOT_KEY_BUILDERS } from '@/components/UserListsSnapshotSync';
+import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { syncAppBadgeCount } from '@/services/backgroundNotifications';
@@ -36,6 +39,7 @@ import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayou
 import { isTopicSelected } from '@/utils/splitSelection';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
+import { hydrateUserListsSnapshotIfNeeded } from '@/utils/userListsSnapshotCache';
 
 /** NodeSeek 站内提醒只有「回复我的 / @我的 / 私信」三类 */
 const NOTIFICATION_TABS: { key: NotificationTabCategory; label: string }[] = [
@@ -53,11 +57,22 @@ function matchesTab(item: NotificationItem, tab: NotificationTabCategory): boole
 
 export default function NotificationsScreen() {
   const { colors, viewMode } = useAppTheme();
-  const { isAuthenticated, hasWebSession } = useAuth();
+  const { isHydrated, isAuthenticated, accountKey, hasWebSession } = useAuth();
   const { isUserBlocked, isTopicHidden } = useModeration();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const splitPane = useSplitTopicPane(useSplitOwnerKey('notifications'));
   const { openTopic, selectedTopicId } = splitPane;
+  const { hasVisited } = useHasVisitedScreen(`${accountKey}|${hasWebSession ? 1 : 0}`);
+
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated || accountKey === 'guest' || !hasVisited) return;
+    hydrateUserListsSnapshotIfNeeded(
+      queryClient,
+      { accountKey, hasWebSession },
+      USER_LISTS_SNAPSHOT_KEY_BUILDERS,
+    );
+  }, [accountKey, hasVisited, hasWebSession, isAuthenticated, isHydrated, queryClient]);
 
   const {
     data,
@@ -67,14 +82,16 @@ export default function NotificationsScreen() {
     error,
     refetch,
     fetchNextPage,
-  } = useNotifications();
+  } = useNotifications(hasVisited);
 
-  const { data: unreadCounts, refetch: refetchUnreadCounts } = useNotificationUnreadCounts();
+  const { data: unreadCounts, refetch: refetchUnreadCounts } =
+    useNotificationUnreadCounts(hasVisited);
   const markOneMutation = useMarkNotificationViewed();
   const markAllMutation = useMarkAllNotificationsViewed();
 
   useFocusEffect(
     useCallback(() => {
+      scheduleTabBarScrollSync({ force: true });
       if (!isAuthenticated) return;
       let active = true;
 
@@ -251,7 +268,7 @@ export default function NotificationsScreen() {
   if (!isAuthenticated) {
     return (
       <SafeScreen>
-        <Stack.Screen options={{ title: '消息' }} />
+        <Stack.Screen options={{ title: '消息', headerBackButtonDisplayMode: 'minimal' }} />
         <EmptyState
           icon="notifications-off-outline"
           title="登录后查看提醒"
@@ -344,7 +361,7 @@ export default function NotificationsScreen() {
               }}
               onEndReachedThreshold={0.4}
               ListEmptyComponent={
-                isLoading ? (
+                (!hasVisited || isLoading) && !data ? (
                   <EmptyState loading title="正在加载提醒..." />
                 ) : error && allNotifications.length === 0 ? (
                   <EmptyState
@@ -385,7 +402,7 @@ export default function NotificationsScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: '消息' }} />
+      <Stack.Screen options={{ title: '消息', headerBackButtonDisplayMode: 'minimal' }} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           icon="envelope.open"

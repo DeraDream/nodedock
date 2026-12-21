@@ -30,6 +30,7 @@ import { useReadLater } from '@/store/readLater';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { toastError, toastSuccess } from '@/utils/toast';
+import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { syncDailyCheckinWidget } from '@/widgets';
 
 export function AppDrawerContent(props: DrawerContentComponentProps) {
@@ -44,10 +45,10 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
   } = useAppTheme();
   const { isAuthenticated, hasWebSession, webSessionExpired, webSession, accountKey, logout } =
     useAuth();
-  const { data: member } = useCurrentMember();
-  const { data: myBalance } = useMyBalance();
-
   const isDrawerOpen = getDrawerStatusFromState(props.state, 'closed') === 'open';
+  const { data: rawMember } = useCurrentMember({ enabled: isDrawerOpen });
+  const member = matchMemberForUsername(rawMember, webSession?.username);
+  const { data: myBalance } = useMyBalance();
   const { data: checkinStatus, refetch: refetchCheckinStatus } =
     useDailyCheckinStatus(isDrawerOpen);
   const checkinMutation = useDailyCheckin();

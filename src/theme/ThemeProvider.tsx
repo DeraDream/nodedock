@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { Appearance, Platform, useColorScheme } from 'react-native';
 
 import { useAuth } from '@/store/AuthProvider';
@@ -39,6 +47,8 @@ interface AppThemeContextValue {
   setThemeMode: (mode: ThemeMode) => void;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+  showTopicPreview: boolean;
+  setShowTopicPreview: (enabled: boolean) => void;
   replyDisplayMode: ReplyDisplayMode;
   setReplyDisplayMode: (mode: ReplyDisplayMode) => void;
   replyQuoteMode: boolean;
@@ -65,6 +75,8 @@ const AppThemeContext = createContext<AppThemeContextValue>({
   setThemeMode: () => {},
   viewMode: 'card',
   setViewMode: () => {},
+  showTopicPreview: true,
+  setShowTopicPreview: () => {},
   replyDisplayMode: 'flat',
   setReplyDisplayMode: () => {},
   replyQuoteMode: false,
@@ -84,6 +96,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const { accountKey, isHydrated } = useAuth();
   const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
   const [viewMode, setViewModeState] = useState<ViewMode>('card');
+  const [showTopicPreview, setShowTopicPreviewState] = useState(true);
   const [replyDisplayMode, setReplyDisplayModeState] = useState<ReplyDisplayMode>('flat');
   const [fontSizeMode, setFontSizeModeState] = useState<FontSizeMode>('standard');
   const [accentColor, setAccentColorState] = useState<AccentColorValue>('default');
@@ -99,6 +112,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       const [
         savedTheme,
         savedView,
+        savedShowTopicPreview,
         savedReplyQuoteMode,
         savedFontSize,
         savedAccent,
@@ -108,6 +122,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       ] = await Promise.all([
         getScopedPrefItem(STORAGE_KEYS.THEME_MODE, accountKey),
         getScopedPrefItem(STORAGE_KEYS.VIEW_MODE, accountKey),
+        getScopedPrefItem(STORAGE_KEYS.SHOW_TOPIC_PREVIEW, accountKey),
         getScopedPrefItem(STORAGE_KEYS.REPLY_QUOTE_MODE, accountKey),
         getScopedPrefItem(STORAGE_KEYS.FONT_SIZE, accountKey),
         getScopedPrefItem(STORAGE_KEYS.ACCENT_COLOR, accountKey),
@@ -123,6 +138,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
           : 'system',
       );
       setViewModeState(savedView === 'card' || savedView === 'classic' ? savedView : 'card');
+      setShowTopicPreviewState(savedShowTopicPreview !== '0');
       setReplyDisplayModeState(
         savedReplyQuoteMode === 'thread'
           ? 'thread'
@@ -176,8 +192,20 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setViewMode = useCallback(
     (mode: ViewMode) => {
-      setViewModeState(mode);
+      startTransition(() => {
+        setViewModeState(mode);
+      });
       void setScopedPrefItem(STORAGE_KEYS.VIEW_MODE, accountKey, mode);
+    },
+    [accountKey],
+  );
+
+  const setShowTopicPreview = useCallback(
+    (enabled: boolean) => {
+      startTransition(() => {
+        setShowTopicPreviewState(enabled);
+      });
+      void setScopedPrefItem(STORAGE_KEYS.SHOW_TOPIC_PREVIEW, accountKey, enabled ? '1' : '0');
     },
     [accountKey],
   );
@@ -201,7 +229,9 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setFontSizeMode = useCallback(
     (mode: FontSizeMode) => {
-      setFontSizeModeState(mode);
+      startTransition(() => {
+        setFontSizeModeState(mode);
+      });
       void setScopedPrefItem(STORAGE_KEYS.FONT_SIZE, accountKey, mode);
     },
     [accountKey],
@@ -242,7 +272,9 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setContentImageMode = useCallback(
     (mode: ContentImageMode) => {
-      setContentImageModeState(mode);
+      startTransition(() => {
+        setContentImageModeState(mode);
+      });
       void setScopedPrefItem(STORAGE_KEYS.CONTENT_IMAGE_MODE, accountKey, mode);
     },
     [accountKey],
@@ -251,6 +283,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const resetTheme = useCallback(() => {
     setThemeModeState('system');
     setViewModeState('card');
+    setShowTopicPreviewState(true);
     setReplyDisplayModeState('flat');
     setFontSizeModeState('standard');
     setAccentColorState('default');
@@ -268,19 +301,23 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     Appearance.setColorScheme(themeMode === 'system' ? 'unspecified' : themeMode);
   }, [isThemeReady, themeMode]);
 
-  const value = useMemo<AppThemeContextValue>(() => {
+  const colors = useMemo<AppColors>(() => {
     const baseColors = resolvedDark ? darkColors : lightColors;
     const resolvedAccent = resolveAccentColors(accentColor, resolvedDark);
-    const colors: AppColors = {
+    return {
       ...baseColors,
       brand: resolvedAccent.brand,
       brandPressed: resolvedAccent.brandPressed,
       link: resolvedAccent.brand,
     };
+  }, [resolvedDark, accentColor]);
 
-    return {
+  const scaledTypography = useMemo(() => getScaledTypography(fontScale), [fontScale]);
+
+  const value = useMemo<AppThemeContextValue>(
+    () => ({
       colors,
-      typography: getScaledTypography(fontScale),
+      typography: scaledTypography,
       fontScale,
       fontSizeMode,
       setFontSizeMode,
@@ -290,6 +327,8 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       setThemeMode,
       viewMode,
       setViewMode,
+      showTopicPreview,
+      setShowTopicPreview,
       replyDisplayMode,
       setReplyDisplayMode,
       replyQuoteMode,
@@ -302,31 +341,35 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       setContentImageMode,
       isThemeReady,
       resetTheme,
-    };
-  }, [
-    resolvedDark,
-    accentColor,
-    fontScale,
-    fontSizeMode,
-    setFontSizeMode,
-    setAccentColor,
-    themeMode,
-    setThemeMode,
-    viewMode,
-    setViewMode,
-    replyDisplayMode,
-    setReplyDisplayMode,
-    replyQuoteMode,
-    setReplyQuoteMode,
-    externalLinkMode,
-    setExternalLinkMode,
-    showHotTopics,
-    setShowHotTopics,
-    contentImageMode,
-    setContentImageMode,
-    isThemeReady,
-    resetTheme,
-  ]);
+    }),
+    [
+      colors,
+      scaledTypography,
+      fontScale,
+      fontSizeMode,
+      setFontSizeMode,
+      accentColor,
+      setAccentColor,
+      themeMode,
+      setThemeMode,
+      viewMode,
+      setViewMode,
+      showTopicPreview,
+      setShowTopicPreview,
+      replyDisplayMode,
+      setReplyDisplayMode,
+      replyQuoteMode,
+      setReplyQuoteMode,
+      externalLinkMode,
+      setExternalLinkMode,
+      showHotTopics,
+      setShowHotTopics,
+      contentImageMode,
+      setContentImageMode,
+      isThemeReady,
+      resetTheme,
+    ],
+  );
 
   return <AppThemeContext.Provider value={value}>{children}</AppThemeContext.Provider>;
 }

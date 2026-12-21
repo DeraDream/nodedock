@@ -6,10 +6,10 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 
-import { topics } from '@/api/api';
+import { nodes, topics } from '@/api/api';
 import { QUERY_STALE_TIME } from '@/api/config';
 import { queryKeys } from '@/api/queryKeys';
-import type { TopicDetail, TopicSummary } from '@/api/types';
+import type { NodeSummary, TopicDetail, TopicSummary } from '@/api/types';
 
 export interface ReadScope {
   isAuthenticated: boolean;
@@ -70,5 +70,31 @@ export function feedOptions(feedKey: string, { isAuthenticated }: ReadScope) {
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     staleTime: QUERY_STALE_TIME.FEED,
+  });
+}
+
+export function nodeDetailOptions(
+  client: QueryClient,
+  node: NodeSummary | string,
+  options?: { hasWebSession?: boolean },
+) {
+  const name = typeof node === 'string' ? node : node.name;
+  return queryOptions({
+    queryKey: queryKeys.node(name),
+    queryFn: () => nodes.get(name),
+    initialData: () => {
+      if (typeof node !== 'string') return node;
+      const lower = name.toLowerCase();
+      const matches = (item: NodeSummary) => item.name.toLowerCase() === lower;
+      return (
+        client.getQueryData<NodeSummary[]>(queryKeys.allNodes())?.find(matches) ??
+        (options?.hasWebSession
+          ? client.getQueryData<NodeSummary[]>(queryKeys.favoriteNodes())?.find(matches)
+          : undefined)
+      );
+    },
+    // 列表摘要可立即展示标题/图标，但不能阻止首次请求完整版块详情。
+    initialDataUpdatedAt: 0,
+    staleTime: QUERY_STALE_TIME.NODE,
   });
 }

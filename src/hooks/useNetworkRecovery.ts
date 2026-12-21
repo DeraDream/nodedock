@@ -9,6 +9,12 @@ function isNetworkOnline(state: Network.NetworkState): boolean {
   return Boolean(state.isConnected) && state.isInternetReachable !== false;
 }
 
+let currentNetworkType: Network.NetworkStateType | undefined;
+
+export function isCellularNetwork(): boolean {
+  return currentNetworkType === Network.NetworkStateType.CELLULAR;
+}
+
 /**
  * 将 expo-network 接入 TanStack Query 的 onlineManager：
  * - 断网时查询会自动暂停（paused），避免无意义报错；
@@ -18,6 +24,7 @@ function isNetworkOnline(state: Network.NetworkState): boolean {
 onlineManager.setEventListener((setOnline) => {
   void Network.getNetworkStateAsync()
     .then((state) => {
+      currentNetworkType = state.type;
       setOnline(isNetworkOnline(state));
     })
     .catch(() => {
@@ -25,6 +32,7 @@ onlineManager.setEventListener((setOnline) => {
     });
 
   const subscription = Network.addNetworkStateListener((state) => {
+    currentNetworkType = state.type;
     setOnline(isNetworkOnline(state));
   });
 
@@ -111,6 +119,7 @@ export function useNetworkRecovery(): void {
         if (prevState !== 'active' && nextState === 'active') {
           void Network.getNetworkStateAsync()
             .then((state) => {
+              currentNetworkType = state.type;
               const online = isNetworkOnline(state);
               onlineManager.setOnline(online);
               if (online) {

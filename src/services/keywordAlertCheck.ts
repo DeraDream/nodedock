@@ -1,9 +1,10 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import { web, type TopicSummary, type WebSession } from '@/api';
+import type { TopicSummary, WebSession } from '@/api/types';
+import { web } from '@/api/web';
 import { withoutSilentVerify } from '@/services/cloudflareSilentVerify';
-import { loadModerationSnapshot } from '@/store/ModerationProvider';
+import { loadModerationSnapshot } from '@/store/moderationSnapshot';
 import { readKeywordAlertSettings } from '@/store/keywordAlerts';
 import {
   deletePrefItem,

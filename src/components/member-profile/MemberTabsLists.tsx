@@ -41,6 +41,7 @@ export interface MemberTopicsTabProps {
   isBlocked: boolean;
   targetUsername: string;
   hasWebSession: boolean;
+  hasTopicsData?: boolean;
   isLoadingMember: boolean;
   isLoadingTopics: boolean;
   isRefetchingTopics: boolean;
@@ -68,6 +69,7 @@ export function MemberTopicsTab({
   isBlocked,
   targetUsername,
   hasWebSession,
+  hasTopicsData = false,
   isLoadingMember,
   isLoadingTopics,
   isRefetchingTopics,
@@ -121,7 +123,7 @@ export function MemberTopicsTab({
               toastSuccess(`已取消屏蔽 @${targetUsername}`);
             }}
           />
-        ) : isLoadingMember || isLoadingTopics || isRefetchingTopics ? (
+        ) : !hasTopicsData && (isLoadingMember || isLoadingTopics || isRefetchingTopics) ? (
           <TopicListSkeleton count={6} showPreview={false} />
         ) : topicsError ? (
           <EmptyState
@@ -224,6 +226,7 @@ export interface MemberRepliesTabProps {
   isSelf: boolean;
   isBlocked: boolean;
   targetUsername: string;
+  hasRepliesData?: boolean;
   isLoadingMember: boolean;
   isLoadingReplies: boolean;
   isRefetchingReplies: boolean;
@@ -248,6 +251,7 @@ export function MemberRepliesTab({
   isSelf,
   isBlocked,
   targetUsername,
+  hasRepliesData = false,
   isLoadingMember,
   isLoadingReplies,
   isFetchingMoreReplies,
@@ -297,7 +301,7 @@ export function MemberRepliesTab({
               toastSuccess(`已取消屏蔽 @${targetUsername}`);
             }}
           />
-        ) : isLoadingMember || isLoadingReplies ? (
+        ) : !hasRepliesData && (isLoadingMember || isLoadingReplies) ? (
           <EmptyState loading title="正在加载回复..." />
         ) : repliesPrivate ? (
           <EmptyState
@@ -347,6 +351,7 @@ export interface FavoriteTopicsTabProps {
   selectedTopicId?: number | null;
   hasWebSession: boolean;
   favTopics: TopicSummary[];
+  hasFavTopicsData?: boolean;
   isLoadingFavTopics: boolean;
   isRefetchingFavTopics: boolean;
   isFetchingMoreFavTopics: boolean;
@@ -366,6 +371,7 @@ export function FavoriteTopicsTab({
   selectedTopicId = null,
   hasWebSession,
   favTopics,
+  hasFavTopicsData = false,
   isLoadingFavTopics,
   isRefetchingFavTopics,
   isFetchingMoreFavTopics,
@@ -414,7 +420,7 @@ export function FavoriteTopicsTab({
             actionLabel="前往网页登录"
             onAction={() => router.push({ pathname: '/web-signin', params: { mode: 'web' } })}
           />
-        ) : isLoadingFavTopics || isRefetchingFavTopics ? (
+        ) : !hasFavTopicsData && (isLoadingFavTopics || isRefetchingFavTopics) ? (
           <TopicListSkeleton count={6} showPreview={false} />
         ) : favTopicsError ? (
           <EmptyState
@@ -453,6 +459,7 @@ export interface FavoriteNodesTabProps {
   bottomInset: number;
   hasWebSession: boolean;
   favNodes: NodeSummary[];
+  hasFavNodesData?: boolean;
   isLoadingFavNodes: boolean;
   isRefetchingFavNodes: boolean;
   favNodesError: unknown;
@@ -466,6 +473,7 @@ export function FavoriteNodesTab({
   bottomInset,
   hasWebSession,
   favNodes,
+  hasFavNodesData = false,
   isLoadingFavNodes,
   favNodesError,
   refreshControl,
@@ -496,7 +504,7 @@ export function FavoriteNodesTab({
             actionLabel="前往网页登录"
             onAction={() => router.push({ pathname: '/web-signin', params: { mode: 'web' } })}
           />
-        ) : isLoadingFavNodes ? (
+        ) : !hasFavNodesData && isLoadingFavNodes ? (
           <EmptyState loading title="正在加载收藏的节点..." />
         ) : favNodesError ? (
           <EmptyState

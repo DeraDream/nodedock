@@ -15,11 +15,16 @@ import {
   VStack,
 } from '@expo/ui/swift-ui';
 import {
+  background,
   datePickerStyle,
   font,
   foregroundStyle,
+  frame,
   labelsHidden,
+  lineLimit,
+  padding,
   pickerStyle,
+  shapes,
   tag,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
@@ -42,6 +47,7 @@ import {
   SettingsIconTitle,
   SettingsLinkRow,
 } from '@/components/settings/SettingsRows';
+import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
 import {
   openNativeSeekMailModal,
   refreshSeekMailEntryState,
@@ -80,7 +86,12 @@ import {
   type ThemeMode,
   type ViewMode,
 } from '@/theme/ThemeProvider';
-import { ACCENT_COLOR_PRESETS, normalizeHexColor, type AccentColorValue } from '@/theme/tokens';
+import {
+  ACCENT_COLOR_PRESETS,
+  FONT_SIZE_SCALE,
+  normalizeHexColor,
+  type AccentColorValue,
+} from '@/theme/tokens';
 import {
   getNativeLaunchAnimationEnabled,
   getNativePrivacyLockState,
@@ -98,6 +109,7 @@ import {
   eraseLocalAccount,
 } from '@/utils/accountDeletion';
 import { SHORTCUT_LINKS } from '@/utils/deepLinks';
+import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -157,6 +169,8 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setThemeMode,
     viewMode,
     setViewMode,
+    showTopicPreview,
+    setShowTopicPreview,
     replyDisplayMode,
     setReplyDisplayMode,
     fontSizeMode,
@@ -170,11 +184,15 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     contentImageMode,
     setContentImageMode,
   } = useAppTheme();
-  const { isAuthenticated, webSessionExpired, authMode, logout } = useAuth();
+  const { isAuthenticated, webSessionExpired, authMode, webSession, logout } = useAuth();
+  const { hasVisited } = useHasVisitedScreen();
   const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, showPinnedTopics, silentChallengeVerify } =
     useDevicePrefs();
   const { clearAllModeration, resetEula } = useModeration();
-  const { data: member } = useCurrentMember();
+  const { data: rawMember } = useCurrentMember({ enabled: hasVisited });
+  const member = matchMemberForUsername(rawMember, webSession?.username);
+  const displayUsername = member?.username ?? webSession?.username ?? '已登录';
+  const displayAvatar = member?.avatar ?? webSession?.avatar;
   const {
     enabled: imageServiceEnabled,
     useCustomServer: imageServiceCustom,
@@ -199,9 +217,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setRandomMode: setAutoCheckinRandomMode,
   } = useAutoCheckinPreference();
 
-  const [cacheSizeLabel, setCacheSizeLabel] = useState(() =>
-    formatBytes(inspectAppStorage(queryClient).clearableBytes),
-  );
+  const [cacheSizeLabel, setCacheSizeLabel] = useState('计算中...');
   const [currentAppIcon, setCurrentAppIcon] = useState(() => getCurrentAppIconAsset());
   const [bgNotifyEnabled, setBgNotifyEnabled] = useState(false);
   const keywordAlerts = useKeywordAlertSettings();
@@ -330,6 +346,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
 
   const isPresetAccent = ACCENT_COLOR_PRESETS.some((p) => p.key === accentColor);
   const accentSelection = isPresetAccent ? accentColor : CUSTOM_ACCENT_KEY;
+  const previewFontScale = FONT_SIZE_SCALE[fontSizeMode];
 
   const imageServiceLabel = !imageServiceEnabled
     ? '纯文字'
@@ -360,7 +377,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 <HStack spacing={12}>
                   <RNHostView matchContents>
                     <AvatarImage
-                      uri={member?.avatar}
+                      uri={displayAvatar}
                       style={[styles.avatar, { backgroundColor: colors.surface2 }]}
                       iconSize={22}
                     />
@@ -372,7 +389,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                         foregroundStyle({ type: 'hierarchical', style: 'primary' }),
                       ]}
                     >
-                      {member?.username ?? '已登录'}
+                      {displayUsername}
                     </Text>
                     <Text
                       modifiers={[
@@ -539,6 +556,21 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
             </Picker>
 
             <Toggle
+              isOn={showTopicPreview}
+              onIsOnChange={(next) => {
+                selectionHaptic();
+                setShowTopicPreview(next);
+              }}
+            >
+              <SettingsIconTitle
+                title="列表显示摘要"
+                subtitle="在主题列表中展示正文前两行摘要预览"
+                systemName="text.alignleft"
+                color="cyan"
+              />
+            </Toggle>
+
+            <Toggle
               isOn={showHotTopics}
               onIsOnChange={(next) => {
                 selectionHaptic();
@@ -663,6 +695,161 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 </Text>
               ))}
             </Picker>
+          </Section>
+
+          {/* MARK: 排版实时预览 */}
+          <Section title="排版实时预览">
+            <VStack alignment="leading" spacing={10} modifiers={[padding({ vertical: 4 })]}>
+              <VStack
+                alignment="leading"
+                spacing={6}
+                modifiers={
+                  viewMode === 'card'
+                    ? [
+                        padding({ all: 12 }),
+                        background(
+                          colors.surface2,
+                          shapes.roundedRectangle({
+                            cornerRadius: 12,
+                            roundedCornerStyle: 'continuous',
+                          }),
+                        ),
+                      ]
+                    : [padding({ vertical: 2 })]
+                }
+              >
+                <HStack spacing={6}>
+                  <Text
+                    modifiers={[
+                      font({ size: Math.round(13 * previewFontScale), weight: 'medium' }),
+                      foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                    ]}
+                  >
+                    nodedock • 5 分钟前
+                  </Text>
+                  <Spacer />
+                  <Text
+                    modifiers={[
+                      font({ size: Math.round(11 * previewFontScale), weight: 'medium' }),
+                      foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                      padding({ horizontal: 7, vertical: 2 }),
+                      background(
+                        colors.canvas,
+                        shapes.roundedRectangle({
+                          cornerRadius: 6,
+                          roundedCornerStyle: 'continuous',
+                        }),
+                      ),
+                    ]}
+                  >
+                    日常
+                  </Text>
+                </HStack>
+
+                <Text
+                  modifiers={[
+                    font({ size: Math.round(16 * previewFontScale), weight: 'semibold' }),
+                    foregroundStyle({ type: 'hierarchical', style: 'primary' }),
+                    lineLimit(2),
+                  ]}
+                >
+                  使用 NodeDock 浏览 NodeSeek 主机与极客技术社区
+                </Text>
+
+                {showTopicPreview ? (
+                  <Text
+                    modifiers={[
+                      font({ size: Math.round(14 * previewFontScale) }),
+                      foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                      lineLimit(2),
+                    ]}
+                  >
+                    支持实时预览卡片或经典紧凑列表、主题摘要开关、正文图片模式与文字大小。
+                  </Text>
+                ) : null}
+
+                <HStack spacing={5}>
+                  <Image
+                    systemName="bubble.left"
+                    size={12}
+                    modifiers={[foregroundStyle({ type: 'hierarchical', style: 'tertiary' })]}
+                  />
+                  <Text
+                    modifiers={[
+                      font({ size: Math.round(12 * previewFontScale) }),
+                      foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                    ]}
+                  >
+                    24 回复
+                  </Text>
+                </HStack>
+              </VStack>
+
+              {contentImageMode === 'none' ? (
+                <HStack
+                  spacing={8}
+                  modifiers={[
+                    frame({ maxWidth: 9999 }),
+                    padding({ vertical: 10, horizontal: 12 }),
+                    background(
+                      colors.surface2,
+                      shapes.roundedRectangle({
+                        cornerRadius: 10,
+                        roundedCornerStyle: 'continuous',
+                      }),
+                    ),
+                  ]}
+                >
+                  <Image
+                    systemName="eye.slash"
+                    size={14}
+                    modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}
+                  />
+                  <Text
+                    modifiers={[
+                      font({ size: Math.round(12 * previewFontScale) }),
+                      foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                    ]}
+                  >
+                    无图省流模式：点击占位框才按需加载正文图片
+                  </Text>
+                </HStack>
+              ) : (
+                <HStack>
+                  {contentImageMode === 'compact' ? <Spacer /> : null}
+                  <VStack
+                    spacing={5}
+                    modifiers={[
+                      contentImageMode === 'full'
+                        ? frame({ maxWidth: 9999, minHeight: 108, maxHeight: 108 })
+                        : frame({ width: 156, height: 96 }),
+                      background(
+                        colors.surface2,
+                        shapes.roundedRectangle({
+                          cornerRadius: 10,
+                          roundedCornerStyle: 'continuous',
+                        }),
+                      ),
+                    ]}
+                  >
+                    <Image
+                      systemName="photo"
+                      size={20}
+                      modifiers={[foregroundStyle({ type: 'hierarchical', style: 'tertiary' })]}
+                    />
+                    <Text
+                      modifiers={[
+                        font({ size: Math.round(12 * previewFontScale) }),
+                        foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                      ]}
+                    >
+                      {contentImageMode === 'full' ? '等比铺满正文宽度' : '限高缩略预览'}
+                    </Text>
+                  </VStack>
+                  {contentImageMode === 'compact' ? <Spacer /> : null}
+                </HStack>
+              )}
+            </VStack>
           </Section>
 
           {/* MARK: 签到 */}

@@ -9,8 +9,8 @@ import { AvatarImage } from '@/components/AvatarImage';
 import { HighlightedTitle } from '@/components/HighlightedTitle';
 import { ProBadge } from '@/components/ProBadge';
 import { useIsTopicRead } from '@/store/BrowsingHistoryProvider';
-import { useAppTheme } from '@/theme/ThemeProvider';
-import { radius, spacing } from '@/theme/tokens';
+import { useAppTheme, type ViewMode } from '@/theme/ThemeProvider';
+import { radius, spacing, type AppTypography } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
 import { formatCount, formatRelativeTime } from '@/utils/format';
 
@@ -25,6 +25,9 @@ interface TopicCardProps {
   selected?: boolean;
   /** 已读主题标题变淡。浏览记录页本身全是已读，传 false 关闭。 */
   dimWhenRead?: boolean;
+  typographyOverride?: AppTypography;
+  viewModeOverride?: ViewMode;
+  showTopicPreviewOverride?: boolean;
 }
 
 export function TopicCard({
@@ -37,16 +40,24 @@ export function TopicCard({
   timestampLabel,
   selected = false,
   dimWhenRead = true,
+  typographyOverride,
+  viewModeOverride,
+  showTopicPreviewOverride,
 }: TopicCardProps) {
-  const { colors, accentColor, viewMode, typography } = useAppTheme();
+  const theme = useAppTheme();
+  const { colors, accentColor } = theme;
+  const viewMode = viewModeOverride ?? theme.viewMode;
+  const typography = typographyOverride ?? theme.typography;
+  const showTopicPreview = showTopicPreviewOverride ?? theme.showTopicPreview;
   const isRead = useIsTopicRead(topic.id);
   const showAsRead = dimWhenRead && isRead && !selected;
   const titleColor = showAsRead ? colors.textSecondary : colors.textPrimary;
   const isCard = viewMode === 'card';
   const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
-  const previewText = showPreview
-    ? (topic.content || stripHtml(topic.contentRendered)).replace(/\s+/g, ' ').trim()
-    : '';
+  const previewText =
+    showTopicPreview && showPreview
+      ? (topic.content || stripHtml(topic.contentRendered)).slice(0, 320).replace(/\s+/g, ' ').trim()
+      : '';
   // 没有时间（例如个人主页主题列表接口不返回时间）时，连同前面的「•」一起不显示
   const timeLabel = timestampLabel ?? formatRelativeTime(topic.lastTouched || topic.created);
 

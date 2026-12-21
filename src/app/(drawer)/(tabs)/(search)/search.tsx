@@ -58,6 +58,8 @@ import { formatCount } from '@/utils/format';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
+import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
+import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
 
 type SearchScope = 'sumup' | 'created' | 'nodes' | 'users';
 
@@ -87,6 +89,7 @@ function extractTopicId(query: string): number {
 export default function SearchScreen() {
   const { colors, viewMode } = useAppTheme();
   const { accountKey, isHydrated } = useAuth();
+  const { isFocused, hasVisited } = useHasVisitedScreen();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const splitPane = useSplitTopicPane(useSplitOwnerKey('search'));
   const searchBarRef = useRef<SearchBarCommands | null>(null);
@@ -198,6 +201,12 @@ export default function SearchScreen() {
   const sortMode: SearchSortMode = scope === 'created' ? 'created' : 'sumup';
   const activeQuery = inputText.trim() ? submittedQuery.trim() : '';
   const directTopicId = useMemo(() => extractTopicId(activeQuery), [activeQuery]);
+  const searchSurfaceKey = activeQuery.length === 0 ? 'discovery' : scope;
+
+  useEffect(() => {
+    if (!isFocused) return;
+    scheduleTabBarScrollSync({ force: true });
+  }, [isFocused, searchSurfaceKey]);
   // 搜索框里是 NodeSeek 帖子链接时，结果最上方给出「打开帖子」入口；按输入内容即时判断
   const linkTarget = useMemo(() => getSearchTopicLinkTarget(inputText), [inputText]);
 
@@ -223,13 +232,24 @@ export default function SearchScreen() {
     fetchNextPage: fetchMoreTopics,
   } = useSearchTopics(scope === 'nodes' || scope === 'users' ? '' : activeQuery, sortMode);
 
-  const { data: allNodes = [], isLoading: isLoadingNodes, refetch: refetchNodes } = useAllNodes();
+  const {
+    data: allNodesData,
+    isLoading: isLoadingNodes,
+    error: nodesError,
+    refetch: refetchNodes,
+  } = useAllNodes(hasVisited);
+  const allNodes = useMemo(() => allNodesData ?? [], [allNodesData]);
 
   const {
     data: hotListSnapshot,
     isLoading: isLoadingHotTopics,
+    error: hotTopicsError,
     refetch: refetchHotTopics,
-  } = useHotList(hotKind, activeQuery.length === 0);
+  } = useHotList(hotKind, hasVisited && activeQuery.length === 0);
+
+  const showNodesLoading = !hasVisited || isLoadingNodes || (!allNodesData && !nodesError);
+  const showHotTopicsLoading =
+    !hasVisited || isLoadingHotTopics || (!hotListSnapshot && !hotTopicsError);
 
   const hotNodes = useMemo<NodeSummary[]>(() => allNodes.slice(0, HOT_NODES_LIMIT), [allNodes]);
 
@@ -440,7 +460,7 @@ export default function SearchScreen() {
               </Pressable>
             </View>
 
-            {isLoadingNodes && hotNodes.length === 0 ? (
+            {showNodesLoading && hotNodes.length === 0 ? (
               <View style={styles.inlineLoading}>
                 <ActivityIndicator size="small" color={colors.brand} />
               </View>
@@ -544,7 +564,7 @@ export default function SearchScreen() {
               </Pressable>
             </View>
 
-            {isLoadingHotTopics && hotTopics.length === 0 ? (
+            {showHotTopicsLoading && hotTopics.length === 0 ? (
               <View
                 style={[
                   styles.hotCard,
@@ -683,7 +703,7 @@ export default function SearchScreen() {
           }}
           onEndReachedThreshold={0.4}
           ListEmptyComponent={
-            isLoadingNodes ? (
+            showNodesLoading ? (
               <EmptyState loading align="top" title="正在加载节点..." />
             ) : (
               <EmptyState

@@ -1,5 +1,6 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { LegendList } from '@legendapp/list/react-native';
+import { noop, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { router, Stack } from 'expo-router';
@@ -8,20 +9,23 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAllNodes, type NodeSummary } from '@/api';
+import { nodeDetailOptions } from '@/api/readingQueries';
 import { EmptyState } from '@/components/EmptyState';
 import { FilterPills, type FilterPillOption } from '@/components/FilterPills';
 import { ListFooter } from '@/components/ListFooter';
 import { NodeRow } from '@/components/NodeRow';
 import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
+import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { useAuth } from '@/store/AuthProvider';
 import { useNodeHistory } from '@/store/NodeHistoryProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { isDrawerGestureBlockingTap } from '@/utils/drawerGestureGuard';
 import { showActionMenu } from '@/utils/moderationActions';
 import { extractQueryDataIds } from '@/utils/refreshResult';
-import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
+import { isNodesListScrollMounted, scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastSuccess } from '@/utils/toast';
 
 type NodeSeekBoardGroupKey = 'all' | 'discuss' | 'tech' | 'market' | 'community';
@@ -56,13 +60,20 @@ export function NodesListContent({
 }: NodesListContentProps) {
   const isSplitPrimary = mode === 'split-primary';
   const { colors, typography } = useAppTheme();
+  const { hasWebSession, accountKey, isHydrated } = useAuth();
+  const queryClient = useQueryClient();
+  const { isFocused, hasVisited } = useHasVisitedScreen(
+    `${accountKey}|${hasWebSession ? 1 : 0}`,
+  );
   const { items: nodeHistoryItems, removeNodeHistoryItem, clearNodeHistory } = useNodeHistory();
   const insets = useSafeAreaInsets();
   const [category, setCategory] = useState<NodeSeekBoardGroupKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(NODES_PAGE_SIZE);
 
-  const { data: allNodes = [], isLoading, error, refetch } = useAllNodes();
+  const { data: allNodesData, isLoading, error, refetch } = useAllNodes(hasVisited);
+  const allNodes = useMemo(() => allNodesData ?? [], [allNodesData]);
+  const isNodesLoading = !hasVisited || isLoading || (!allNodesData && !error);
 
   const allNodesByName = useMemo(() => {
     const map = new Map<string, NodeSummary>();
@@ -147,14 +158,35 @@ export function NodesListContent({
   );
   const hasMoreNodes = visibleNodes.length < displayedNodes.length;
 
-  const hadVisibleNodesRef = useRef(visibleNodes.length > 0);
+  const isListMounted = isNodesListScrollMounted({
+    isNodesLoading,
+    allNodesCount: allNodes.length,
+    hasNodesError: Boolean(error),
+  });
+  const canSyncTabBarScroll = !isSplitPrimary && isFocused && isListMounted;
+
+  const wasSyncEligibleRef = useRef(false);
+  const hasSyncedLayoutRef = useRef(false);
+  const prevSyncQueryKeyRef = useRef<string | null>(null);
+  const syncQueryKey = `${category}|${trimmedQuery}`;
   useEffect(() => {
-    const hasNodes = visibleNodes.length > 0;
-    if (!isSplitPrimary && hasNodes && !hadVisibleNodesRef.current) {
-      scheduleTabBarScrollSync();
+    if (!canSyncTabBarScroll) {
+      wasSyncEligibleRef.current = false;
+      hasSyncedLayoutRef.current = false;
+      prevSyncQueryKeyRef.current = null;
+      return;
     }
-    hadVisibleNodesRef.current = hasNodes;
-  }, [isSplitPrimary, visibleNodes.length]);
+
+    const becameEligible = !wasSyncEligibleRef.current;
+    const queryChanged = prevSyncQueryKeyRef.current !== syncQueryKey;
+    wasSyncEligibleRef.current = true;
+    prevSyncQueryKeyRef.current = syncQueryKey;
+
+    if (becameEligible || queryChanged) {
+      hasSyncedLayoutRef.current = false;
+      scheduleTabBarScrollSync({ force: true });
+    }
+  }, [canSyncTabBarScroll, syncQueryKey]);
 
   const handleLoadMore = useCallback(() => {
     if (hasMoreNodes) {
@@ -176,13 +208,18 @@ export function NodesListContent({
     (node: NodeSummary) => {
       if (isDrawerGestureBlockingTap()) return;
       void Haptics.selectionAsync();
+      if (isHydrated) {
+        void queryClient
+          .query(nodeDetailOptions(queryClient, node, { hasWebSession }))
+          .catch(noop);
+      }
       if (isSplitPrimary && onSelectNode) {
         onSelectNode(node);
         return;
       }
       router.push({ pathname: '/node/[name]', params: { name: node.name } });
     },
-    [isSplitPrimary, onSelectNode],
+    [hasWebSession, isHydrated, isSplitPrimary, onSelectNode, queryClient],
   );
 
   const handleLongPressHistoryNode = useCallback(
@@ -375,7 +412,7 @@ export function NodesListContent({
         </>
       ) : null}
 
-      {isLoading && allNodes.length === 0 ? (
+      {isNodesLoading && allNodes.length === 0 ? (
         <EmptyState loading title="正在加载版块列表..." />
       ) : error && allNodes.length === 0 ? (
         <EmptyState
@@ -388,11 +425,22 @@ export function NodesListContent({
       ) : (
         <View style={styles.splitContainer}>
           <LegendList
+          style={styles.splitContainer}
           data={visibleNodes}
           extraData={activeSelectedNode}
           keyExtractor={(item) => item.name}
           estimatedItemSize={64}
           recycleItems
+          onLayout={(event) => {
+            if (
+              canSyncTabBarScroll &&
+              !hasSyncedLayoutRef.current &&
+              event.nativeEvent.layout.height > 0
+            ) {
+              hasSyncedLayoutRef.current = true;
+              scheduleTabBarScrollSync({ force: true });
+            }
+          }}
           contentInsetAdjustmentBehavior={isSplitPrimary ? 'never' : 'automatic'}
           keyboardDismissMode="on-drag"
           contentContainerStyle={[

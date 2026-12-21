@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
 
 import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
+import { ReadingPreview } from '@/components/ReadingPreview';
 import {
   setClipboardLinkDetect,
   setImageWifiOnly,
@@ -45,6 +46,8 @@ export interface AppearanceSectionProps {
   setThemeMode: (mode: ThemeMode) => void;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+  showTopicPreview: boolean;
+  setShowTopicPreview: (enabled: boolean) => void;
   replyDisplayMode: ReplyDisplayMode;
   setReplyDisplayMode: (mode: ReplyDisplayMode) => void;
   fontSizeMode: FontSizeMode;
@@ -67,6 +70,8 @@ export function AppearanceSection({
   setThemeMode,
   viewMode,
   setViewMode,
+  showTopicPreview,
+  setShowTopicPreview,
   replyDisplayMode,
   setReplyDisplayMode,
   fontSizeMode,
@@ -296,6 +301,47 @@ export function AppearanceSection({
         </View>
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
+        <Text style={[typography.metadata, { color: colors.textSecondary }]}>列表内容</Text>
+        <View style={styles.optionRow}>
+          {(
+            [
+              { key: true, label: '标题与摘要' },
+              { key: false, label: '仅标题' },
+            ] as { key: boolean; label: string }[]
+          ).map((opt) => {
+            const active = showTopicPreview === opt.key;
+            return (
+              <Pressable
+                key={opt.label}
+                accessibilityRole="button"
+                accessibilityLabel={`列表内容，${opt.label}`}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setShowTopicPreview(opt.key);
+                }}
+                style={[
+                  styles.optionPill,
+                  {
+                    backgroundColor: active ? colors.brand : colors.surface2,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.nodePill,
+                    styles.optionText,
+                    { color: active ? '#FFFFFF' : colors.textPrimary },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+
         <Text style={[typography.metadata, { color: colors.textSecondary }]}>今日热议</Text>
         <View style={styles.optionRow}>
           {(
@@ -471,25 +517,12 @@ export function AppearanceSection({
             );
           })}
         </View>
-        <View
-          style={[
-            styles.fontPreviewBox,
-            { backgroundColor: colors.surface2, borderColor: colors.divider },
-          ]}
-        >
-          <Text
-            style={[scaledTypography.postTitle, { color: colors.textPrimary }]}
-            numberOfLines={1}
-          >
-            NodeSeek 主机与极客技术社区
-          </Text>
-          <Text
-            style={[scaledTypography.body, { color: colors.textSecondary }]}
-            numberOfLines={2}
-          >
-            这里预览帖子标题与正文在不同文字大小下的阅读效果，设置会实时生效并自动保存。
-          </Text>
-        </View>
+        <ReadingPreview
+          viewMode={viewMode}
+          showTopicPreview={showTopicPreview}
+          contentImageMode={contentImageMode}
+          fontSizeMode={fontSizeMode}
+        />
 
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 

@@ -1,17 +1,34 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Platform } from 'react-native';
 
 import { useCurrentMember } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
 import { MemberProfileSplit } from '@/components/member-profile/MemberProfileSplit';
 import { SafeScreen } from '@/components/SafeScreen';
+import { USER_LISTS_SNAPSHOT_KEY_BUILDERS } from '@/components/UserListsSnapshotSync';
 import { useAuth } from '@/store/AuthProvider';
+import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
+import { hydrateUserListsSnapshotIfNeeded } from '@/utils/userListsSnapshotCache';
 
 /** 当前登录账号的个人主页（从「我的」顶部账号卡片 / 侧边栏「个人资料」进入） */
 export default function MyProfileScreen() {
-  const { isAuthenticated } = useAuth();
-  const { data: member, isLoading, refetch } = useCurrentMember();
+  const { isAuthenticated, accountKey, hasWebSession, webSession } = useAuth();
+  const queryClient = useQueryClient();
+  const activeUsername = webSession?.username;
+  const { data: rawMember, isLoading, refetch } = useCurrentMember();
+  const member = matchMemberForUsername(rawMember, activeUsername);
+  const resolvedUsername = member?.username ?? activeUsername;
+
+  useEffect(() => {
+    if (!isAuthenticated || accountKey === 'guest') return;
+    hydrateUserListsSnapshotIfNeeded(
+      queryClient,
+      { accountKey, username: resolvedUsername, hasWebSession },
+      USER_LISTS_SNAPSHOT_KEY_BUILDERS,
+    );
+  }, [accountKey, hasWebSession, isAuthenticated, queryClient, resolvedUsername]);
 
   if (!isAuthenticated) {
     return (
@@ -30,7 +47,7 @@ export default function MyProfileScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={{ title: member?.username || '个人主页' }} />
+      <Stack.Screen options={{ title: resolvedUsername || '个人主页' }} />
       {Platform.OS === 'ios' ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
@@ -42,9 +59,9 @@ export default function MyProfileScreen() {
       ) : null}
       <MemberProfileSplit
         owner="profile"
-        username={member?.username}
+        username={resolvedUsername}
         member={member}
-        isLoadingMember={isLoading}
+        isLoadingMember={isLoading && !member}
         onRefreshMember={() => refetch()}
         isSelf
       />

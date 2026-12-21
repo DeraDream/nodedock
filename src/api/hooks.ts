@@ -5,13 +5,18 @@ import {
   useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 
 import { auth, members, messages, nodes, notifications, search, topics } from '@/api/api';
 import { QUERY_STALE_TIME } from '@/api/config';
 import { HOT_LIST_META_MAP, type HotListKind } from '@/api/hotList';
 import type { BalanceInfo, DailyCheckinStatus } from '@/api/parsers';
+import {
+  isWithinUnreadMutationCooldown,
+  noteUnreadStateMutated,
+} from '@/api/unreadCooldown';
 import { queryKeys } from '@/api/queryKeys';
-import { feedOptions, replyOptions, topicOptions } from '@/api/readingQueries';
+import { feedOptions, nodeDetailOptions, replyOptions, topicOptions } from '@/api/readingQueries';
 import type {
   EditReplyParams,
   EditTopicParams,
@@ -35,12 +40,28 @@ import type {
 } from '@/api/web';
 import { useAuth } from '@/store/AuthProvider';
 
-export function useCurrentMember() {
-  const { isAuthenticated } = useAuth();
+const MEMBER_COLD_START_DEFER_MS = 1_500;
+let memberColdStartReady = false;
+
+export function useCurrentMember(options?: { deferOnColdStart?: boolean; enabled?: boolean }) {
+  const { isHydrated, isAuthenticated } = useAuth();
+  const enabled = options?.enabled ?? true;
+  const shouldDefer = Boolean(options?.deferOnColdStart);
+  const [coldStartReady, setColdStartReady] = useState(() => !shouldDefer || memberColdStartReady);
+
+  useEffect(() => {
+    if (!enabled || !shouldDefer || coldStartReady || !isHydrated || !isAuthenticated) return;
+    const timer = setTimeout(() => {
+      memberColdStartReady = true;
+      setColdStartReady(true);
+    }, MEMBER_COLD_START_DEFER_MS);
+    return () => clearTimeout(timer);
+  }, [coldStartReady, enabled, isAuthenticated, isHydrated, shouldDefer]);
+
   return useQuery({
     queryKey: queryKeys.me(),
     queryFn: () => auth.me(),
-    enabled: isAuthenticated,
+    enabled: isHydrated && isAuthenticated && enabled && (!shouldDefer || coldStartReady),
     staleTime: QUERY_STALE_TIME.MEMBER,
   });
 }
@@ -75,23 +96,22 @@ export function useHotList(kind: HotListKind = 'daily', enabled = true) {
   });
 }
 
-export function useAllNodes() {
+export function useAllNodes(enabled = true) {
   const { isHydrated } = useAuth();
   return useQuery({
     queryKey: queryKeys.allNodes(),
     queryFn: () => nodes.list(),
-    enabled: isHydrated,
+    enabled: isHydrated && enabled,
     staleTime: QUERY_STALE_TIME.NODE,
   });
 }
 
 export function useNodeDetail(nodeName: string) {
-  const { isHydrated } = useAuth();
+  const client = useQueryClient();
+  const { isHydrated, hasWebSession } = useAuth();
   return useQuery({
-    queryKey: queryKeys.node(nodeName),
-    queryFn: () => nodes.get(nodeName),
+    ...nodeDetailOptions(client, nodeName, { hasWebSession }),
     enabled: isHydrated && Boolean(nodeName),
-    staleTime: QUERY_STALE_TIME.NODE,
   });
 }
 
@@ -488,18 +508,10 @@ export function useCreateTopic() {
   });
 }
 
-let lastUnreadMutationAt = 0;
+export { isWithinUnreadMutationCooldown, noteUnreadStateMutated };
 
-export function noteUnreadStateMutated() {
-  lastUnreadMutationAt = Date.now();
-}
-
-export function isWithinUnreadMutationCooldown(windowMs = 8_000): boolean {
-  return Date.now() - lastUnreadMutationAt < windowMs;
-}
-
-export function useNotificationUnreadCounts() {
-  const { isAuthenticated, hasWebSession } = useAuth();
+export function useNotificationUnreadCounts(enabled = true) {
+  const { isHydrated, isAuthenticated, hasWebSession } = useAuth();
   const queryClient = useQueryClient();
 
   return useQuery({
@@ -511,19 +523,19 @@ export function useNotificationUnreadCounts() {
       );
       return counts;
     },
-    enabled: isAuthenticated && hasWebSession,
+    enabled: isHydrated && isAuthenticated && hasWebSession && enabled,
     staleTime: 10_000,
   });
 }
 
-export function useNotifications() {
-  const { isAuthenticated } = useAuth();
+export function useNotifications(enabled = true) {
+  const { isHydrated, isAuthenticated } = useAuth();
   return useInfiniteQuery({
     queryKey: queryKeys.notifications(),
     queryFn: ({ pageParam, signal }) => notifications.list(pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
-    enabled: isAuthenticated,
+    enabled: isHydrated && isAuthenticated && enabled,
     staleTime: QUERY_STALE_TIME.NOTIFICATIONS,
   });
 }
@@ -742,24 +754,24 @@ export function useMemberProfile(username?: string) {
   });
 }
 
-export function useMemberTopics(username?: string) {
+export function useMemberTopics(username?: string, enabled = true) {
   return useInfiniteQuery({
     queryKey: queryKeys.memberTopics(username ?? ''),
     queryFn: ({ pageParam }) => members.topics(username!, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
-    enabled: Boolean(username),
+    enabled: Boolean(username) && enabled,
     staleTime: QUERY_STALE_TIME.FEED,
   });
 }
 
-export function useMemberReplies(username?: string) {
+export function useMemberReplies(username?: string, enabled = true) {
   return useInfiniteQuery({
     queryKey: queryKeys.memberReplies(username ?? ''),
     queryFn: ({ pageParam }) => members.replies(username!, pageParam),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
-    enabled: Boolean(username),
+    enabled: Boolean(username) && enabled,
     staleTime: QUERY_STALE_TIME.FEED,
   });
 }

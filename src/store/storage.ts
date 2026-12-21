@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
   WEB_SESSION: 'ns2_web_session',
   THEME_MODE: 'ns2_theme_mode',
   VIEW_MODE: 'ns2_view_mode',
+  SHOW_TOPIC_PREVIEW: 'ns2_show_topic_preview',
   REPLY_QUOTE_MODE: 'ns2_reply_quote_mode',
   FONT_SIZE: 'ns2_font_size',
   ACCENT_COLOR: 'ns2_accent_color',

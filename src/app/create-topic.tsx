@@ -838,13 +838,17 @@ export default function CreateTopicScreen() {
             onDismissKeyboard={() => Keyboard.dismiss()}
           />
         ) : null}
-        <Base64EncodeModal
-          visible={encodeModalOpen}
-          onClose={() => setEncodeModalOpen(false)}
-          onConfirm={(encoded) => {
-            commitBodyMutation(insertAtSelection(contentRef.current, bodySelectionRef.current, encoded));
-          }}
-        />
+        {encodeModalOpen ? (
+          <Base64EncodeModal
+            visible={encodeModalOpen}
+            onClose={() => setEncodeModalOpen(false)}
+            onConfirm={(encoded) => {
+              commitBodyMutation(
+                insertAtSelection(contentRef.current, bodySelectionRef.current, encoded),
+              );
+            }}
+          />
+        ) : null}
         <LinkInsertModal
           visible={linkModalOpen}
           initialLabel={linkInitialLabel}

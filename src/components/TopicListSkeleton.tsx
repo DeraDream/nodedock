@@ -26,7 +26,7 @@ export function TopicListSkeleton({
   showPreview = true,
   style,
 }: TopicListSkeletonProps) {
-  const { colors, viewMode } = useAppTheme();
+  const { colors, viewMode, showTopicPreview } = useAppTheme();
   const isCard = viewMode === 'card';
   const reducedMotion = useReducedMotion();
   const pulse = useSharedValue(reducedMotion ? 0.72 : 1);
@@ -100,8 +100,8 @@ export function TopicListSkeleton({
                 />
               </View>
 
-              {/* Preview line (card mode) */}
-              {isCard && showPreview ? (
+              {/* Preview line */}
+              {isCard && showTopicPreview && showPreview ? (
                 <View style={[styles.previewLine, { backgroundColor: colors.surface2 }]} />
               ) : null}
 
