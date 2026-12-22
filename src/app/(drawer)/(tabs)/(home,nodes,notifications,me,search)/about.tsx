@@ -28,7 +28,7 @@ export default function AboutScreen() {
 
 function LegacyAboutScreen() {
   const { colors } = useAppTheme();
-  const appVersion = Constants.expoConfig?.version ?? '1.0.3';
+  const appVersion = Constants.expoConfig?.version ?? '1.0.6';
   const updateLabel = getCurrentUpdateLabel();
   const currentAppIcon = getCurrentAppIconAsset();
 

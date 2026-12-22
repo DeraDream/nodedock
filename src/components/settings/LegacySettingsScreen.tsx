@@ -82,7 +82,7 @@ export function LegacySettingsScreen() {
   const { isConfigured: nodeImageConfigured } = useNodeImageConfig();
   const { blockedUsers, hiddenTopics, clearAllModeration, resetEula } = useModeration();
   const moderationCount = blockedUsers.length + hiddenTopics.length;
-  const appVersion = Constants.expoConfig?.version ?? '1.0.3';
+  const appVersion = Constants.expoConfig?.version ?? '1.0.6';
   const queryClient = useQueryClient();
 
   const handleLogout = () => {
