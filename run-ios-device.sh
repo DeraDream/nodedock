@@ -2,26 +2,39 @@
 set -euo pipefail
 
 export PATH="/opt/homebrew/bin:/opt/homebrew/opt/ruby/bin:$PATH"
-if [[ -z "${DEVICE_ID:-}" ]]; then
-  echo "Usage: DEVICE_ID=<your-ios-device-udid> $0" >&2
-  echo "Tip: Run 'xcrun devicectl list devices' to find your device identifier." >&2
-  exit 1
-fi
-CONFIGURATION="${CONFIGURATION:-Release}"
-DERIVED_DATA="${DERIVED_DATA:-ios/.build/DerivedData}"
-# Local USB builds default to com.dododook.ns2 on Personal Team 2SYQB4HWA2
-# because com.dododook.nodedock is claimed on App Store Team QTS8ZG6XT5.
-BUNDLE_ID="${BUNDLE_ID:-com.dododook.ns2}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-TEAM_ID="${DEVELOPMENT_TEAM:-2SYQB4HWA2}"
+# Load local signing overrides from gitignored .env.local if present
+if [[ -f "$ROOT_DIR/.env.local" ]]; then
+  # shellcheck disable=SC1091
+  source "$ROOT_DIR/.env.local"
+fi
+
+if [[ -z "${DEVICE_ID:-}" ]]; then
+  echo "Usage: DEVELOPMENT_TEAM=<YOUR_APPLE_TEAM_ID> DEVICE_ID=<YOUR_IOS_UDID> $0" >&2
+  echo "Tip: Run 'xcrun devicectl list devices' to find your device identifier," >&2
+  echo "     or save DEVELOPMENT_TEAM / BUNDLE_ID in .env.local." >&2
+  exit 1
+fi
+
+if [[ -z "${DEVELOPMENT_TEAM:-}" ]]; then
+  echo "Error: DEVELOPMENT_TEAM is required (e.g. DEVELOPMENT_TEAM=XXXXXXXXXX)." >&2
+  echo "Tip: Set DEVELOPMENT_TEAM in .env.local (and PERSONAL_TEAM=1 if using a free Apple ID)." >&2
+  exit 1
+fi
+
+CONFIGURATION="${CONFIGURATION:-Release}"
+DERIVED_DATA="${DERIVED_DATA:-ios/.build/DerivedData}"
+BUNDLE_ID="${BUNDLE_ID:-com.example.nodedock}"
+TEAM_ID="$DEVELOPMENT_TEAM"
+PERSONAL_TEAM="${PERSONAL_TEAM:-0}"
 EXTRA_SIGNING_ARGS=()
 
 # Free Apple Personal Teams do not support the Push Notifications (aps-environment) entitlement;
-# use a local-dev entitlements plist without mutating tracked App Store entitlements.
-if [[ "$TEAM_ID" == "2SYQB4HWA2" ]]; then
+# set PERSONAL_TEAM=1 to use a clean local-dev entitlements plist without mutating tracked files.
+if [[ "$PERSONAL_TEAM" == "1" ]]; then
   mkdir -p "$ROOT_DIR/$DERIVED_DATA"
   PERSONAL_ENTITLEMENTS="$ROOT_DIR/$DERIVED_DATA/PersonalTeam.entitlements"
   cat > "$PERSONAL_ENTITLEMENTS" <<'EOF'

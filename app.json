@@ -18,7 +18,6 @@
     "ios": {
       "icon": "./assets/app-icons/dark-1.png",
       "bundleIdentifier": "com.dododook.nodedock",
-      "appleTeamId": "QTS8ZG6XT5",
       "buildNumber": "13",
       "supportsTablet": false,
       "infoPlist": {
@@ -265,10 +264,8 @@
               ]
             }
           }
-        },
-        "projectId": "ed71ae28-e5aa-4cbb-8ecf-205c9150e776"
+        }
       }
-    },
-    "owner": "wowlusitong"
+    }
   }
 }
