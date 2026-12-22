@@ -1,4 +1,7 @@
-import { parseNodeSeekTopicLink } from '@/utils/nodeseekLinks';
+import {
+  parseNodeSeekTopicLink,
+  resolveTopicLinkInitialFloor,
+} from '@/utils/nodeseekLinks';
 
 /**
  * 把外部打开 App 的地址（系统分享扩展、快捷指令、其他 App）换成 App 内路由。
@@ -69,12 +72,17 @@ export function resolveDeepLink(raw: string | null | undefined): string | null {
     case 'open': {
       const target = params.get('url') ?? params.get('text') ?? '';
       const link = parseNodeSeekTopicLink(target);
-      return link ? `/topic/${link.topicId}` : null;
+      if (!link) return null;
+      const floor = resolveTopicLinkInitialFloor(link);
+      return floor ? `/topic/${link.topicId}?floor=${floor}` : `/topic/${link.topicId}`;
     }
     case 'topic':
     case 'post': {
       const id = path.replace(/^\//, '').split('/')[0];
-      return /^\d{1,10}$/.test(id) ? `/topic/${Number(id)}` : null;
+      if (!/^\d{1,10}$/.test(id)) return null;
+      const rawFloor = params.get('floor');
+      const floor = rawFloor && /^\d{1,6}$/.test(rawFloor) && Number(rawFloor) > 0 ? Number(rawFloor) : undefined;
+      return floor ? `/topic/${Number(id)}?floor=${floor}` : `/topic/${Number(id)}`;
     }
     case 'search': {
       const q = (params.get('q') ?? '').trim().slice(0, 100);

@@ -18,7 +18,9 @@ interface ReadingProgressOptions {
   floors: readonly number[];
   requestJumpToFloor: (floor: number, reason: JumpReason) => void;
   /** 原有的可见项回调（记住阅读位置），这里包一层后再传给列表。 */
-  onViewableItemsChanged: (info: OnViewableItemsChangedInfo<{ floor: number }>) => void;
+  onViewableItemsChanged: (
+    info: OnViewableItemsChangedInfo<{ floor: number; reply?: { isPinnedCopy?: boolean } }>,
+  ) => void;
 }
 
 interface Baseline {
@@ -83,13 +85,15 @@ export function useReadingProgress({
   const reached = banner.topicId === topicId && banner.reached;
 
   const handleViewableItemsChanged = useCallback(
-    (info: OnViewableItemsChangedInfo<{ floor: number }>) => {
+    (
+      info: OnViewableItemsChangedInfo<{ floor: number; reply?: { isPinnedCopy?: boolean } }>,
+    ) => {
       onViewableItemsChanged(info);
       // 只看楼主时看不全所有回复，不记录；基准读完之前也不记录
       if (opOnly || trackingTopicRef.current !== topicId) return;
       const seen = maxVisibleFloor(
         info.viewableItems
-          .filter((token) => token.isViewable && token.item)
+          .filter((token) => token.isViewable && token.item && !token.item.reply?.isPinnedCopy)
           .map((t) => t.item.floor),
       );
       if (seen === null) return;

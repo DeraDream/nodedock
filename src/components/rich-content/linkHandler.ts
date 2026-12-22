@@ -36,10 +36,14 @@ function tryOpenNodeSeekPath(pathname: string, search = '', hash = ''): boolean 
 
   // NodeSeek post route: /post-705039-1 or /post/705039 (plus legacy /t/123)
   const topicMatch =
-    pathname.match(/^\/post-(\d+)(?:-\d+)?(?:\/|$)/i) ??
+    pathname.match(/^\/post-(\d+)(?:-(\d+))?(?:\/|$)/i) ??
     pathname.match(/^\/(?:post|t)\/(\d+)(?:\/|$)/i);
   if (topicMatch) {
-    const floor = parseHashFloor(hash);
+    const hashFloor = parseHashFloor(hash);
+    const pageNum = topicMatch[2] ? Number(topicMatch[2]) : undefined;
+    const pageStartFloor =
+      !hashFloor && pageNum && pageNum > 1 ? String((pageNum - 1) * 10 + 1) : undefined;
+    const floor = hashFloor ?? pageStartFloor;
     const params: { id: string; floor?: string } = { id: topicMatch[1] };
     if (floor) params.floor = floor;
     router.push({ pathname: '/topic/[id]', params });

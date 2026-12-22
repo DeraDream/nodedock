@@ -30,11 +30,18 @@ export function topicOptions(
   });
 }
 
-export function replyOptions(topicId: number, { isAuthenticated }: ReadScope) {
+export function replyOptions(
+  topicId: number,
+  { isAuthenticated }: ReadScope,
+  anchorPage = 1,
+) {
+  const safeAnchorPage = Math.max(1, Math.floor(anchorPage));
   return infiniteQueryOptions({
-    queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
+    queryKey: queryKeys.topicReplies(topicId, isAuthenticated, safeAnchorPage),
     queryFn: ({ pageParam, signal }) => topics.replies(topicId, pageParam, signal),
-    initialPageParam: 1,
+    initialPageParam: safeAnchorPage,
+    getPreviousPageParam: (firstPage) =>
+      firstPage.page > 1 ? firstPage.page - 1 : undefined,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     staleTime: QUERY_STALE_TIME.REPLIES,
   });

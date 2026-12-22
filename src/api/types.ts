@@ -135,6 +135,8 @@ export interface Reply {
   isPoster?: boolean;
   isHot?: boolean;
   isPinned?: boolean;
+  /** 第 1 页顶部展示的置顶热评副本（该评论在其真实楼层位置仍会再次出现） */
+  isPinnedCopy?: boolean;
   signature?: string;
   badges?: string[];
   member: {

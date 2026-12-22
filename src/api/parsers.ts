@@ -1157,12 +1157,31 @@ export function parseNodeSeekPostPageHtml(
       (mainCommentId ? byCommentId.get(mainCommentId) : undefined) ?? byFloor.get(0);
     const cleanedOpMd = cleanNodeSeekMarkdown(opComment?.markdown, renderedOpHtml);
 
-    const thankedReplyIds: number[] = [];
+    const thankedReplySet = new Set<number>();
     const replyThanksMap: Record<number, number> = {};
 
+    const commentMeta = replyComments.map((c, idx) => ({
+      commentId: Number(c.commentId || idx + 1 + (currentPage - 1) * 10),
+      floor: typeof c.floorIndex === 'number' ? c.floorIndex : idx + 1,
+      isPinned: Boolean(c.pined),
+    }));
+    const commentIdCounts = new Map<number, number>();
+    for (const meta of commentMeta) {
+      commentIdCounts.set(meta.commentId, (commentIdCounts.get(meta.commentId) ?? 0) + 1);
+    }
+    const seenCommentIds = new Set<number>();
+
     const replies: Reply[] = replyComments.map((c, idx) => {
-      const commentId = Number(c.commentId || idx + 1 + (currentPage - 1) * 10);
-      const floor = typeof c.floorIndex === 'number' ? c.floorIndex : idx + 1;
+      const { commentId, floor, isPinned } = commentMeta[idx];
+      const isFirstOccurrence = !seenCommentIds.has(commentId);
+      seenCommentIds.add(commentId);
+      const hasDuplicateLater = isFirstOccurrence && (commentIdCounts.get(commentId) ?? 0) > 1;
+      const hasSmallerFloorAfter =
+        currentPage === 1 &&
+        isPinned &&
+        commentMeta.slice(idx + 1).some((later) => later.floor < floor);
+      const isPinnedCopy = currentPage === 1 && (hasDuplicateLater || hasSmallerFloorAfter);
+
       const uid = c.poster?.uid;
       const renderedHtml = byCommentId.get(commentId) ?? byFloor.get(floor);
       const cleanedMd = cleanNodeSeekMarkdown(c.markdown, renderedHtml);
@@ -1173,7 +1192,7 @@ export function parseNodeSeekPostPageHtml(
       const isThanked = Boolean(c.liked || c.upvoted);
 
       if (isThanked) {
-        thankedReplyIds.push(commentId);
+        thankedReplySet.add(commentId);
       }
       if (totalThanks > 0) {
         replyThanksMap[commentId] = totalThanks;
@@ -1204,7 +1223,8 @@ export function parseNodeSeekPostPageHtml(
         isLiked: Boolean(c.upvoted),
         isPoster: Boolean(c.poster?.isOp),
         isHot: Boolean(c.hot),
-        isPinned: Boolean(c.pined),
+        isPinned,
+        isPinnedCopy: isPinnedCopy || undefined,
         signature: c.signature ? stripHtml(c.signature) : undefined,
         badges: mergedBadges,
         member: {
@@ -1282,7 +1302,7 @@ export function parseNodeSeekPostPageHtml(
         mainCommentId,
         isCollected: Boolean(postData.collected),
         isThanked: Boolean(opComment?.liked || opComment?.upvoted),
-        thankedReplyIds,
+        thankedReplyIds: Array.from(thankedReplySet),
         replyThanksMap,
       },
     };
@@ -1341,7 +1361,7 @@ export function parseNodeSeekPostPageHtml(
     /\bclass=["'][^"']*\bcontent-item\b[^"']*["']/i,
   );
 
-  const replies: Reply[] = commentLis.map((li, idx) => {
+  const domMeta = commentLis.map((li, idx) => {
     const cidMatch = li.attrs.match(/\bdata-comment-id=["'](\d+)["']/i);
     const floorAttrMatch = li.attrs.match(/\bid=["'](\d+)["']/i);
     const floorLinkMatch = li.innerHtml.match(
@@ -1349,6 +1369,23 @@ export function parseNodeSeekPostPageHtml(
     );
     const floor = Number(floorAttrMatch?.[1] || floorLinkMatch?.[1] || idx + 1);
     const cid = Number(cidMatch?.[1] || floor + (requestedPage - 1) * 100);
+    const isPinned = /\bpined\b|\bpinned\b|pined-comment/i.test(li.innerHtml);
+    return { cid, floor, isPinned };
+  });
+  const domCidCounts = new Map<number, number>();
+  for (const m of domMeta) {
+    domCidCounts.set(m.cid, (domCidCounts.get(m.cid) ?? 0) + 1);
+  }
+  const seenDomCids = new Set<number>();
+
+  const replies: Reply[] = commentLis.map((li, idx) => {
+    const { cid, floor, isPinned } = domMeta[idx];
+    const isFirstDomCid = !seenDomCids.has(cid);
+    seenDomCids.add(cid);
+    const isPinnedCopy =
+      requestedPage === 1 &&
+      ((isFirstDomCid && (domCidCounts.get(cid) ?? 0) > 1) ||
+        (isPinned && domMeta.slice(idx + 1).some((later) => later.floor < floor)));
     const authorMatch = li.innerHtml.match(
       /<a[^>]*\bclass=["'][^"']*\bauthor-name\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i,
     );
@@ -1375,6 +1412,8 @@ export function parseNodeSeekPostPageHtml(
       thanked: false,
       isPoster,
       isHot,
+      isPinned: isPinned || undefined,
+      isPinnedCopy: isPinnedCopy || undefined,
       badges: replyBadges,
       member: {
         id: uid,

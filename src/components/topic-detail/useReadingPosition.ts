@@ -18,6 +18,10 @@ interface ReadingPositionOptions {
   hasFirstReplies: boolean;
   /** 已加载（并显示）的楼层，下标与列表行一一对应 */
   floors: readonly number[];
+  /** 与 floors 一一对应：true 表示第 1 页顶部的置顶热评副本 */
+  pinnedMask?: readonly boolean[];
+  hasPreviousPage?: boolean;
+  hasNextPage?: boolean;
   pendingJumpRef: RefObject<PendingJump | null>;
   requestJumpToFloor: (floor: number, reason: JumpReason) => void;
   settled: JumpSettled | null;
@@ -38,6 +42,7 @@ export function computeActiveReadingFloor(params: {
   scrolledY: number;
   headerHeight: number;
   floors: readonly number[];
+  pinnedMask?: readonly boolean[];
   startIndex: number;
   endIndex: number;
   positionAtIndex: (index: number) => number | undefined;
@@ -47,6 +52,7 @@ export function computeActiveReadingFloor(params: {
     scrolledY,
     headerHeight,
     floors,
+    pinnedMask,
     startIndex,
     endIndex,
     positionAtIndex,
@@ -75,6 +81,7 @@ export function computeActiveReadingFloor(params: {
           ? nextPos - pos
           : 96;
     if (pos + height > itemVisibleTop) {
+      if (pinnedMask?.[i]) return 1;
       return floors[i] ?? null;
     }
   }
@@ -97,6 +104,9 @@ export function useReadingPosition({
   headerHeightRef,
   hasFirstReplies,
   floors,
+  pinnedMask,
+  hasPreviousPage = false,
+  hasNextPage = false,
   pendingJumpRef,
   requestJumpToFloor,
   settled,
@@ -114,6 +124,7 @@ export function useReadingPosition({
   const seenSettledEffectSeqRef = useRef(0);
   const restoreFloorRef = useRef<number | null>(null);
   const floorsRef = useRef<readonly number[]>(floors);
+  const pinnedMaskRef = useRef<readonly boolean[] | undefined>(pinnedMask);
   const lastScrolledYRef = useRef(0);
 
   if (prevTopicId !== topicId) {
@@ -137,7 +148,8 @@ export function useReadingPosition({
 
   useEffect(() => {
     floorsRef.current = floors;
-  }, [floors]);
+    pinnedMaskRef.current = pinnedMask;
+  }, [floors, pinnedMask]);
 
   useEffect(() => {
     if (!settled || settled.seq === seenSettledEffectSeqRef.current) return;
@@ -173,7 +185,11 @@ export function useReadingPosition({
     const targetTopicId = topicId;
     void getReadingPosition(accountKey, targetTopicId).then((floor) => {
       if (currentTopicIdRef.current !== targetTopicId) return;
-      const decision = decideRestore(floorsRef.current, floor);
+      const decision = decideRestore(floorsRef.current, floor, {
+        pinnedMask: pinnedMaskRef.current,
+        hasPreviousPage,
+        hasNextPage,
+      });
       if (decision === 'jump' && floor) {
         lastSavedFloorRef.current = floor;
         jumpCooldownUntilRef.current = Date.now() + JUMP_WRITE_COOLDOWN_MS;
@@ -187,7 +203,17 @@ export function useReadingPosition({
       }
       trackingTopicRef.current = targetTopicId;
     });
-  }, [accountKey, hasFirstReplies, headerReady, ready, requestJumpToFloor, skipRestore, topicId]);
+  }, [
+    accountKey,
+    hasFirstReplies,
+    hasNextPage,
+    hasPreviousPage,
+    headerReady,
+    ready,
+    requestJumpToFloor,
+    skipRestore,
+    topicId,
+  ]);
 
   /** 用户点提示：已加载楼层直接平滑滚过去，未加载楼层按节流自动往后拉取（见 useFloorJump）。 */
   const jumpToRestoreFloor = useCallback(() => {
@@ -235,6 +261,7 @@ export function useReadingPosition({
         scrolledY,
         headerHeight: headerHeightRef.current,
         floors: floorsRef.current,
+        pinnedMask: pinnedMaskRef.current,
         startIndex: state.start ?? 0,
         endIndex: state.end ?? 0,
         positionAtIndex: state.positionAtIndex,

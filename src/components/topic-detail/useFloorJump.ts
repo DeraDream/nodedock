@@ -16,9 +16,18 @@ interface FloorJumpOptions {
   listRef: RefObject<LegendListRef | null>;
   displayRows: readonly DisplayRow[];
   hasNextPage: boolean;
+  hasPreviousPage?: boolean;
   isFetchingNextPage: boolean;
+  isFetchingPreviousPage?: boolean;
+  isLoadingReplies?: boolean;
+  firstLoadedPage?: number;
+  lastLoadedPage?: number;
+  totalPages?: number;
+  commentsPerPage?: number;
   repliesError: unknown;
   fetchNextPage: (options?: { cancelRefetch?: boolean }) => Promise<unknown>;
+  fetchPreviousPage?: (options?: { cancelRefetch?: boolean }) => Promise<unknown>;
+  onJumpToPage?: (page: number) => void;
   opOnly: boolean;
   topOffset?: number;
   flashHighlightReply: (replyId: number) => void;
@@ -39,9 +48,18 @@ export function useFloorJump({
   listRef,
   displayRows,
   hasNextPage,
+  hasPreviousPage = false,
   isFetchingNextPage,
+  isFetchingPreviousPage = false,
+  isLoadingReplies = false,
+  firstLoadedPage,
+  lastLoadedPage,
+  totalPages,
+  commentsPerPage,
   repliesError,
   fetchNextPage,
+  fetchPreviousPage,
+  onJumpToPage,
   opOnly,
   topOffset = 12,
   flashHighlightReply,
@@ -101,9 +119,16 @@ export function useFloorJump({
 
     const step = planJumpStep({
       floors: displayRows.map((row) => row.floor),
+      pinnedMask: displayRows.map((row) => Boolean(row.reply.isPinnedCopy)),
       targetFloor: pending.floor,
       hasNextPage: Boolean(hasNextPage),
-      isFetching: isFetchingNextPage,
+      hasPreviousPage: Boolean(hasPreviousPage),
+      firstLoadedPage,
+      lastLoadedPage,
+      totalPages,
+      commentsPerPage,
+      allowPageJump: !opOnly && Boolean(onJumpToPage),
+      isFetching: isFetchingNextPage || isFetchingPreviousPage || isLoadingReplies,
       hasError: Boolean(repliesError),
       fetches: pending.fetches,
       now: Date.now(),
@@ -120,6 +145,18 @@ export function useFloorJump({
             setRetryTick((tick) => tick + 1);
           }, step.ms);
         }
+        return;
+      case 'jump-page':
+        pending.fetches += 1;
+        setActiveJump({ ...pending });
+        lastFetchAtRef.current = Date.now();
+        onJumpToPage?.(step.page);
+        return;
+      case 'fetch-prev':
+        pending.fetches += 1;
+        setActiveJump({ ...pending });
+        lastFetchAtRef.current = Date.now();
+        void fetchPreviousPage?.({ cancelRefetch: false });
         return;
       case 'fetch':
         pending.fetches += 1;
@@ -173,14 +210,20 @@ export function useFloorJump({
         settle(step.reason === 'cap' ? 'capped' : step.reason === 'error' ? 'error' : 'end');
         const last = displayRows[displayRows.length - 1];
         if (step.reason === 'error') {
-          // 频率限制 / 验证 / 其他错误：已经停止，不再自动重试
+          // 频率限制 / 验证 / 超时 / 其他错误：已经停止，不再自动重试
           const kind = getLoadErrorKind(repliesError);
           if (kind === 'rate-limited') {
             toastError('触发频率限制，已停止加载', '请稍等一会儿再试');
           } else if (kind === 'challenge') {
-            toastError('需要先通过 Cloudflare 验证，已停止加载', '验证后再试');
+            toastError('需要完成安全验证', '请在页面内打开网页完成验证后重试');
+          } else if (kind === 'timeout') {
+            toastError('评论页连接超时', '当前网络较慢，可轻点重试');
           } else {
-            toastError('加载失败，已停止', '请检查网络后重试');
+            const detailMsg =
+              repliesError instanceof Error && repliesError.message
+                ? repliesError.message
+                : '请检查网络后重试';
+            toastError('加载评论页失败', detailMsg);
           }
           return;
         }
@@ -243,15 +286,24 @@ export function useFloorJump({
     }
   }, [
     clearSnapTimers,
+    commentsPerPage,
     displayRows,
     fetchNextPage,
+    fetchPreviousPage,
+    firstLoadedPage,
     flashHighlightReply,
     hasNextPage,
+    hasPreviousPage,
     isFetchingNextPage,
+    isFetchingPreviousPage,
+    isLoadingReplies,
+    lastLoadedPage,
     listRef,
+    onJumpToPage,
     opOnly,
     repliesError,
     topOffset,
+    totalPages,
   ]);
 
   useEffect(() => {

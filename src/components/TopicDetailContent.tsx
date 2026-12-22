@@ -1,10 +1,16 @@
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
+import Ionicons from '@react-native-vector-icons/ionicons';
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
+import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Platform,
+  Pressable,
+  Text,
   View,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -23,7 +29,10 @@ import {
   useTopicActionState,
   useTopicDetail,
   useTopicReplies,
+  invalidatePostPageCache,
   NodeSeekApiError,
+  queryKeys,
+  type PaginatedResult,
   type Reply,
 } from '@/api';
 import {
@@ -89,6 +98,11 @@ const HEADER_BACKDROP_HIDE_OFFSET = 8;
 const HEADER_BACKDROP_FEATHER_TAIL = 36;
 const VIEWABILITY_CONFIG = { viewAreaCoveragePercentThreshold: 10, minimumViewTime: 0 };
 
+function computeInitialAnchorPage(floor: number | null | undefined, perPage = 10): number {
+  if (!floor || floor <= perPage) return 1;
+  return Math.max(1, Math.ceil(floor / perPage));
+}
+
 export interface TopicDetailContentProps {
   topicId: number;
   /** 打开后要定位到的楼层（例如搜索框粘贴的带楼层链接）；走跳楼层逻辑。 */
@@ -113,7 +127,8 @@ export function TopicDetailContent({
     replyDisplayMode,
     setReplyDisplayMode,
   } = useAppTheme();
-  const { hasWebSession, webSession, accountKey } = useAuth();
+  const queryClient = useQueryClient();
+  const { hasWebSession, webSession, accountKey, isAuthenticated } = useAuth();
   const { recordTopicView } = useBrowsingHistoryActions();
   const {
     eulaAccepted,
@@ -153,6 +168,7 @@ export function TopicDetailContent({
   const scrollDeltaRef = useRef(0);
 
   const [prevTopicId, setPrevTopicId] = useState(topicId);
+  const [anchorPage, setAnchorPage] = useState(() => computeInitialAnchorPage(initialFloor));
   const [composerOpen, setComposerOpen] = useState(false);
   const [hasReplyDraft, setHasReplyDraft] = useState(false);
   const [replyBarExpanded, setReplyBarExpanded] = useState(false);
@@ -173,6 +189,7 @@ export function TopicDetailContent({
 
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
+    setAnchorPage(computeInitialAnchorPage(initialFloor));
     setComposerOpen(false);
     setHasReplyDraft(false);
     setReplyBarExpanded(false);
@@ -228,11 +245,18 @@ export function TopicDetailContent({
     isLoading: isLoadingReplies,
     isRefetching: isRefetchingReplies,
     isFetchingNextPage,
+    isFetchingPreviousPage,
     hasNextPage,
+    hasPreviousPage,
     error: repliesError,
     refetch: refetchReplies,
     fetchNextPage,
-  } = useTopicReplies(topicId);
+    fetchPreviousPage,
+  } = useTopicReplies(topicId, anchorPage);
+
+  const firstLoadedPage = repliesData?.pages[0]?.page ?? anchorPage;
+  const lastLoadedPage =
+    repliesData?.pages[repliesData.pages.length - 1]?.page ?? firstLoadedPage;
 
   const createReplyMutation = useCreateReply(topicId);
   const editReplyMutation = useEditReply(topicId);
@@ -244,6 +268,21 @@ export function TopicDetailContent({
 
   const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: async () => {
+      invalidatePostPageCache(topicId);
+      // 已向下加载多页时，下拉刷新裁剪回当前起始页单页请求，避免一次刷新连续串行拉取十几页
+      if ((repliesData?.pages.length ?? 0) > 2) {
+        const currentRepliesKey = queryKeys.topicReplies(topicId, isAuthenticated, anchorPage);
+        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(
+          currentRepliesKey,
+          (prev) =>
+            prev && prev.pages.length > 1
+              ? {
+                  pages: [prev.pages[0]],
+                  pageParams: [prev.pageParams[0]],
+                }
+              : prev,
+        );
+      }
       const tasks: Promise<unknown>[] = [refetchTopic(), refetchReplies()];
       if (hasWebSession) {
         tasks.push(refetchActionState());
@@ -560,13 +599,27 @@ export function TopicDetailContent({
     [actionState?.thankedReplyIds],
   );
 
-  const replies = useMemo<Reply[]>(
-    () =>
-      (repliesData?.pages.flatMap((p) => p.items) ?? []).filter(
-        (item) => !isReplyHidden(item.id) && !isUserBlocked(item.member.username),
-      ),
-    [repliesData, isReplyHidden, isUserBlocked],
-  );
+  const replies = useMemo<Reply[]>(() => {
+    const rawPages = repliesData?.pages ?? [];
+    if (rawPages.length === 0) return [];
+    const out: Reply[] = [];
+    const seenPinnedIds = new Set<number>();
+    const seenRegularIds = new Set<number>();
+    for (const page of rawPages) {
+      for (const item of page.items) {
+        if (isReplyHidden(item.id) || isUserBlocked(item.member.username)) continue;
+        if (item.isPinnedCopy) {
+          if (seenPinnedIds.has(item.id)) continue;
+          seenPinnedIds.add(item.id);
+        } else {
+          if (seenRegularIds.has(item.id)) continue;
+          seenRegularIds.add(item.id);
+        }
+        out.push(item);
+      }
+    }
+    return out;
+  }, [repliesData, isReplyHidden, isUserBlocked]);
 
   const opUsername = topic?.member?.username;
   // 只看楼主时统一按平铺显示：引用 / 树状依赖完整列表的下标，筛选后会错位
@@ -588,26 +641,40 @@ export function TopicDetailContent({
     [effectiveDisplayMode, replies, topic?.member?.username],
   );
 
-  const threadBundle = useMemo(
-    () =>
-      effectiveDisplayMode === 'thread'
-        ? buildReplyThreadRows(replies, topic?.member?.username, collapsedThreadIds)
-        : null,
-    [effectiveDisplayMode, replies, topic?.member?.username, collapsedThreadIds],
-  );
+  const threadBundle = useMemo(() => {
+    if (effectiveDisplayMode !== 'thread') return null;
+    const regularIds = new Set<number>();
+    for (const r of replies) {
+      if (!r.isPinnedCopy) regularIds.add(r.id);
+    }
+    const dedupedForThread = replies.filter((r) => !r.isPinnedCopy || !regularIds.has(r.id));
+    return buildReplyThreadRows(dedupedForThread, topic?.member?.username, collapsedThreadIds);
+  }, [effectiveDisplayMode, replies, topic?.member?.username, collapsedThreadIds]);
 
   const displayRows = useMemo<DisplayRow[]>(() => {
+    const usedKeys = new Set<string>();
+    const makeUniqueKey = (r: Reply, floor: number, idx: number): string => {
+      const base = `${effectiveDisplayMode}-${r.isPinnedCopy ? 'pin' : 'r'}-${r.id}`;
+      const key = usedKeys.has(base) ? `${base}-f${floor}-${idx}` : base;
+      usedKeys.add(key);
+      return key;
+    };
     if (effectiveDisplayMode === 'thread' && threadBundle) {
-      return threadBundle.rows.map((r) => ({
+      return threadBundle.rows.map((r, idx) => ({
+        rowKey: makeUniqueKey(r.reply, r.floor, idx),
         reply: r.reply,
         floor: r.floor,
         threadRow: r,
       }));
     }
-    return visibleReplies.map((r, idx) => ({
-      reply: r,
-      floor: r.floor ?? idx + 1,
-    }));
+    return visibleReplies.map((r, idx) => {
+      const floor = r.floor ?? idx + 1;
+      return {
+        rowKey: makeUniqueKey(r, floor, idx),
+        reply: r,
+        floor,
+      };
+    });
   }, [visibleReplies, effectiveDisplayMode, threadBundle]);
 
   const handleToggleThreadCollapse = useCallback((replyId: number) => {
@@ -652,6 +719,18 @@ export function TopicDetailContent({
   // MARK: 跳到楼层 / 恢复阅读位置 / 只看楼主 / 帖内查找（逻辑在 topic-detail/ 下的 hooks 中）
   // LegendList 在 iOS contentInsetAdjustmentBehavior="automatic" 下已自动扣除了导航栏安全区 leadingInset，
   // 这里只留 8pt 的顶部呼吸间距，避免重复扣除导航栏高度导致定位偏高一楼。
+  const handleJumpToPage = useCallback((targetPage: number) => {
+    const safePage = Math.max(1, Math.floor(targetPage));
+    setAnchorPage((curr) => (curr === safePage ? curr : safePage));
+  }, []);
+
+  const handleToggleOpOnly = useCallback(() => {
+    if (!opOnly && anchorPage !== 1) {
+      setAnchorPage(1);
+    }
+    toggleOpOnly();
+  }, [anchorPage, opOnly, toggleOpOnly]);
+
   const jumpTopOffset = embedded ? 12 : 8;
   const {
     requestJumpToFloor,
@@ -666,9 +745,18 @@ export function TopicDetailContent({
     listRef,
     displayRows,
     hasNextPage: Boolean(hasNextPage),
+    hasPreviousPage: Boolean(hasPreviousPage),
     isFetchingNextPage,
+    isFetchingPreviousPage,
+    isLoadingReplies,
+    firstLoadedPage,
+    lastLoadedPage,
+    totalPages: topic?.totalPages,
+    commentsPerPage: topic?.commentsPerPage,
     repliesError,
     fetchNextPage,
+    fetchPreviousPage,
+    onJumpToPage: handleJumpToPage,
     opOnly,
     topOffset: jumpTopOffset,
     flashHighlightReply,
@@ -686,6 +774,14 @@ export function TopicDetailContent({
   });
 
   const displayFloors = useMemo(() => displayRows.map((row) => row.floor), [displayRows]);
+  const displayPinnedMask = useMemo(
+    () => displayRows.map((row) => Boolean(row.reply.isPinnedCopy)),
+    [displayRows],
+  );
+  const regularDisplayFloors = useMemo(
+    () => displayRows.filter((row) => !row.reply.isPinnedCopy).map((row) => row.floor),
+    [displayRows],
+  );
   const topicReady = Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated;
   const headerReady = headerMeasuredTopicId === topicId;
   const {
@@ -702,6 +798,9 @@ export function TopicDetailContent({
     headerHeightRef,
     hasFirstReplies: replies.length > 0,
     floors: displayFloors,
+    pinnedMask: displayPinnedMask,
+    hasPreviousPage: Boolean(hasPreviousPage),
+    hasNextPage: Boolean(hasNextPage),
     pendingJumpRef,
     requestJumpToFloor,
     settled,
@@ -728,7 +827,7 @@ export function TopicDetailContent({
     ready: topicReady,
     opOnly,
     totalReplies: topic?.replies ?? 0,
-    floors: displayFloors,
+    floors: regularDisplayFloors,
     requestJumpToFloor,
     onViewableItemsChanged: handleViewableItemsChanged,
   });
@@ -759,9 +858,9 @@ export function TopicDetailContent({
       { label: '跳到楼层…', onPress: handlePromptJumpToFloor },
       { label: '帖内查找…', onPress: handleOpenFind },
       { label: '目录', onPress: handleShowOutline },
-      { label: opOnly ? '显示全部回复' : '只看楼主', onPress: toggleOpOnly },
+      { label: opOnly ? '显示全部回复' : '只看楼主', onPress: handleToggleOpOnly },
     ],
-    [handleOpenFind, handlePromptJumpToFloor, handleShowOutline, toggleOpOnly, opOnly],
+    [handleOpenFind, handlePromptJumpToFloor, handleShowOutline, handleToggleOpOnly, opOnly],
   );
 
   const hasBody = Boolean(topic?.content?.trim() || topic?.contentRendered?.trim());
@@ -877,12 +976,10 @@ export function TopicDetailContent({
       });
 
       void (async () => {
-        const [topicRes] = await Promise.allSettled([refetchTopic(), refetchReplies()]);
+        const topicRes = await refetchTopic().catch(() => null);
         if (activeTopicIdRef.current !== targetTopicId) return;
         const freshTotalReplies =
-          topicRes.status === 'fulfilled' && typeof topicRes.value.data?.replies === 'number'
-            ? topicRes.value.data.replies
-            : 0;
+          topicRes && typeof topicRes.data?.replies === 'number' ? topicRes.data.replies : 0;
         const targetFloor = Math.max(
           createdReply.floor ?? 0,
           freshTotalReplies,
@@ -963,6 +1060,58 @@ export function TopicDetailContent({
         onOpenEditTopic={handleOpenEditTopic}
         onSelectReplyMode={handleSelectReplyMode}
       />
+      {Boolean(hasPreviousPage) && firstLoadedPage > 1 && displayRows.length > 0 ? (
+        <View
+          style={[
+            styles.prevPageBar,
+            { backgroundColor: colors.surface2, borderBottomColor: colors.divider },
+          ]}
+        >
+          <Pressable
+            disabled={isFetchingPreviousPage}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              void fetchPreviousPage({ cancelRefetch: false });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`加载第 ${firstLoadedPage - 1} 页前序回复`}
+            style={({ pressed }) => [
+              styles.prevPageMainBtn,
+              pressed && { opacity: 0.72 },
+            ]}
+          >
+            {isFetchingPreviousPage ? (
+              <ActivityIndicator size="small" color={colors.brand} />
+            ) : (
+              <Ionicons name="arrow-up-circle-outline" size={17} color={colors.brand} />
+            )}
+            <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
+              {isFetchingPreviousPage
+                ? `正在加载第 ${firstLoadedPage - 1} 页...`
+                : `加载上一页（第 ${firstLoadedPage - 1} 页）`}
+            </Text>
+          </Pressable>
+          {firstLoadedPage > 2 ? (
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setAnchorPage(1);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="回到第 1 页查看 1 楼"
+              style={({ pressed }) => [
+                styles.prevPageFirstBtn,
+                { backgroundColor: colors.card },
+                pressed && { opacity: 0.72 },
+              ]}
+            >
+              <Text style={[typography.metadata, { color: colors.textSecondary, fontWeight: '600' }]}>
+                回到 1 楼
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   ) : null;
 
@@ -1004,14 +1153,17 @@ export function TopicDetailContent({
         <LegendList
           key={topicId}
           ref={listRef}
+          style={styles.replyList}
           data={displayRows}
           extraData={listExtra}
-          keyExtractor={(item) => `${effectiveDisplayMode}-${item.reply.id}`}
-          maintainVisibleContentPosition={effectiveDisplayMode === 'thread'}
+          keyExtractor={(item) => item.rowKey}
+          maintainVisibleContentPosition={
+            effectiveDisplayMode === 'thread' || Boolean(hasPreviousPage)
+          }
           onViewableItemsChanged={reading.onViewableItemsChanged}
           viewabilityConfig={VIEWABILITY_CONFIG}
-          estimatedItemSize={96}
-          recycleItems
+          estimatedItemSize={132}
+          drawDistance={600}
           contentInsetAdjustmentBehavior={embedded ? 'never' : 'automatic'}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
@@ -1029,7 +1181,7 @@ export function TopicDetailContent({
           refreshControl={refreshControl}
           renderItem={({ item }) => (
             <>
-              {reading.divider?.dividerFloor === item.floor ? (
+              {!item.reply.isPinnedCopy && reading.divider?.dividerFloor === item.floor ? (
                 <NewRepliesDivider colors={colors} count={reading.divider.count} />
               ) : null}
               <ReplyItem
@@ -1073,7 +1225,10 @@ export function TopicDetailContent({
           onEndReachedThreshold={1}
           ListEmptyComponent={
             isLoadingReplies ? (
-              <EmptyState loading title="正在加载回复..." />
+              <EmptyState
+                loading
+                title={anchorPage > 1 ? `正在跳转到第 ${anchorPage} 页...` : '正在加载回复...'}
+              />
             ) : repliesError ? (
               <EmptyState
                 icon="cloud-offline-outline"
@@ -1082,7 +1237,7 @@ export function TopicDetailContent({
                 actionLabel={isChallengeRequiredError(repliesError) ? '打开网页完成验证' : '重试'}
                 onAction={
                   isChallengeRequiredError(repliesError)
-                    ? () => openChallengeVerificationPage(`/post-${topicId}-1`)
+                    ? () => openChallengeVerificationPage(`/post-${topicId}-${anchorPage}`)
                     : () => void refetchReplies()
                 }
                 secondaryActionLabel={isChallengeRequiredError(repliesError) ? '重试' : undefined}
@@ -1106,7 +1261,7 @@ export function TopicDetailContent({
                   icon="person-outline"
                   title="楼主没有回复"
                   actionLabel="显示全部回复"
-                  onAction={toggleOpOnly}
+                  onAction={handleToggleOpOnly}
                 />
               )
             ) : (
@@ -1119,8 +1274,25 @@ export function TopicDetailContent({
               hasMore={Boolean(hasNextPage)}
               hasItems={displayRows.length > 0}
               endLabel={opOnly ? '已加载楼主的全部回复' : '已加载全部回复'}
-              actionLabel={opOnlyCapped ? '继续加载楼主回复' : undefined}
-              onAction={opOnlyCapped ? loadMoreOpOnly : undefined}
+              actionLabel={
+                repliesError && displayRows.length > 0
+                  ? isChallengeRequiredError(repliesError)
+                    ? '需要安全验证，点击完成验证'
+                    : '加载更多回复失败，轻点重试'
+                  : opOnlyCapped
+                    ? '继续加载楼主回复'
+                    : undefined
+              }
+              onAction={
+                repliesError && displayRows.length > 0
+                  ? isChallengeRequiredError(repliesError)
+                    ? () =>
+                        openChallengeVerificationPage(`/post-${topicId}-${lastLoadedPage + 1}`)
+                    : () => void fetchNextPage({ cancelRefetch: false })
+                  : opOnlyCapped
+                    ? loadMoreOpOnly
+                    : undefined
+              }
             />
           }
         />
@@ -1132,7 +1304,7 @@ export function TopicDetailContent({
         hidden={Boolean(findState) || composerOpen}
         restoreFloor={restoreFloor}
         activeJump={activeJump}
-        loadedPages={repliesData?.pages.length ?? 0}
+        loadedPages={isLoadingReplies && anchorPage > 1 ? anchorPage - 1 : lastLoadedPage}
         newReplies={reading.newReplies}
         onRestore={jumpToRestoreFloor}
         onDismissRestore={dismissRestore}

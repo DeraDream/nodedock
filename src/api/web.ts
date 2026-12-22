@@ -169,7 +169,8 @@ interface CachedPostPageEntry {
   promise: Promise<ParsedNodeSeekPostPage>;
 }
 
-const POST_PAGE_CACHE_TTL_MS = 15_000;
+const POST_PAGE_CACHE_TTL_MS = 45_000;
+const POST_PAGE_REQUEST_TIMEOUT_MS = 18_000;
 const postPageCache = new Map<string, CachedPostPageEntry>();
 const postPageNoCacheUntil = new Map<number, number>();
 
@@ -237,14 +238,21 @@ async function fetchParsedPostPage(
           refererPath: '/',
           signal,
           noCache,
+          timeoutMs: POST_PAGE_REQUEST_TIMEOUT_MS,
         });
       } catch (firstErr) {
-        // 打开帖子偶遇瞬时突发限流（HTTP 429）时自动退避 1.8 秒重试一次，避免直接掉进整页报错
-        if (
-          !isAbortError(firstErr) &&
-          firstErr instanceof NodeSeekApiError &&
-          firstErr.code === 'RATE_LIMITED'
-        ) {
+        // 打开帖子/翻页偶遇瞬时突发限流（HTTP 429）或移动网络瞬时抖动超时（NETWORK_ERROR）时自动退避重试一次，避免 4G/5G 下直接掉进失败提示
+        const retryDelayMs =
+          !isAbortError(firstErr) && firstErr instanceof NodeSeekApiError
+            ? firstErr.code === 'RATE_LIMITED'
+              ? 1800
+              : firstErr.code === 'NETWORK_ERROR'
+                ? 900
+                : 0
+            : !isAbortError(firstErr) && firstErr instanceof TypeError
+              ? 900
+              : 0;
+        if (retryDelayMs > 0) {
           await new Promise<void>((resolve, reject) => {
             if (signal?.aborted) {
               const abortErr = new Error('The operation was aborted.');
@@ -255,7 +263,7 @@ async function fetchParsedPostPage(
             const timer = setTimeout(() => {
               signal?.removeEventListener('abort', onAbort);
               resolve();
-            }, 1800);
+            }, retryDelayMs);
             const onAbort = () => {
               clearTimeout(timer);
               const abortErr = new Error('The operation was aborted.');
@@ -268,12 +276,30 @@ async function fetchParsedPostPage(
             refererPath: '/',
             signal,
             noCache: true,
+            timeoutMs: POST_PAGE_REQUEST_TIMEOUT_MS,
           });
         } else {
           throw firstErr;
         }
       }
-      const parsed = parseNodeSeekPostPageHtml(html, topicId, normalizedPage);
+      let parsed = parseNodeSeekPostPageHtml(html, topicId, normalizedPage);
+      // 若目标页超出实际总页数（例如末尾若干楼被删除后旧通知仍指向原页码）且该页为空，自动回退到实际最后一页
+      if (
+        normalizedPage > 1 &&
+        parsed.repliesPage.items.length === 0 &&
+        parsed.detail.totalPages &&
+        parsed.detail.totalPages >= 1 &&
+        normalizedPage > parsed.detail.totalPages
+      ) {
+        const clampedPage = parsed.detail.totalPages;
+        const fallbackHtml = await requestWeb(`/post-${topicId}-${clampedPage}`, {
+          refererPath: '/',
+          signal,
+          noCache,
+          timeoutMs: POST_PAGE_REQUEST_TIMEOUT_MS,
+        });
+        parsed = parseNodeSeekPostPageHtml(fallbackHtml, topicId, clampedPage);
+      }
       if (parsed.detail.member?.username && parsed.detail.member?.id) {
         rememberMemberUid(parsed.detail.member.username, parsed.detail.member.id);
       }

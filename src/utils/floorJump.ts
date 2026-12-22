@@ -14,21 +14,65 @@ export const OP_ONLY_MIN_ROWS = 20;
 /** 只看楼主时，不用点击就自动连续加载的最多页数；超过后显示「加载更多」。 */
 export const OP_ONLY_MAX_AUTO_FETCHES = 5;
 
-/**
- * 目标楼层所在行的下标：优先精确匹配（楼中楼模式下楼层不是递增排列，按「第一个 >=」会跳错位置），
- * 没有精确匹配时取第一个 >= 目标的楼层；都没有返回 -1。
- */
-export function findRowIndexForFloor(floors: readonly number[], target: number): number {
-  const exact = floors.indexOf(target);
-  if (exact >= 0) return exact;
-  return floors.findIndex((floor) => floor >= target);
+export interface FindFloorOptions {
+  /** 与 floors 一一对应：true 表示第 1 页顶部的「置顶热评展示副本」（非真实楼层位置） */
+  pinnedMask?: readonly boolean[];
+  /** 列表上方是否还有未加载的更早分页（anchorPage > 1） */
+  hasPreviousPage?: boolean;
+  /** 列表下方是否还有未加载的后续分页 */
+  hasNextPage?: boolean;
 }
 
-export type LoadErrorKind = 'rate-limited' | 'challenge' | 'other';
+/**
+ * 目标楼层所在行的下标：
+ * 1. 优先在非置顶副本的真实楼层行中精确匹配（楼中楼模式下楼层非单调递增，避免按「第一个 >=」跳错位置）；
+ * 2. 若上方仍有未加载的前序页且目标小于当前最小真实楼层，返回 -1（需向前翻页或跳页）；
+ * 3. 没有精确匹配时，在非置顶副本行中取楼层号最小的 `>= target` 的那一楼；都没有返回 -1。
+ */
+export function findRowIndexForFloor(
+  floors: readonly number[],
+  target: number,
+  options?: FindFloorOptions,
+): number {
+  const pinnedMask = options?.pinnedMask;
+  let minRegularFloor = Number.POSITIVE_INFINITY;
+  let bestFallbackIndex = -1;
+  let bestFallbackFloor = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < floors.length; i += 1) {
+    if (pinnedMask?.[i]) continue;
+    const floor = floors[i];
+    if (floor === target) return i;
+    if (floor < minRegularFloor) {
+      minRegularFloor = floor;
+    }
+    if (floor >= target && floor < bestFallbackFloor) {
+      bestFallbackFloor = floor;
+      bestFallbackIndex = i;
+    }
+  }
+
+  if (options?.hasPreviousPage && target < minRegularFloor) {
+    return -1;
+  }
+
+  if (bestFallbackIndex >= 0) {
+    return bestFallbackIndex;
+  }
+
+  // 兜底：单页无更多分页时，若某楼层仅以置顶项存在则允许精确命中
+  if (options?.hasNextPage === false && !options?.hasPreviousPage) {
+    return floors.indexOf(target);
+  }
+
+  return -1;
+}
+
+export type LoadErrorKind = 'rate-limited' | 'challenge' | 'timeout' | 'other';
 
 /**
  * 翻页出错时的类型。频率限制（RATE_LIMITED）和 Cloudflare 验证（CHALLENGE_REQUIRED）
- * 要立即停止所有自动加载，不再重试；其他错误同样停止，但提示不同。没有错误返回 null。
+ * 要立即停止所有自动加载，不再重试；网络超时单独识别以便给出准确提示。没有错误返回 null。
  */
 export function getLoadErrorKind(error: unknown): LoadErrorKind | null {
   if (!error) return null;
@@ -36,6 +80,15 @@ export function getLoadErrorKind(error: unknown): LoadErrorKind | null {
     typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
   if (code === 'RATE_LIMITED') return 'rate-limited';
   if (code === 'CHALLENGE_REQUIRED') return 'challenge';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : '';
+  if (code === 'NETWORK_ERROR' || /超时|timeout|network/i.test(message)) {
+    return 'timeout';
+  }
   return 'other';
 }
 
@@ -50,13 +103,23 @@ export type JumpStep =
   | { type: 'scroll'; index: number }
   | { type: 'idle' }
   | { type: 'fetch' }
+  | { type: 'fetch-prev' }
+  | { type: 'jump-page'; page: number }
   | { type: 'wait'; ms: number }
   | { type: 'give-up'; reason: 'cap' | 'end' | 'error' };
 
 export interface JumpStepInput {
   floors: readonly number[];
+  pinnedMask?: readonly boolean[];
   targetFloor: number;
   hasNextPage: boolean;
+  hasPreviousPage?: boolean;
+  firstLoadedPage?: number;
+  lastLoadedPage?: number;
+  totalPages?: number;
+  commentsPerPage?: number;
+  /** 非「只看楼主」模式下允许直接按目标页码一步直达，避免长帖连续请求十几页 */
+  allowPageJump?: boolean;
   isFetching: boolean;
   hasError: boolean;
   /** 这次跳转已经发出的翻页请求数 */
@@ -68,36 +131,74 @@ export interface JumpStepInput {
   spacingMs?: number;
 }
 
-/** 根据当前已加载的楼层，决定下一步：滚动、再加载一页、等一会儿还是放弃。 */
+/** 根据当前已加载的楼层，决定下一步：滚动、一步直达目标页、向前/向后翻一页、等一会儿还是放弃。 */
 export function planJumpStep(input: JumpStepInput): JumpStep {
   const maxFetches = input.maxFetches ?? MAX_JUMP_PAGE_FETCHES;
   const spacingMs = input.spacingMs ?? JUMP_FETCH_SPACING_MS;
   if (input.targetFloor <= 0) return { type: 'scroll-top' };
-  const index = findRowIndexForFloor(input.floors, input.targetFloor);
+  const index = findRowIndexForFloor(input.floors, input.targetFloor, {
+    pinnedMask: input.pinnedMask,
+    hasPreviousPage: input.hasPreviousPage,
+    hasNextPage: input.hasNextPage,
+  });
   if (index >= 0) return { type: 'scroll', index };
   // 出错（含频率限制 / 验证）：立刻放弃，不再重试
   if (input.hasError) return { type: 'give-up', reason: 'error' };
+
+  const perPage = Math.max(1, input.commentsPerPage ?? 10);
+  const rawTargetPage = Math.max(1, Math.ceil(input.targetFloor / perPage));
+  const targetPage =
+    input.totalPages && input.totalPages > 0
+      ? Math.min(rawTargetPage, input.totalPages)
+      : rawTargetPage;
+  const firstPage = Math.max(1, input.firstLoadedPage ?? 1);
+  const lastPage = Math.max(firstPage, input.lastLoadedPage ?? firstPage);
+
+  let minRegularFloor = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < input.floors.length; i += 1) {
+    if (input.pinnedMask?.[i]) continue;
+    if (input.floors[i] < minRegularFloor) {
+      minRegularFloor = input.floors[i];
+    }
+  }
+
+  // 目标在当前已加载窗口之前（例如从第 12 页往回跳到 #50 楼）
+  if (input.hasPreviousPage && input.targetFloor < minRegularFloor) {
+    if (input.isFetching) return { type: 'idle' };
+    if (input.fetches >= maxFetches) return { type: 'give-up', reason: 'cap' };
+    const elapsed = input.now - input.lastFetchAt;
+    if (elapsed < spacingMs) return { type: 'wait', ms: spacingMs - elapsed };
+    if (input.allowPageJump && targetPage < firstPage - 1) {
+      return { type: 'jump-page', page: targetPage };
+    }
+    return { type: 'fetch-prev' };
+  }
+
   if (!input.hasNextPage) return { type: 'give-up', reason: 'end' };
   if (input.isFetching) return { type: 'idle' };
   if (input.fetches >= maxFetches) return { type: 'give-up', reason: 'cap' };
   const elapsed = input.now - input.lastFetchAt;
   if (elapsed < spacingMs) return { type: 'wait', ms: spacingMs - elapsed };
+  if (input.allowPageJump && targetPage > lastPage + 1) {
+    return { type: 'jump-page', page: targetPage };
+  }
   return { type: 'fetch' };
 }
 
 export type RestoreDecision = 'jump' | 'prompt' | 'none';
 
 /**
- * 打开主题时怎么处理上次阅读位置：只看已经加载的楼层，不主动翻页。
+ * 打开主题时怎么处理上次阅读位置：只看已经加载的真实楼层，不主动翻页。
  * - 已加载到该楼层：直接跳
  * - 还没加载到：只显示「上次读到 #N，点此跳转」，由用户决定
  */
 export function decideRestore(
   floors: readonly number[],
   savedFloor: number | null | undefined,
+  options?: FindFloorOptions,
 ): RestoreDecision {
   if (!savedFloor || savedFloor <= 1) return 'none';
-  return findRowIndexForFloor(floors, savedFloor) >= 0 ? 'jump' : 'prompt';
+  return findRowIndexForFloor(floors, savedFloor, options) >= 0 ? 'jump' : 'prompt';
 }
 
 export interface OpOnlyAutoFetchInput {

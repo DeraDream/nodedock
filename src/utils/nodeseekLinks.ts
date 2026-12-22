@@ -28,6 +28,25 @@ export function parseNodeSeekTopicLink(text?: string | null): NodeSeekTopicLink 
   };
 }
 
+/**
+ * 根据帖子链接中的 `floor` 或 `page` 推算打开详情页时应定位到的初始楼层：
+ * - 显式带 `#floor`（> 0）时优先使用 `floor`；
+ * - 未带 `#floor` 但带了页码（如 `/post-1146932-12`，`page > 1`）时，定位到该页起始楼层 `(page - 1) * perPage + 1`。
+ */
+export function resolveTopicLinkInitialFloor(
+  link: Pick<NodeSeekTopicLink, 'page' | 'floor'>,
+  commentsPerPage = 10,
+): number | undefined {
+  if (link.floor && link.floor > 0) {
+    return link.floor;
+  }
+  if (link.page && link.page > 1) {
+    const safePerPage = commentsPerPage > 0 ? commentsPerPage : 10;
+    return (link.page - 1) * safePerPage + 1;
+  }
+  return undefined;
+}
+
 /** 解析用户输入的楼层号，返回 null 表示无效。 */
 export function parseFloorInput(text: string | null | undefined): number | null {
   if (!text) return null;

@@ -32,11 +32,12 @@ import type {
   TopicDetail,
   TopicSummary,
 } from '@/api/types';
-import type {
-  CreateTopicParams,
-  MemberActionState,
-  SearchSortMode,
-  TopicActionState,
+import {
+  invalidatePostPageCache,
+  type CreateTopicParams,
+  type MemberActionState,
+  type SearchSortMode,
+  type TopicActionState,
 } from '@/api/web';
 import { useAuth } from '@/store/AuthProvider';
 
@@ -136,12 +137,16 @@ export function useTopicDetail(topicId: number) {
   });
 }
 
-export function useTopicReplies(topicId: number) {
+export function useTopicReplies(topicId: number, anchorPage = 1) {
   const { isAuthenticated, isHydrated, accountKey } = useAuth();
   return useInfiniteQuery({
-    ...replyOptions(topicId, { isAuthenticated, accountKey }),
+    ...replyOptions(topicId, { isAuthenticated, accountKey }, anchorPage),
     enabled: isHydrated && topicId > 0,
   });
+}
+
+function getTopicRepliesQueryPrefix(topicId: number) {
+  return [...queryKeys.topics(), topicId, 'replies'] as const;
 }
 
 export function useTopicActionState(topicId: number) {
@@ -221,9 +226,8 @@ export function useThankTopic(topicId: number) {
 
 export function useThankReply(topicId: number) {
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
   const actionStateKey = queryKeys.topicActionState(topicId);
-  const repliesKey = queryKeys.topicReplies(topicId, isAuthenticated);
+  const repliesPrefix = getTopicRepliesQueryPrefix(topicId);
 
   return useMutation({
     mutationKey: ['thankReply', topicId],
@@ -236,22 +240,26 @@ export function useThankReply(topicId: number) {
     onMutate: async ({ replyId, currentThanks }) => {
       await Promise.all([
         queryClient.cancelQueries({ queryKey: actionStateKey }),
-        queryClient.cancelQueries({ queryKey: repliesKey }),
+        queryClient.cancelQueries({ queryKey: repliesPrefix }),
       ]);
 
       const previousActionState = queryClient.getQueryData<TopicActionState>(actionStateKey);
-      const previousReplies =
-        queryClient.getQueryData<InfiniteData<PaginatedResult<Reply>>>(repliesKey);
+      const matchingRepliesQueries =
+        queryClient.getQueriesData<InfiniteData<PaginatedResult<Reply>>>({
+          queryKey: repliesPrefix,
+        });
 
       let existingReply: Reply | undefined;
-      if (previousReplies) {
-        for (const page of previousReplies.pages) {
+      for (const [, data] of matchingRepliesQueries) {
+        if (!data) continue;
+        for (const page of data.pages) {
           const found = page.items.find((item) => item.id === replyId);
           if (found) {
             existingReply = found;
             break;
           }
         }
+        if (existingReply) break;
       }
 
       const hadActionState = previousActionState !== undefined;
@@ -275,8 +283,9 @@ export function useThankReply(topicId: number) {
         };
       });
 
-      if (previousReplies) {
-        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(repliesKey, (prev) => {
+      queryClient.setQueriesData<InfiniteData<PaginatedResult<Reply>>>(
+        { queryKey: repliesPrefix },
+        (prev) => {
           if (!prev) return prev;
           return {
             ...prev,
@@ -297,8 +306,8 @@ export function useThankReply(topicId: number) {
               };
             }),
           };
-        });
-      }
+        },
+      );
 
       return {
         replyId,
@@ -337,28 +346,31 @@ export function useThankReply(topicId: number) {
         };
       });
 
-      queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(repliesKey, (current) => {
-        if (!current) return current;
-        return {
-          ...current,
-          pages: current.pages.map((page) => {
-            const hasTarget = page.items.some((item) => item.id === ctx.replyId);
-            if (!hasTarget) return page;
-            return {
-              ...page,
-              items: page.items.map((item) =>
-                item.id === ctx.replyId
-                  ? {
-                      ...item,
-                      thanked: ctx.prevReplyThanked,
-                      thanks: ctx.prevReplyThanks,
-                    }
-                  : item,
-              ),
-            };
-          }),
-        };
-      });
+      queryClient.setQueriesData<InfiniteData<PaginatedResult<Reply>>>(
+        { queryKey: repliesPrefix },
+        (current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            pages: current.pages.map((page) => {
+              const hasTarget = page.items.some((item) => item.id === ctx.replyId);
+              if (!hasTarget) return page;
+              return {
+                ...page,
+                items: page.items.map((item) =>
+                  item.id === ctx.replyId
+                    ? {
+                        ...item,
+                        thanked: ctx.prevReplyThanked,
+                        thanks: ctx.prevReplyThanks,
+                      }
+                    : item,
+                ),
+              };
+            }),
+          };
+        },
+      );
     },
     onSettled: () => {
       if (queryClient.isMutating({ mutationKey: ['thankReply', topicId] }) <= 1) {
@@ -371,58 +383,84 @@ export function useThankReply(topicId: number) {
 
 export function useCreateReply(topicId: number) {
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
 
   return useMutation({
     mutationFn: (content: string) => topics.reply(topicId, content),
     onSuccess: (newReply) => {
-      const repliesKey = queryKeys.topicReplies(topicId, isAuthenticated);
+      invalidatePostPageCache(topicId);
+      const repliesPrefix = getTopicRepliesQueryPrefix(topicId);
       const topicKey = queryKeys.topic(topicId);
+      const tailPagesToRefresh = new Set<number>();
 
-      queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(repliesKey, (prev) => {
-        if (!prev || prev.pages.length === 0) return prev;
-        const alreadyExists = prev.pages.some((p) => p.items.some((r) => r.id === newReply.id));
-        if (alreadyExists) return prev;
-        const lastIdx = prev.pages.length - 1;
-        const lastPage = prev.pages[lastIdx];
-        if (lastPage.hasMore) return prev;
-        const maxFloor = prev.pages.reduce(
-          (max, p) => p.items.reduce((m, r) => Math.max(m, r.floor ?? 0), max),
-          0,
-        );
-        const totalLoaded = prev.pages.reduce((sum, p) => sum + p.items.length, 0);
-        const appended: Reply = {
-          ...newReply,
-          floor: newReply.floor ?? Math.max(maxFloor, totalLoaded) + 1,
-        };
-        return {
-          ...prev,
-          pages: prev.pages.map((p, idx) =>
-            idx === lastIdx ? { ...p, items: [...p.items, appended] } : p,
-          ),
-        };
-      });
+      queryClient.setQueriesData<InfiniteData<PaginatedResult<Reply>>>(
+        { queryKey: repliesPrefix },
+        (prev) => {
+          if (!prev || prev.pages.length === 0) return prev;
+          const alreadyExists = prev.pages.some((p) => p.items.some((r) => r.id === newReply.id));
+          if (alreadyExists) return prev;
+          const lastIdx = prev.pages.length - 1;
+          const lastPage = prev.pages[lastIdx];
+          if (lastPage.hasMore) return prev;
+          tailPagesToRefresh.add(lastPage.page);
+          const maxFloor = prev.pages.reduce(
+            (max, p) => p.items.reduce((m, r) => Math.max(m, r.floor ?? 0), max),
+            0,
+          );
+          const totalLoaded = prev.pages.reduce((sum, p) => sum + p.items.length, 0);
+          const appended: Reply = {
+            ...newReply,
+            floor: newReply.floor ?? Math.max(maxFloor, totalLoaded) + 1,
+          };
+          return {
+            ...prev,
+            pages: prev.pages.map((p, idx) =>
+              idx === lastIdx ? { ...p, items: [...p.items, appended] } : p,
+            ),
+          };
+        },
+      );
 
       queryClient.setQueryData<{ replies?: number } | undefined>(topicKey, (prev) =>
         prev ? { ...prev, replies: (prev.replies ?? 0) + 1 } : prev,
       );
 
-      void queryClient.invalidateQueries({ queryKey: repliesKey });
+      // 只静默刷新主楼元数据与已处于末尾的那一页，避免长帖发表回复后串行重拉全部历史分页
       void queryClient.invalidateQueries({ queryKey: topicKey });
+      for (const pageNum of tailPagesToRefresh) {
+        void topics
+          .replies(topicId, pageNum)
+          .then((freshPage) => {
+            queryClient.setQueriesData<InfiniteData<PaginatedResult<Reply>>>(
+              { queryKey: repliesPrefix },
+              (prev) => {
+                if (!prev) return prev;
+                const idx = prev.pages.findIndex((p) => p.page === pageNum);
+                if (idx < 0) return prev;
+                return {
+                  ...prev,
+                  pages: prev.pages.map((p, i) => (i === idx ? freshPage : p)),
+                };
+              },
+            );
+          })
+          .catch(() => {
+            // keep optimistic reply on transient failure
+          });
+      }
     },
   });
 }
 
 export function useEditReply(topicId: number) {
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
 
   return useMutation({
     mutationFn: (params: Omit<EditReplyParams, 'topicId'>) =>
       topics.editReply({ topicId, ...params }),
     onSuccess: () => {
+      invalidatePostPageCache(topicId);
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
+        queryKey: getTopicRepliesQueryPrefix(topicId),
       });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.topic(topicId),
@@ -433,17 +471,17 @@ export function useEditReply(topicId: number) {
 
 export function useEditTopic(topicId: number) {
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
 
   return useMutation({
     mutationFn: (params: Omit<EditTopicParams, 'topicId'>) =>
       topics.editTopic({ topicId, ...params }),
     onSuccess: () => {
+      invalidatePostPageCache(topicId);
       void queryClient.invalidateQueries({
         queryKey: queryKeys.topic(topicId),
       });
       void queryClient.invalidateQueries({
-        queryKey: queryKeys.topicReplies(topicId, isAuthenticated),
+        queryKey: getTopicRepliesQueryPrefix(topicId),
       });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.feeds(),

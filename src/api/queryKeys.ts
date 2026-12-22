@@ -17,8 +17,17 @@ export const queryKeys = {
   topicPreview: (topicId: number, accountKey: string) =>
     [...queryKeys.topics(), topicId, 'preview', accountKey] as const,
   topicActionState: (topicId: number) => [...queryKeys.topics(), topicId, 'actionState'] as const,
-  topicReplies: (topicId: number, isAuthenticated: boolean) =>
-    [...queryKeys.topics(), topicId, 'replies', isAuthenticated ? 'authed' : 'anon'] as const,
+  topicReplies: (topicId: number, isAuthenticated: boolean, anchorPage = 1) =>
+    anchorPage > 1
+      ? ([
+          ...queryKeys.topics(),
+          topicId,
+          'replies',
+          isAuthenticated ? 'authed' : 'anon',
+          'anchor',
+          anchorPage,
+        ] as const)
+      : ([...queryKeys.topics(), topicId, 'replies', isAuthenticated ? 'authed' : 'anon'] as const),
   notifications: () => [...queryKeys.all, 'notifications'] as const,
   notificationUnreadCounts: () => [...queryKeys.all, 'notifications', 'unreadCounts'] as const,
   messageThread: (uid: number) => [...queryKeys.all, 'messages', uid] as const,

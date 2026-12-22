@@ -1,3 +1,4 @@
+import { parseNodeSeekPostPageHtml } from '@/api/parsers';
 import { computeActiveReadingFloor } from '@/components/topic-detail/useReadingPosition';
 import {
   decideRestore,
@@ -226,6 +227,7 @@ describe('出错时立即停止（频率限制 / 验证）', () => {
     expect(getLoadErrorKind(undefined)).toBeNull();
     expect(getLoadErrorKind({ code: 'RATE_LIMITED' })).toBe('rate-limited');
     expect(getLoadErrorKind({ code: 'CHALLENGE_REQUIRED' })).toBe('challenge');
+    expect(getLoadErrorKind({ code: 'NETWORK_ERROR', message: '请求超时（18s）' })).toBe('timeout');
     expect(getLoadErrorKind(new Error('boom'))).toBe('other');
   });
 
@@ -247,5 +249,126 @@ describe('fetchDelayMs', () => {
     expect(fetchDelayMs(1000, 0, 700)).toBe(0);
     expect(fetchDelayMs(1000, 800, 700)).toBe(500);
     expect(fetchDelayMs(1600, 800, 700)).toBe(0);
+  });
+});
+
+describe('长帖目标页一步直达与双向翻页（例如 post-1146932-12 #114 楼）', () => {
+  it('从第 1 页跳 #114 楼时直接定位到第 12 页（1 次请求，不逐页连爬 12 页）', () => {
+    const step = planJumpStep({
+      ...base,
+      floors: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      targetFloor: 114,
+      firstLoadedPage: 1,
+      lastLoadedPage: 1,
+      totalPages: 15,
+      commentsPerPage: 10,
+      allowPageJump: true,
+    });
+    expect(step).toEqual({ type: 'jump-page', page: 12 });
+  });
+
+  it('相邻下一页（#15 楼在第 2 页）直接向后续接，不丢弃第 1 页上下文', () => {
+    const step = planJumpStep({
+      ...base,
+      floors: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      targetFloor: 15,
+      firstLoadedPage: 1,
+      lastLoadedPage: 1,
+      totalPages: 15,
+      commentsPerPage: 10,
+      allowPageJump: true,
+    });
+    expect(step).toEqual({ type: 'fetch' });
+  });
+
+  it('锚定在第 12 页（#111~#120）向前跳 #108 楼拉上一页，跳 #25 楼一步直达第 3 页', () => {
+    const page12Floors = [111, 112, 113, 114, 115, 116, 117, 118, 119, 120];
+    expect(
+      planJumpStep({
+        ...base,
+        floors: page12Floors,
+        targetFloor: 108,
+        hasPreviousPage: true,
+        firstLoadedPage: 12,
+        lastLoadedPage: 12,
+        totalPages: 15,
+        commentsPerPage: 10,
+        allowPageJump: true,
+      }),
+    ).toEqual({ type: 'fetch-prev' });
+
+    expect(
+      planJumpStep({
+        ...base,
+        floors: page12Floors,
+        targetFloor: 25,
+        hasPreviousPage: true,
+        firstLoadedPage: 12,
+        lastLoadedPage: 12,
+        totalPages: 15,
+        commentsPerPage: 10,
+        allowPageJump: true,
+      }),
+    ).toEqual({ type: 'jump-page', page: 3 });
+  });
+});
+
+describe('置顶评论副本隔离（修复重复 Key 大块空白与高楼层置顶误匹配）', () => {
+  it('第 1 页顶部置顶 #120 楼副本不会干扰跳 #114 楼或阅读进度恢复', () => {
+    const floors = [120, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const pinnedMask = [true, false, false, false, false, false, false, false, false, false, false];
+    expect(findRowIndexForFloor(floors, 114, { pinnedMask, hasNextPage: true })).toBe(-1);
+    expect(decideRestore(floors, 120, { pinnedMask, hasNextPage: true })).toBe('prompt');
+    expect(
+      planJumpStep({
+        ...base,
+        floors,
+        pinnedMask,
+        targetFloor: 114,
+        firstLoadedPage: 1,
+        lastLoadedPage: 1,
+        totalPages: 15,
+        commentsPerPage: 10,
+        allowPageJump: true,
+      }),
+    ).toEqual({ type: 'jump-page', page: 12 });
+  });
+
+  it('parseNodeSeekPostPageHtml 准确标记第 1 页置顶热评副本，避免与原楼层 commentId 冲突', () => {
+    const tempPayload = {
+      commmentPerPage: 10,
+      postData: {
+        postId: 1146932,
+        postPage: 1,
+        postPageCount: 12,
+        title: '测试置顶评论长帖',
+        comments: [
+          { commentId: 100, floorIndex: 0, markdown: '主楼正文', poster: { uid: 1, name: 'op' } },
+          {
+            commentId: 15229060,
+            floorIndex: 3,
+            pined: true,
+            markdown: '置顶展示副本',
+            poster: { uid: 2, name: 'alice' },
+          },
+          { commentId: 101, floorIndex: 1, markdown: '1楼', poster: { uid: 3, name: 'bob' } },
+          { commentId: 102, floorIndex: 2, markdown: '2楼', poster: { uid: 4, name: 'carol' } },
+          {
+            commentId: 15229060,
+            floorIndex: 3,
+            pined: true,
+            markdown: '真实3楼位置',
+            poster: { uid: 2, name: 'alice' },
+          },
+        ],
+      },
+    };
+    const html = `<html><body><script id="temp-script">${JSON.stringify(tempPayload)}</script></body></html>`;
+    const parsed = parseNodeSeekPostPageHtml(html, 1146932, 1);
+    expect(parsed.repliesPage.items).toHaveLength(4);
+    expect(parsed.repliesPage.items[0].id).toBe(15229060);
+    expect(parsed.repliesPage.items[0].isPinnedCopy).toBe(true);
+    expect(parsed.repliesPage.items[3].id).toBe(15229060);
+    expect(parsed.repliesPage.items[3].isPinnedCopy).toBeUndefined();
   });
 });

@@ -64,6 +64,31 @@ export type { RichContentProps };
 
 const INLINE_STICKER_SIZE = 26;
 const STANDALONE_STICKER_SIZE = 44;
+const MAX_RICH_PARSE_CACHE = 400;
+
+const stickerParseCache = new Map<string, StickerInlineLine[] | null>();
+
+function getCachedStickerInlineLines(
+  content?: string | null,
+  contentRendered?: string | null,
+): StickerInlineLine[] | null {
+  const key = `${content ?? ''}\u0001${contentRendered ?? ''}`;
+  if (key.length <= 24_000 && stickerParseCache.has(key)) {
+    const hit = stickerParseCache.get(key) ?? null;
+    stickerParseCache.delete(key);
+    stickerParseCache.set(key, hit);
+    return hit;
+  }
+  const built = buildStickerInlineLines(content, contentRendered);
+  if (key.length <= 24_000) {
+    if (stickerParseCache.size >= MAX_RICH_PARSE_CACHE) {
+      const oldest = stickerParseCache.keys().next().value;
+      if (oldest !== undefined) stickerParseCache.delete(oldest);
+    }
+    stickerParseCache.set(key, built);
+  }
+  return built;
+}
 
 /** 纯文字 + 表情：RN Text 内联 expo-image，GIF 动态表情可正常播放 */
 function StickerInlineContent({
@@ -209,7 +234,7 @@ export function RichContent(props: RichContentProps) {
 function RichContentBody(props: RichContentProps) {
   const { content, contentRendered, style } = props;
   const stickerLines = useMemo(
-    () => buildStickerInlineLines(content, contentRendered),
+    () => getCachedStickerInlineLines(content, contentRendered),
     [content, contentRendered],
   );
   if (stickerLines) {
@@ -571,6 +596,53 @@ function prepareContainerBlocks(blocks: readonly RichContainerBlock[]): Prepared
     }
   }
   return out;
+}
+
+interface CachedPreparedRichPayload {
+  preparedBlocks: PreparedRichBlock[];
+  allImageUris: string[];
+  videoUris: string[];
+  hasAnyBlockImages: boolean;
+}
+
+const markdownRichPayloadCache = new Map<string, CachedPreparedRichPayload>();
+
+function getCachedPreparedRichPayload(
+  content?: string | null,
+  contentRendered?: string | null,
+): CachedPreparedRichPayload {
+  const key = `${content ?? ''}\u0001${contentRendered ?? ''}`;
+  if (key.length <= 48_000) {
+    const cached = markdownRichPayloadCache.get(key);
+    if (cached) {
+      markdownRichPayloadCache.delete(key);
+      markdownRichPayloadCache.set(key, cached);
+      return cached;
+    }
+  }
+  const reconciled = reconcileRichContentSource(content, contentRendered);
+  const preparedBlocks = reconciled
+    ? prepareContainerBlocks(parseNodeSeekContainerBlocks(reconciled))
+    : [];
+  const allImageUris = collectBlockImageUris(preparedBlocks);
+  const videoUris = extractDirectVideoUris(content, contentRendered);
+  const hasAnyBlockImages = preparedBlocks.some((b) =>
+    b.type === 'tabs' ? b.items.some((it) => it.hasImages) : b.hasImages,
+  );
+  const built: CachedPreparedRichPayload = {
+    preparedBlocks,
+    allImageUris,
+    videoUris,
+    hasAnyBlockImages,
+  };
+  if (key.length <= 48_000) {
+    if (markdownRichPayloadCache.size >= MAX_RICH_PARSE_CACHE) {
+      const oldest = markdownRichPayloadCache.keys().next().value;
+      if (oldest !== undefined) markdownRichPayloadCache.delete(oldest);
+    }
+    markdownRichPayloadCache.set(key, built);
+  }
+  return built;
 }
 
 function collectBlockImageUris(blocks: readonly PreparedRichBlock[]): string[] {
@@ -939,24 +1011,9 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
     });
   }, []);
 
-  const preparedBlocks = useMemo(() => {
-    const reconciled = reconcileRichContentSource(content, contentRendered);
-    if (!reconciled) return [];
-    const rawBlocks = parseNodeSeekContainerBlocks(reconciled);
-    return prepareContainerBlocks(rawBlocks);
-  }, [content, contentRendered]);
-
-  const allImageUris = useMemo(() => collectBlockImageUris(preparedBlocks), [preparedBlocks]);
-  const videoUris = useMemo(
-    () => extractDirectVideoUris(content, contentRendered),
+  const { preparedBlocks, allImageUris, videoUris, hasAnyBlockImages } = useMemo(
+    () => getCachedPreparedRichPayload(content, contentRendered),
     [content, contentRendered],
-  );
-  const hasAnyBlockImages = useMemo(
-    () =>
-      preparedBlocks.some((b) =>
-        b.type === 'tabs' ? b.items.some((it) => it.hasImages) : b.hasImages,
-      ),
-    [preparedBlocks],
   );
   const hasGalleryImages = allImageUris.length > 0;
 

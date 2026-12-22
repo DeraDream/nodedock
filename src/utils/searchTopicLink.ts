@@ -1,9 +1,14 @@
-import { parseNodeSeekTopicLink } from '@/utils/nodeseekLinks';
+import {
+  parseNodeSeekTopicLink,
+  resolveTopicLinkInitialFloor,
+} from '@/utils/nodeseekLinks';
 
 export interface SearchTopicLinkTarget {
   topicId: number;
-  /** 链接里带的楼层；没有或为 0 时为 undefined。 */
+  /** 链接里带的楼层（或由页码换算出的起始楼层）；没有或第 1 页无楼层时为 undefined。 */
   floor?: number;
+  /** 链接里带的页码（> 1 时记录，用于生成更准确的提示文案）。 */
+  page?: number;
   /** 结果列表顶部那一行的文字。 */
   label: string;
 }
@@ -21,13 +26,19 @@ export function getSearchTopicLinkTarget(
   if (!link) return null;
   // parseNodeSeekTopicLink 允许链接前面有其他字符，这里要求整段以链接开头
   if (!/^(?:https?:\/\/)?(?:www\.)?nodeseek\.com\//i.test(trimmed)) return null;
-  const floor = link.floor && link.floor > 0 ? link.floor : undefined;
+  const explicitFloor = link.floor && link.floor > 0 ? link.floor : undefined;
+  const page = link.page && link.page > 1 ? link.page : undefined;
+  const floor = resolveTopicLinkInitialFloor(link);
+  const label = explicitFloor
+    ? `打开帖子 #${link.topicId} 的 #${explicitFloor} 楼`
+    : page
+      ? `打开帖子 #${link.topicId} 的第 ${page} 页`
+      : `打开帖子 #${link.topicId}`;
   return {
     topicId: link.topicId,
     floor,
-    label: floor
-      ? '打开帖子 #' + link.topicId + ' 的 #' + floor + ' 楼'
-      : '打开帖子 #' + link.topicId,
+    page,
+    label,
   };
 }
 

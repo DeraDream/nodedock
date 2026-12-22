@@ -13,6 +13,30 @@ export const styles = StyleSheet.create({
   headerBtn: {
     paddingHorizontal: 4,
   },
+  replyList: {
+    flex: 1,
+  },
+  prevPageBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+  },
+  prevPageMainBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+  },
+  prevPageFirstBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
   listContent: {
     paddingBottom: spacing.xl,
   },

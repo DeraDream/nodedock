@@ -2,6 +2,7 @@ import type { Reply } from '@/api';
 import type { ReplyThreadRow } from '@/utils/replyThreading';
 
 export interface DisplayRow {
+  rowKey: string;
   reply: Reply;
   floor: number;
   threadRow?: ReplyThreadRow;

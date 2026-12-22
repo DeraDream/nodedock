@@ -10,7 +10,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getDevicePrefs } from '@/store/devicePrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
-import { parseNodeSeekTopicLink } from '@/utils/nodeseekLinks';
+import {
+  parseNodeSeekTopicLink,
+  resolveTopicLinkInitialFloor,
+} from '@/utils/nodeseekLinks';
 import { toastInfo } from '@/utils/toast';
 
 /** 同一段剪贴板内容的提示冷却时间，避免每次切回 App 都打扰。 */
@@ -88,9 +91,10 @@ export function ClipboardLinkDetector() {
         return;
       }
       void Haptics.selectionAsync();
+      const targetFloor = resolveTopicLinkInitialFloor(link);
       const params: { id: string; floor?: string } = { id: String(link.topicId) };
-      if (link.floor && link.floor > 0) {
-        params.floor = String(link.floor);
+      if (targetFloor && targetFloor > 0) {
+        params.floor = String(targetFloor);
       }
       router.push({ pathname: '/topic/[id]', params });
     },
