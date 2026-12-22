@@ -7,11 +7,14 @@ import { getAnsiTerminalSource, isAnsiTerminalImageUrl } from '@/utils/ansiTermi
 import {
   canNativeRasterizeSvg,
   canNativeRenderAnsiTerminal,
+  canNativeResolveAvatar,
   getCachedNodeSeekCookieHeader,
   getNativeCookieHeader,
   getNodeSeekCookieVersion,
+  nativeClearAvatarCache,
   nativeRasterizeSvgToPngFile,
   nativeRenderAnsiTerminalToPngFile,
+  nativeResolveAvatarUri,
   setCachedNodeSeekCookieHeader,
   subscribeNodeSeekCookieHeader,
   syncWebViewCookies,
@@ -33,6 +36,8 @@ const rasterizedSvgCache = new Map<string, NativeRasterizedSvgResult>();
 const inflightSvgRasterMap = new Map<string, Promise<NativeRasterizedSvgResult | null>>();
 const renderedAnsiCache = new Map<string, NativeRenderedAnsiTerminalResult>();
 const inflightAnsiRenderMap = new Map<string, Promise<NativeRenderedAnsiTerminalResult | null>>();
+const resolvedAvatarCache = new Map<string, string>();
+const inflightAvatarResolveMap = new Map<string, Promise<string | null>>();
 
 export function getCachedRenderedAnsiTerminal(
   rawUri: string,
@@ -168,6 +173,68 @@ export function isNodeSeekDomainUrl(rawUri?: string | null): boolean {
 export function isNodeSeekStickerUrl(rawUri?: string | null): boolean {
   if (!rawUri) return false;
   return /\/static\/image\/sticker\//i.test(rawUri);
+}
+
+/**
+ * 判断该头像 URL 是否可能返回 NodeSeek 预置 SVG（例如 `/avatar/{uid}.png` 实际返回 `image/svg+xml`）或显式 `.svg`。
+ */
+export function isPotentialSvgAvatarUrl(rawUri?: string | null): boolean {
+  if (!rawUri || rawUri.startsWith('file:') || rawUri.startsWith('data:')) {
+    return false;
+  }
+  if (isSvgImageUrl(rawUri)) {
+    return true;
+  }
+  return isNodeSeekDomainUrl(rawUri) && /\/avatar\//i.test(rawUri);
+}
+
+export function shouldPreResolveAvatarOnIos(rawUri?: string | null): boolean {
+  return canNativeResolveAvatar() && isPotentialSvgAvatarUrl(rawUri);
+}
+
+export function getCachedResolvedAvatarUri(rawUri?: string | null): string | undefined {
+  if (!rawUri) return undefined;
+  return resolvedAvatarCache.get(rawUri);
+}
+
+export async function resolveNodeSeekAvatarUri(rawUri: string): Promise<string | null> {
+  if (!rawUri || !canNativeResolveAvatar()) {
+    return null;
+  }
+  const hit = resolvedAvatarCache.get(rawUri);
+  if (hit) return hit;
+
+  const pending = inflightAvatarResolveMap.get(rawUri);
+  if (pending) return pending;
+
+  const task = (async (): Promise<string | null> => {
+    try {
+      const initialCookie = getCachedNodeSeekCookieHeader();
+      let res = await nativeResolveAvatarUri(rawUri, initialCookie || null, WEB_USER_AGENT);
+      if (!res?.uri && !initialCookie) {
+        const refreshedCookie = await refreshNodeSeekCookieCache();
+        if (refreshedCookie) {
+          res = await nativeResolveAvatarUri(rawUri, refreshedCookie, WEB_USER_AGENT);
+        }
+      }
+      if (res?.uri) {
+        resolvedAvatarCache.set(rawUri, res.uri);
+        return res.uri;
+      }
+      return null;
+    } finally {
+      inflightAvatarResolveMap.delete(rawUri);
+    }
+  })();
+
+  inflightAvatarResolveMap.set(rawUri, task);
+  return task;
+}
+
+export async function clearResolvedAvatarCache(): Promise<void> {
+  resolvedAvatarCache.clear();
+  inflightAvatarResolveMap.clear();
+  await nativeClearAvatarCache();
 }
 
 export function buildNodeSeekImageHeaders(rawUri?: string | null): Record<string, string> {

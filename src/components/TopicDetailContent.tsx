@@ -72,6 +72,7 @@ import {
 } from '@/components/topic-detail/useTopicActions';
 import { useDuo } from '@/hooks/useDuo';
 import { useFloorPrompt } from '@/hooks/useFloorPrompt';
+import { useIosHeaderInset } from '@/hooks/useIosHeaderInset';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { prewarmNodeSeekActionPage } from '@/services/nodeseekWebActionBridge';
 import { useAuth } from '@/store/AuthProvider';
@@ -90,7 +91,6 @@ const HEADER_SHOW_TOP_OFFSET = 24;
 const HEADER_HIDE_DELTA = 12;
 const HEADER_SHOW_DELTA = 16;
 const HEADER_FADE_DURATION_MS = 200;
-const IOS_NAV_BAR_ESTIMATED_HEIGHT = 44;
 const DEFAULT_TOPIC_TITLE_BOTTOM_OFFSET = 96;
 const HEADER_TITLE_SWITCH_HYSTERESIS = 16;
 const HEADER_BACKDROP_SHOW_OFFSET = 16;
@@ -154,6 +154,7 @@ export function TopicDetailContent({
   }, [embedded, onEmbeddedBack]);
   const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
   const useFrostedIosHeader = !embedded && Platform.OS === 'ios';
+  const frostedHeaderInset = useIosHeaderInset(useFrostedIosHeader);
   const glassColorScheme = colors.isDark ? 'dark' : 'light';
   const headerTitleVisibility = useSharedValue(1);
   const headerBackdropVisibility = useSharedValue(0);
@@ -415,24 +416,21 @@ export function TopicDetailContent({
       cancelJumpSnapRef.current?.();
       if (embedded) return;
       const y = event.nativeEvent.contentOffset.y;
-      const expectedRestY = useFrostedIosHeader
-        ? -(insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT)
-        : 0;
+      const expectedRestY = useFrostedIosHeader ? -frostedHeaderInset : 0;
       if (restScrollOffsetYRef.current === null && Math.abs(y - expectedRestY) <= 28) {
         restScrollOffsetYRef.current = y;
       }
       lastScrollYRef.current = y;
       scrollDeltaRef.current = 0;
     },
-    [embedded, insets.top, useFrostedIosHeader],
+    [embedded, frostedHeaderInset, useFrostedIosHeader],
   );
 
   const handleTopicScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const y = contentOffset.y;
-      const expectedRestY =
-        !embedded && useFrostedIosHeader ? -(insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT) : 0;
+      const expectedRestY = !embedded && useFrostedIosHeader ? -frostedHeaderInset : 0;
       const restY = (!embedded ? restScrollOffsetYRef.current : null) ?? expectedRestY;
       const topInset = Math.max(0, -restY);
       const scrolledY = y - restY;
@@ -1392,9 +1390,7 @@ export function TopicDetailContent({
         refreshing={refreshing}
         feedback={feedback}
         onHidden={clearFeedback}
-        topOffset={
-          useFrostedIosHeader ? insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT + spacing.sm : spacing.sm
-        }
+        topOffset={useFrostedIosHeader ? frostedHeaderInset + spacing.sm : spacing.sm}
       />
       <EditContentModal
         target={editTarget}
@@ -1478,7 +1474,7 @@ export function TopicDetailContent({
           visibility={headerBackdropVisibility}
           isDark={colors.isDark}
           surfaceColor={colors.card}
-          height={insets.top + IOS_NAV_BAR_ESTIMATED_HEIGHT + HEADER_BACKDROP_FEATHER_TAIL}
+          height={frostedHeaderInset + HEADER_BACKDROP_FEATHER_TAIL}
         />
       ) : null}
     </SafeScreen>

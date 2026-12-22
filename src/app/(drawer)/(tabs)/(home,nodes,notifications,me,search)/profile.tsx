@@ -5,7 +5,6 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect } from 'react';
 import { Platform } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCurrentMember } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
@@ -14,6 +13,7 @@ import { ProfileNavTitle } from '@/components/member-profile/ProfileNavTitle';
 import { SafeScreen } from '@/components/SafeScreen';
 import { USER_LISTS_SNAPSHOT_KEY_BUILDERS } from '@/components/UserListsSnapshotSync';
 import { useDuoSplitLayout } from '@/hooks/useDuo';
+import { useIosHeaderInset } from '@/hooks/useIosHeaderInset';
 import { useAuth } from '@/store/AuthProvider';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import {
@@ -23,13 +23,10 @@ import {
 } from '@/utils/profileCoverTheme';
 import { hydrateUserListsSnapshotIfNeeded } from '@/utils/userListsSnapshotCache';
 
-const IOS_NAV_BAR_HEIGHT = 44;
-
 /** 当前登录账号的个人主页（从「我的」顶部账号卡片 / 侧边栏「个人资料」进入） */
 export default function MyProfileScreen() {
   const { isAuthenticated, accountKey, hasWebSession, webSession } = useAuth();
   const queryClient = useQueryClient();
-  const insets = useSafeAreaInsets();
   const isFocused = useIsFocused();
   const { isSplitMode } = useDuoSplitLayout();
   const collapseProgress = useSharedValue(0);
@@ -59,6 +56,7 @@ export default function MyProfileScreen() {
   );
 
   const useImmersiveIosCover = Platform.OS === 'ios' && !isSplitMode;
+  const iosHeaderInset = useIosHeaderInset(useImmersiveIosCover);
   const navTitleText = resolvedUsername || '个人主页';
   const renderNavTitle = useCallback(
     () => <ProfileNavTitle title={navTitleText} progress={collapseProgress} />,
@@ -132,7 +130,7 @@ export default function MyProfileScreen() {
         isLoadingMember={isLoading && !member}
         onRefreshMember={() => refetch()}
         isSelf
-        topHeaderInset={useImmersiveIosCover ? insets.top + IOS_NAV_BAR_HEIGHT : 0}
+        topHeaderInset={iosHeaderInset}
         collapseProgressShared={useImmersiveIosCover ? collapseProgress : undefined}
       />
     </SafeScreen>

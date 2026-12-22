@@ -41,6 +41,11 @@ export interface NativeRasterizedSvgResult {
   height: number;
 }
 
+export interface NativeResolvedAvatarResult {
+  kind: 'svg' | 'bitmap';
+  uri: string;
+}
+
 export interface NativeRenderedAnsiTerminalResult {
   uri: string;
   width: number;
@@ -92,6 +97,12 @@ interface CookieBridgeNativeModule {
   copyImageToPasteboard?(fileUri: string, isGif: boolean): Promise<boolean>;
   detectImageQRCode?(fileUri: string): Promise<string>;
   rasterizeSvgToPngFile?(svgUrl: string, userAgent: string): Promise<NativeRasterizedSvgResult>;
+  resolveAvatarUri?(
+    avatarUrl: string,
+    cookieHeader: string | null,
+    userAgent: string,
+  ): Promise<NativeResolvedAvatarResult>;
+  clearAvatarCache?(): Promise<boolean>;
   renderAnsiTerminalToPngFile?(ansi: string): Promise<NativeRenderedAnsiTerminalResult>;
   dismissLaunchAnimation?(): Promise<boolean>;
   replayLaunchAnimation?(): Promise<boolean>;
@@ -448,6 +459,36 @@ export async function nativeRasterizeSvgToPngFile(
     return await nativeModule.rasterizeSvgToPngFile(svgUrl, userAgent);
   } catch {
     return null;
+  }
+}
+
+export function canNativeResolveAvatar(): boolean {
+  return Platform.OS === 'ios' && typeof nativeModule?.resolveAvatarUri === 'function';
+}
+
+export async function nativeResolveAvatarUri(
+  avatarUrl: string,
+  cookieHeader: string | null,
+  userAgent: string,
+): Promise<NativeResolvedAvatarResult | null> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.resolveAvatarUri !== 'function') {
+    return null;
+  }
+  try {
+    return await nativeModule.resolveAvatarUri(avatarUrl, cookieHeader, userAgent);
+  } catch {
+    return null;
+  }
+}
+
+export async function nativeClearAvatarCache(): Promise<void> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.clearAvatarCache !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.clearAvatarCache();
+  } catch {
+    // ignore
   }
 }
 

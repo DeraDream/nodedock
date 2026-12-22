@@ -25,6 +25,7 @@ import { SafeScreen } from '@/components/SafeScreen';
 import { useAuth } from '@/store/AuthProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
+import { clearResolvedAvatarCache } from '@/utils/nodeseekImage';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 interface Draft {
@@ -93,7 +94,11 @@ export default function ProfileEditScreen() {
     setUploading(true);
     try {
       await uploadAvatar(asset.uri, asset.mimeType ?? 'image/png');
-      await Promise.allSettled([Image.clearMemoryCache(), Image.clearDiskCache()]);
+      await Promise.allSettled([
+        Image.clearMemoryCache(),
+        Image.clearDiskCache(),
+        clearResolvedAvatarCache(),
+      ]);
       const stamp = Date.now();
       setAvatarVersion(stamp);
       if (uid) {

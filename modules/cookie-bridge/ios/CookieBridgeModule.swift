@@ -553,6 +553,28 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("resolveAvatarUri") { (avatarUrl: String, cookieHeader: String?, userAgent: String, promise: Promise) in
+      Task { @MainActor in
+        do {
+          let result = try await NSAvatarSvgResolver.shared.resolve(
+            urlString: avatarUrl,
+            cookieHeader: cookieHeader,
+            userAgent: userAgent
+          )
+          promise.resolve(result)
+        } catch {
+          promise.reject("AVATAR_RESOLVE_ERROR", error.localizedDescription)
+        }
+      }
+    }
+
+    AsyncFunction("clearAvatarCache") { (promise: Promise) in
+      Task { @MainActor in
+        NSAvatarSvgResolver.shared.clearCache()
+        promise.resolve(true)
+      }
+    }
+
     AsyncFunction("renderAnsiTerminalToPngFile") { (ansi: String, promise: Promise) in
       Task { @MainActor in
         do {
@@ -3183,6 +3205,9 @@ private final class NSSvgWebSnapshotRenderer: NSObject {
       if !userAgent.isEmpty {
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
       }
+      if let host = remoteURL.host?.lowercased(), host == "nodeseek.com" || host.hasSuffix(".nodeseek.com") {
+        req.setValue("https://www.nodeseek.com/", forHTTPHeaderField: "Referer")
+      }
       return try await URLSession.shared.data(for: req)
     }.value
 
@@ -3406,6 +3431,385 @@ private final class NSSvgSingleLoadJob: NSObject, WKNavigationDelegate {
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
     finish(with: .failure(error))
+  }
+}
+
+// MARK: - Native WebKit Avatar Format Sniffer & `256x256` RGBA PNG Rasterizer
+// NodeSeek preset avatars (`/avatar/{uid}.png`) return `image/svg+xml` SVGs using `<mask>` / `<filter>` / `<clipPath>`.
+// Apple's private `CoreSVG` (`SDImageSVGCoder`) decodes them without throwing an error, yet drops `<mask>` clipping and leaves
+// an unclipped color block at `(0, 0)` (top-left). Sniffing & rasterizing SVGs through WebKit before `expo-image` mounts
+// renders preset avatars identically to Safari while passing real PNG/JPEG/WebP/GIF bitmaps straight through.
+
+@MainActor
+private final class NSAvatarSvgResolver: NSObject {
+  static let shared = NSAvatarSvgResolver()
+
+  private var inflight: [String: Task<[String: String], Error>] = [:]
+
+  private static func cacheDir() throws -> URL {
+    let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    let dir = base.appendingPathComponent("nodedock-avatar-cache", isDirectory: true)
+    if !FileManager.default.fileExists(atPath: dir.path) {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    return dir
+  }
+
+  private static func fnv1aHex(_ input: String) -> String {
+    var hash: UInt64 = 14695981039346656037
+    for byte in input.utf8 {
+      hash ^= UInt64(byte)
+      hash &*= 1099511628211
+    }
+    return String(format: "%016llx", hash)
+  }
+
+  func clearCache() {
+    guard let dir = try? Self.cacheDir() else { return }
+    try? FileManager.default.removeItem(at: dir)
+  }
+
+  func resolve(
+    urlString: String,
+    cookieHeader: String?,
+    userAgent: String
+  ) async throws -> [String: String] {
+    let key = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !key.isEmpty else {
+      throw NSError(
+        domain: "NSAvatarSvgResolver",
+        code: -1,
+        userInfo: [NSLocalizedDescriptionKey: "空的头像地址"]
+      )
+    }
+
+    let dir = try Self.cacheDir()
+    let hash = Self.fnv1aHex(key)
+    let pngURL = dir.appendingPathComponent("avatar-\(hash).png")
+    let bitmapMarkerURL = dir.appendingPathComponent("avatar-\(hash).bitmap")
+
+    if FileManager.default.fileExists(atPath: pngURL.path),
+       let attrs = try? FileManager.default.attributesOfItem(atPath: pngURL.path),
+       let fileSize = attrs[.size] as? Int,
+       fileSize > 64 {
+      return ["kind": "svg", "uri": pngURL.absoluteString]
+    }
+    if FileManager.default.fileExists(atPath: bitmapMarkerURL.path) {
+      return ["kind": "bitmap", "uri": key]
+    }
+
+    if let existing = inflight[key] {
+      return try await existing.value
+    }
+
+    let cleanCookie = cookieHeader?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let task = Task<[String: String], Error> { @MainActor in
+      defer { self.inflight.removeValue(forKey: key) }
+      return try await Self.resolveInternal(
+        urlString: key,
+        pngURL: pngURL,
+        bitmapMarkerURL: bitmapMarkerURL,
+        cookieHeader: cleanCookie,
+        userAgent: userAgent
+      )
+    }
+    inflight[key] = task
+    return try await task.value
+  }
+
+  private static func resolveInternal(
+    urlString: String,
+    pngURL: URL,
+    bitmapMarkerURL: URL,
+    cookieHeader: String?,
+    userAgent: String
+  ) async throws -> [String: String] {
+    guard let remoteURL = URL(string: urlString) else {
+      throw NSError(
+        domain: "NSAvatarSvgResolver",
+        code: -2,
+        userInfo: [NSLocalizedDescriptionKey: "无效的头像地址"]
+      )
+    }
+
+    let (rawData, resp) = try await Task.detached(priority: .userInitiated) { () throws -> (Data, URLResponse) in
+      var req = URLRequest(url: remoteURL, timeoutInterval: 12)
+      req.setValue("image/svg+xml,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+      if !userAgent.isEmpty {
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+      }
+      if let host = remoteURL.host?.lowercased(),
+         host == "nodeseek.com" || host.hasSuffix(".nodeseek.com") {
+        req.setValue("https://www.nodeseek.com/", forHTTPHeaderField: "Referer")
+        if let cookie = cookieHeader, !cookie.isEmpty {
+          req.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
+      }
+      return try await URLSession.shared.data(for: req)
+    }.value
+
+    if let httpResp = resp as? HTTPURLResponse, !(200..<300).contains(httpResp.statusCode) {
+      throw NSError(
+        domain: "NSAvatarSvgResolver",
+        code: httpResp.statusCode,
+        userInfo: [NSLocalizedDescriptionKey: "头像请求失败 HTTP \(httpResp.statusCode)"]
+      )
+    }
+
+    guard !rawData.isEmpty else {
+      throw NSError(
+        domain: "NSAvatarSvgResolver",
+        code: -3,
+        userInfo: [NSLocalizedDescriptionKey: "头像响应为空"]
+      )
+    }
+
+    let contentTypeHeader = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? ""
+    let mimeLower = "\(resp.mimeType ?? "") \(contentTypeHeader)".lowercased()
+    let headSlice = rawData.prefix(800)
+    let headText = String(data: headSlice, encoding: .utf8) ?? String(decoding: headSlice, as: UTF8.self)
+    let headLower = headText.lowercased()
+
+    if mimeLower.contains("text/html")
+      || headLower.contains("<!doctype html")
+      || headLower.contains("<html")
+      || headLower.contains("just a moment...") {
+      throw NSError(
+        domain: "NSAvatarSvgResolver",
+        code: -4,
+        userInfo: [NSLocalizedDescriptionKey: "头像请求命中 HTML 或安全质询"]
+      )
+    }
+
+    let isSvg = mimeLower.contains("svg") || headLower.contains("<svg")
+    if !isSvg {
+      guard mimeLower.contains("image/") || UIImage(data: rawData) != nil else {
+        throw NSError(
+          domain: "NSAvatarSvgResolver",
+          code: -5,
+          userInfo: [NSLocalizedDescriptionKey: "未知的头像内容格式"]
+        )
+      }
+      try? Data([0x31]).write(to: bitmapMarkerURL, options: .atomic)
+      return ["kind": "bitmap", "uri": urlString]
+    }
+
+    let decodedSvg = String(data: rawData, encoding: .utf8) ?? String(decoding: rawData, as: UTF8.self)
+    guard let svgRange = decodedSvg.range(of: "<svg", options: .caseInsensitive) else {
+      throw NSError(
+        domain: "NSAvatarSvgResolver",
+        code: -6,
+        userInfo: [NSLocalizedDescriptionKey: "SVG 头像根节点缺失"]
+      )
+    }
+
+    let svgSlice = String(decodedSvg[svgRange.lowerBound...])
+      .replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "")
+
+    let pngData = try await NSAvatarWebCanvasRasterizer.shared.rasterize(
+      svgText: svgSlice,
+      side: 256,
+      baseURL: remoteURL.deletingLastPathComponent(),
+      userAgent: userAgent
+    )
+    try pngData.write(to: pngURL, options: .atomic)
+    return ["kind": "svg", "uri": pngURL.absoluteString]
+  }
+}
+
+@MainActor
+private final class NSAvatarWebCanvasRasterizer: NSObject, WKNavigationDelegate {
+  static let shared = NSAvatarWebCanvasRasterizer()
+
+  private var webView: WKWebView?
+  private var readyTask: Task<WKWebView, Error>?
+  private var loadContinuation: CheckedContinuation<Void, Error>?
+  private var loadSettled = false
+
+  private func ensureWebView(userAgent: String) async throws -> WKWebView {
+    if let readyTask {
+      return try await readyTask.value
+    }
+
+    let task = Task<WKWebView, Error> { @MainActor in
+      let config = WKWebViewConfiguration()
+      config.websiteDataStore = .nonPersistent()
+      let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 256, height: 256), configuration: config)
+      wv.isOpaque = false
+      wv.backgroundColor = .clear
+      wv.scrollView.backgroundColor = .clear
+      wv.scrollView.isScrollEnabled = false
+      wv.isUserInteractionEnabled = false
+      wv.accessibilityElementsHidden = true
+      if !userAgent.isEmpty {
+        wv.customUserAgent = userAgent
+      }
+      wv.navigationDelegate = self
+      self.webView = wv
+      self.loadSettled = false
+
+      do {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+          self.loadContinuation = cont
+          wv.loadHTMLString(
+            "<!doctype html><html><head><meta charset=\"utf-8\"></head><body style=\"margin:0;background:transparent\"></body></html>",
+            baseURL: nil
+          )
+          Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            self.finishInitialLoad(with: .failure(NSError(
+              domain: "NSAvatarWebCanvasRasterizer",
+              code: -10,
+              userInfo: [NSLocalizedDescriptionKey: "头像光栅器初始化超时"]
+            )))
+          }
+        }
+        return wv
+      } catch {
+        wv.navigationDelegate = nil
+        self.webView = nil
+        self.readyTask = nil
+        throw error
+      }
+    }
+
+    readyTask = task
+    return try await task.value
+  }
+
+  func rasterize(
+    svgText: String,
+    side: Int,
+    baseURL: URL?,
+    userAgent: String
+  ) async throws -> Data {
+    if let fastPng = try? await rasterizeViaCanvas(svgText: svgText, side: side, userAgent: userAgent),
+       fastPng.count > 64 {
+      return fastPng
+    }
+
+    let html = """
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <style>
+        html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+        #root { width: \(side)px; height: \(side)px; overflow: hidden; line-height: 0; }
+        svg { width: 100% !important; height: 100% !important; display: block; }
+      </style>
+    </head>
+    <body><div id="root">\(svgText)</div></body>
+    </html>
+    """
+    let snapshot = try await NSSvgSingleLoadJob.run(
+      html: html,
+      baseURL: baseURL,
+      userAgent: userAgent
+    )
+    guard let pngData = snapshot.pngData(), pngData.count > 64 else {
+      throw NSError(
+        domain: "NSAvatarWebCanvasRasterizer",
+        code: -11,
+        userInfo: [NSLocalizedDescriptionKey: "SVG 头像 PNG 编码失败"]
+      )
+    }
+    return pngData
+  }
+
+  private func rasterizeViaCanvas(svgText: String, side: Int, userAgent: String) async throws -> Data? {
+    let wv = try await ensureWebView(userAgent: userAgent)
+    let jsBody = """
+    const parseAsSvg = (raw) => {
+      const xmlDoc = new DOMParser().parseFromString(raw, 'image/svg+xml');
+      if (!xmlDoc.querySelector('parsererror') && xmlDoc.documentElement && xmlDoc.documentElement.tagName.toLowerCase() === 'svg') {
+        return xmlDoc.documentElement;
+      }
+      const htmlDoc = new DOMParser().parseFromString('<!doctype html><html><body>' + raw + '</body></html>', 'text/html');
+      return htmlDoc.querySelector('svg');
+    };
+    const svgEl = parseAsSvg(svgText);
+    if (!svgEl) return '';
+    if (!svgEl.getAttribute('viewBox')) {
+      const rawW = parseFloat(svgEl.getAttribute('width') || '');
+      const rawH = parseFloat(svgEl.getAttribute('height') || '');
+      if (Number.isFinite(rawW) && rawW > 0 && Number.isFinite(rawH) && rawH > 0) {
+        svgEl.setAttribute('viewBox', `0 0 ${rawW} ${rawH}`);
+      }
+    }
+    svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    svgEl.setAttribute('width', String(side));
+    svgEl.setAttribute('height', String(side));
+    const serialized = new XMLSerializer().serializeToString(svgEl);
+    const dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serialized);
+    const img = new Image();
+    img.decoding = 'sync';
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('svg-decode-timeout')), 4000);
+      img.onload = () => { clearTimeout(timer); resolve(true); };
+      img.onerror = (err) => { clearTimeout(timer); reject(err || new Error('svg-img-error')); };
+      img.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = side;
+    canvas.height = side;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.clearRect(0, 0, side, side);
+    ctx.drawImage(img, 0, 0, side, side);
+    return canvas.toDataURL('image/png');
+    """
+
+    guard let dataUrlString = try await wv.callAsyncJavaScript(
+      jsBody,
+      arguments: ["svgText": svgText, "side": side],
+      in: nil,
+      contentWorld: .page
+    ) as? String else {
+      return nil
+    }
+
+    let prefix = "data:image/png;base64,"
+    guard dataUrlString.hasPrefix(prefix) else {
+      return nil
+    }
+    let base64Part = String(dataUrlString.dropFirst(prefix.count))
+    return Data(base64Encoded: base64Part, options: .ignoreUnknownCharacters)
+  }
+
+  private func finishInitialLoad(with result: Result<Void, Error>) {
+    guard !loadSettled else { return }
+    loadSettled = true
+    let cont = loadContinuation
+    loadContinuation = nil
+    switch result {
+    case .success:
+      cont?.resume(returning: ())
+    case .failure(let error):
+      cont?.resume(throwing: error)
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    finishInitialLoad(with: .success(()))
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    finishInitialLoad(with: .failure(error))
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    finishInitialLoad(with: .failure(error))
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    if self.webView === webView {
+      self.webView = nil
+      self.readyTask = nil
+    }
   }
 }
 

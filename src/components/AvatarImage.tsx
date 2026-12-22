@@ -6,7 +6,10 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
   buildNodeSeekImageSource,
+  getCachedResolvedAvatarUri,
   recoverSvgOrProtectedImageUri,
+  resolveNodeSeekAvatarUri,
+  shouldPreResolveAvatarOnIos,
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
 
@@ -21,6 +24,14 @@ interface AvatarImageProps {
   transition?: number;
 }
 
+interface AvatarAsyncState {
+  key: string;
+  overrideUri: string | null;
+  preResolveDone: boolean;
+  recovering: boolean;
+  failed: boolean;
+}
+
 export function AvatarImage({
   uri,
   style,
@@ -33,15 +44,46 @@ export function AvatarImage({
 }: AvatarImageProps) {
   const { colors } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
-  const [overrideUri, setOverrideUri] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [recovering, setRecovering] = useState(false);
+  const stateKey = `${uri ?? ''}@${cookieVersion}`;
+  const [asyncState, setAsyncState] = useState<AvatarAsyncState | null>(null);
+
+  const current = asyncState?.key === stateKey ? asyncState : null;
+  const overrideUri = current?.overrideUri ?? null;
+  const failed = current?.failed ?? false;
+  const recovering = current?.recovering ?? false;
+
+  const syncResolvedUri = uri ? getCachedResolvedAvatarUri(uri) : undefined;
+  const needsPreResolve = Boolean(
+    uri && !syncResolvedUri && !overrideUri && !current?.preResolveDone && shouldPreResolveAvatarOnIos(uri),
+  );
 
   useEffect(() => {
-    setOverrideUri(null);
-    setFailed(false);
-    setRecovering(false);
-  }, [uri, cookieVersion]);
+    if (!uri || !needsPreResolve) return;
+    let cancelled = false;
+    void resolveNodeSeekAvatarUri(uri).then((resolved) => {
+      if (cancelled) return;
+      setAsyncState((prev) => {
+        const base: AvatarAsyncState =
+          prev?.key === stateKey
+            ? prev
+            : {
+                key: stateKey,
+                overrideUri: null,
+                preResolveDone: false,
+                recovering: false,
+                failed: false,
+              };
+        return {
+          ...base,
+          overrideUri: resolved ?? base.overrideUri,
+          preResolveDone: true,
+        };
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsPreResolve, stateKey, uri]);
 
   if (!uri || failed) {
     return (
@@ -58,9 +100,25 @@ export function AvatarImage({
     );
   }
 
-  const source = overrideUri?.startsWith('data:')
-    ? { uri: overrideUri, cacheKey: `${uri}#svg` }
-    : buildNodeSeekImageSource(overrideUri ?? uri);
+  // 在原生嗅探/WebKit 光栅化完成前暂不挂载 <Image>，防止 iOS CoreSVG 直接解码带 <mask> 的预置 SVG 产生左上角色块并污染 SDWebImage 缓存
+  if (needsPreResolve) {
+    return (
+      <View
+        style={[
+          styles.placeholder,
+          { backgroundColor: colors.surface2 },
+          style as StyleProp<ViewStyle>,
+          fallbackStyle,
+        ]}
+      />
+    );
+  }
+
+  const effectiveUri = overrideUri ?? syncResolvedUri ?? uri;
+  const source =
+    effectiveUri.startsWith('data:') || effectiveUri.startsWith('file:')
+      ? { uri: effectiveUri, cacheKey: `${uri}#avatar-svg` }
+      : buildNodeSeekImageSource(effectiveUri);
 
   return (
     <Image
@@ -71,16 +129,42 @@ export function AvatarImage({
       transition={transition}
       onError={() => {
         if (recovering || overrideUri) {
-          setFailed(true);
+          setAsyncState({
+            key: stateKey,
+            overrideUri,
+            preResolveDone: true,
+            recovering: false,
+            failed: true,
+          });
           return;
         }
-        setRecovering(true);
+        setAsyncState({
+          key: stateKey,
+          overrideUri: null,
+          preResolveDone: true,
+          recovering: true,
+          failed: false,
+        });
         void recoverSvgOrProtectedImageUri(uri).then((recovered) => {
-          if (recovered) {
-            setOverrideUri(recovered);
-          } else {
-            setFailed(true);
-          }
+          setAsyncState((prev) => {
+            if (prev && prev.key !== stateKey) return prev;
+            if (recovered) {
+              return {
+                key: stateKey,
+                overrideUri: recovered,
+                preResolveDone: true,
+                recovering: false,
+                failed: false,
+              };
+            }
+            return {
+              key: stateKey,
+              overrideUri: null,
+              preResolveDone: true,
+              recovering: false,
+              failed: true,
+            };
+          });
         });
       }}
     />
