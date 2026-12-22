@@ -28,6 +28,8 @@ interface ReplyItemProps {
   commentsPerPage?: number;
   isOp: boolean;
   isThanked?: boolean;
+  isUpvoted?: boolean;
+  isChickenLegged?: boolean;
   thanksCount?: number;
   quotedReplies?: QuotedReply[];
   threadRow?: ReplyThreadRow;
@@ -79,6 +81,8 @@ function ReplyItemBody({
   commentsPerPage,
   isOp,
   isThanked = false,
+  isUpvoted = false,
+  isChickenLegged = false,
   thanksCount,
   quotedReplies,
   threadRow,
@@ -99,6 +103,15 @@ function ReplyItemBody({
   const { colors, accentColor, typography } = useAppTheme();
   const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
   const displayThanks = thanksCount ?? reply.thanks ?? 0;
+  const isAnyThanked = isThanked || isUpvoted || isChickenLegged;
+  const isFullyThanked = isUpvoted && isChickenLegged;
+  const thankActionLabel = isFullyThanked
+    ? '已赞·鸡腿'
+    : isChickenLegged
+      ? '已加鸡腿'
+      : isUpvoted
+        ? '已赞·加鸡腿'
+        : '鸡腿';
   const quoteFontSize = Math.max(12, (typography.body.fontSize ?? 16) - 2);
   const quoteLineHeight = Math.round(quoteFontSize * 1.45);
 
@@ -297,7 +310,7 @@ function ReplyItemBody({
                 <Text
                   style={[
                     typography.metadata,
-                    { color: isThanked ? colors.brand : colors.textSecondary },
+                    { color: isAnyThanked ? colors.brand : colors.textSecondary },
                   ]}
                   maxFontSizeMultiplier={1.35}
                 >
@@ -347,29 +360,29 @@ function ReplyItemBody({
             {onThankReply ? (
               <Pressable
                 hitSlop={12}
-                disabled={isThanked}
+                disabled={isFullyThanked}
                 onPress={() => {
                   void Haptics.selectionAsync();
                   onThankReply(reply);
                 }}
                 style={({ pressed }) => [
                   styles.replyAction,
-                  pressed && !isThanked ? { opacity: 0.65 } : null,
+                  pressed && !isFullyThanked ? { opacity: 0.65 } : null,
                 ]}
               >
                 <DrumstickIcon
-                  active={isThanked}
+                  active={isAnyThanked}
                   size={15}
-                  color={isThanked ? colors.brand : colors.iconInactive}
+                  color={isAnyThanked ? colors.brand : colors.iconInactive}
                 />
                 <Text
                   style={[
                     typography.metadata,
-                    { color: isThanked ? colors.brand : colors.textSecondary },
+                    { color: isAnyThanked ? colors.brand : colors.textSecondary },
                   ]}
                   maxFontSizeMultiplier={1.35}
                 >
-                  {isThanked ? '已加鸡腿' : '鸡腿'}
+                  {thankActionLabel}
                 </Text>
               </Pressable>
             ) : null}
@@ -399,7 +412,9 @@ function ReplyItemBody({
                 floor={floor}
                 canEdit={canEdit}
                 isSelf={isSelf}
-                isThanked={isThanked}
+                isThanked={isAnyThanked}
+                isUpvoted={isUpvoted}
+                isChickenLegged={isChickenLegged}
                 onMore={onMore}
                 onReplyToUser={onReplyToUser}
                 onThankReply={onThankReply}
@@ -676,29 +691,29 @@ function ReplyItemBody({
             {onThankReply ? (
               <Pressable
                 hitSlop={12}
-                disabled={isThanked}
+                disabled={isFullyThanked}
                 onPress={() => {
                   void Haptics.selectionAsync();
                   onThankReply(reply);
                 }}
                 style={({ pressed }) => [
                   styles.replyAction,
-                  pressed && !isThanked ? { opacity: 0.65 } : null,
+                  pressed && !isFullyThanked ? { opacity: 0.65 } : null,
                 ]}
               >
                 <DrumstickIcon
-                  active={isThanked}
+                  active={isAnyThanked}
                   size={15}
-                  color={isThanked ? colors.brand : colors.iconInactive}
+                  color={isAnyThanked ? colors.brand : colors.iconInactive}
                 />
                 <Text
                   style={[
                     typography.metadata,
-                    { color: isThanked ? colors.brand : colors.textSecondary },
+                    { color: isAnyThanked ? colors.brand : colors.textSecondary },
                   ]}
                   maxFontSizeMultiplier={1.35}
                 >
-                  {isThanked ? '已加鸡腿' : '鸡腿'}
+                  {thankActionLabel}
                 </Text>
               </Pressable>
             ) : null}
@@ -730,7 +745,9 @@ function ReplyItemBody({
                   floor={floor}
                   canEdit={canEdit}
                   isSelf={isSelf}
-                  isThanked={isThanked}
+                  isThanked={isAnyThanked}
+                  isUpvoted={isUpvoted}
+                  isChickenLegged={isChickenLegged}
                   onMore={onMore}
                   onReplyToUser={onReplyToUser}
                   onThankReply={onThankReply}

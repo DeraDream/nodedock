@@ -170,6 +170,7 @@ export function useToggleFavoriteTopic(topicId: number) {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<TopicActionState>(key);
       queryClient.setQueryData<TopicActionState>(key, (prev) => ({
+        ...prev,
         once: prev?.once,
         isCollected: !currentlyCollected,
         isThanked: prev?.isThanked ?? false,
@@ -191,6 +192,7 @@ export function useToggleFavoriteTopic(topicId: number) {
 export function useThankTopic(topicId: number) {
   const queryClient = useQueryClient();
   const key = queryKeys.topicActionState(topicId);
+  const topicKey = queryKeys.topic(topicId);
 
   return useMutation({
     mutationKey: ['thankTopic', topicId],
@@ -202,23 +204,56 @@ export function useThankTopic(topicId: number) {
       }
       return topics.thank(topicId, params.once, params.reaction ?? 'chickenLeg');
     },
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: key });
+    onMutate: async (params) => {
+      const reaction: 'upvote' | 'chickenLeg' =
+        typeof params === 'object' && params !== null ? (params.reaction ?? 'chickenLeg') : 'chickenLeg';
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: key }),
+        queryClient.cancelQueries({ queryKey: topicKey }),
+      ]);
       const previous = queryClient.getQueryData<TopicActionState>(key);
+      const previousTopic = queryClient.getQueryData<TopicDetail>(topicKey);
       queryClient.setQueryData<TopicActionState>(key, (prev) => ({
+        ...prev,
         once: prev?.once,
         isCollected: prev?.isCollected ?? false,
         isThanked: true,
+        isUpvoted: reaction === 'upvote' ? true : (prev?.isUpvoted ?? previousTopic?.isLiked ?? false),
+        isChickenLegged:
+          reaction === 'chickenLeg'
+            ? true
+            : (prev?.isChickenLegged ?? previousTopic?.isChickenLegged ?? false),
         thankedReplyIds: prev?.thankedReplyIds ?? [],
         replyThanksMap: prev?.replyThanksMap ?? {},
       }));
-      return { previous };
+      queryClient.setQueryData<TopicDetail | undefined>(topicKey, (prev) => {
+        if (!prev) return prev;
+        if (reaction === 'upvote') {
+          return {
+            ...prev,
+            isLiked: true,
+            likeCount: prev.isLiked ? prev.likeCount : (prev.likeCount ?? 0) + 1,
+          };
+        }
+        return {
+          ...prev,
+          isChickenLegged: true,
+          chickenLegCount: prev.isChickenLegged
+            ? prev.chickenLegCount
+            : (prev.chickenLegCount ?? 0) + 1,
+        };
+      });
+      return { previous, previousTopic };
     },
     onError: (_err, _vars, ctx) => {
       queryClient.setQueryData(key, ctx?.previous);
+      if (ctx?.previousTopic !== undefined) {
+        queryClient.setQueryData(topicKey, ctx.previousTopic);
+      }
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: key });
+      void queryClient.invalidateQueries({ queryKey: topicKey });
       void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
     },
   });
@@ -237,7 +272,8 @@ export function useThankReply(topicId: number) {
       currentThanks?: number;
       reaction?: 'upvote' | 'chickenLeg';
     }) => topics.thankReply(topicId, params.replyId, params.once, params.reaction ?? 'chickenLeg'),
-    onMutate: async ({ replyId, currentThanks }) => {
+    onMutate: async ({ replyId, currentThanks, reaction: rawReaction }) => {
+      const reaction = rawReaction ?? 'chickenLeg';
       await Promise.all([
         queryClient.cancelQueries({ queryKey: actionStateKey }),
         queryClient.cancelQueries({ queryKey: repliesPrefix }),
@@ -264,21 +300,39 @@ export function useThankReply(topicId: number) {
 
       const hadActionState = previousActionState !== undefined;
       const prevActionThanked = (previousActionState?.thankedReplyIds ?? []).includes(replyId);
+      const prevActionUpvoted = (previousActionState?.upvotedReplyIds ?? []).includes(replyId);
+      const prevActionChickenLegged = (
+        previousActionState?.chickenLeggedReplyIds ?? []
+      ).includes(replyId);
       const prevMapCount = previousActionState?.replyThanksMap?.[replyId];
       const prevReplyThanked = existingReply?.thanked;
+      const prevReplyLiked = existingReply?.isLiked;
+      const prevReplyChickenLegged = existingReply?.isChickenLegged;
       const prevReplyThanks = existingReply?.thanks;
 
-      const alreadyThanked = Boolean(prevReplyThanked) || prevActionThanked;
+      const alreadyThisReaction =
+        reaction === 'upvote'
+          ? Boolean(prevReplyLiked) || prevActionUpvoted
+          : Boolean(prevReplyChickenLegged) || prevActionChickenLegged;
       const baseCount = Math.max(prevMapCount ?? 0, prevReplyThanks ?? 0, currentThanks ?? 0);
-      const nextCount = alreadyThanked ? baseCount : baseCount + 1;
+      const nextCount = alreadyThisReaction ? baseCount : baseCount + 1;
 
       queryClient.setQueryData<TopicActionState>(actionStateKey, (prev) => {
         const prevMap = prev?.replyThanksMap ?? {};
         return {
+          ...prev,
           once: prev?.once,
           isCollected: prev?.isCollected ?? false,
           isThanked: prev?.isThanked ?? false,
           thankedReplyIds: Array.from(new Set([...(prev?.thankedReplyIds ?? []), replyId])),
+          upvotedReplyIds:
+            reaction === 'upvote'
+              ? Array.from(new Set([...(prev?.upvotedReplyIds ?? []), replyId]))
+              : prev?.upvotedReplyIds,
+          chickenLeggedReplyIds:
+            reaction === 'chickenLeg'
+              ? Array.from(new Set([...(prev?.chickenLeggedReplyIds ?? []), replyId]))
+              : prev?.chickenLeggedReplyIds,
           replyThanksMap: { ...prevMap, [replyId]: nextCount },
         };
       });
@@ -299,6 +353,9 @@ export function useThankReply(topicId: number) {
                     ? {
                         ...item,
                         thanked: true,
+                        isLiked: reaction === 'upvote' ? true : item.isLiked,
+                        isChickenLegged:
+                          reaction === 'chickenLeg' ? true : item.isChickenLegged,
                         thanks: nextCount,
                       }
                     : item,
@@ -313,8 +370,12 @@ export function useThankReply(topicId: number) {
         replyId,
         hadActionState,
         prevActionThanked,
+        prevActionUpvoted,
+        prevActionChickenLegged,
         prevMapCount,
         prevReplyThanked,
+        prevReplyLiked,
+        prevReplyChickenLegged,
         prevReplyThanks,
       };
     },
@@ -331,6 +392,12 @@ export function useThankReply(topicId: number) {
         const nextIds = ctx.prevActionThanked
           ? Array.from(new Set([...current.thankedReplyIds, ctx.replyId]))
           : current.thankedReplyIds.filter((id) => id !== ctx.replyId);
+        const nextUpvotedIds = ctx.prevActionUpvoted
+          ? Array.from(new Set([...(current.upvotedReplyIds ?? []), ctx.replyId]))
+          : (current.upvotedReplyIds ?? []).filter((id) => id !== ctx.replyId);
+        const nextChickenLeggedIds = ctx.prevActionChickenLegged
+          ? Array.from(new Set([...(current.chickenLeggedReplyIds ?? []), ctx.replyId]))
+          : (current.chickenLeggedReplyIds ?? []).filter((id) => id !== ctx.replyId);
 
         const nextMap = { ...current.replyThanksMap };
         if (ctx.prevMapCount === undefined) {
@@ -342,6 +409,8 @@ export function useThankReply(topicId: number) {
         return {
           ...current,
           thankedReplyIds: nextIds,
+          upvotedReplyIds: nextUpvotedIds,
+          chickenLeggedReplyIds: nextChickenLeggedIds,
           replyThanksMap: nextMap,
         };
       });
@@ -362,6 +431,8 @@ export function useThankReply(topicId: number) {
                     ? {
                         ...item,
                         thanked: ctx.prevReplyThanked,
+                        isLiked: ctx.prevReplyLiked,
+                        isChickenLegged: ctx.prevReplyChickenLegged,
                         thanks: ctx.prevReplyThanks,
                       }
                     : item,

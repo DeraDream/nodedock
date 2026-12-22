@@ -120,7 +120,11 @@ export interface TopicActionState {
   mainCommentId?: number;
   isCollected: boolean;
   isThanked: boolean;
+  isUpvoted?: boolean;
+  isChickenLegged?: boolean;
   thankedReplyIds: number[];
+  upvotedReplyIds?: number[];
+  chickenLeggedReplyIds?: number[];
   replyThanksMap: Record<number, number>;
 }
 
@@ -819,7 +823,11 @@ export const web = {
         mainCommentId: parsed.actionState.mainCommentId,
         isCollected: parsed.actionState.isCollected,
         isThanked: parsed.actionState.isThanked,
+        isUpvoted: parsed.actionState.isUpvoted,
+        isChickenLegged: parsed.actionState.isChickenLegged,
         thankedReplyIds: parsed.actionState.thankedReplyIds,
+        upvotedReplyIds: parsed.actionState.upvotedReplyIds,
+        chickenLeggedReplyIds: parsed.actionState.chickenLeggedReplyIds,
         replyThanksMap: parsed.actionState.replyThanksMap,
       };
     },

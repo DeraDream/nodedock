@@ -227,7 +227,11 @@ describe('帖子详情（temp-script 路径）', () => {
       mainCommentId: 9000001,
       isCollected: true,
       isThanked: true,
+      isUpvoted: false,
+      isChickenLegged: true,
       thankedReplyIds: [9000003],
+      upvotedReplyIds: [9000003],
+      chickenLeggedReplyIds: [],
       replyThanksMap: { 9000002: 2, 9000003: 4 },
     });
   });

@@ -14,6 +14,7 @@ export interface TopicToolbarsProps {
   isCollected: boolean;
   isTogglingFavorite: boolean;
   isTopicThanked: boolean;
+  isTopicFullyThanked?: boolean;
   isThankingTopic: boolean;
   canEditTopic?: boolean;
   topicAuthorName?: string;
@@ -47,6 +48,7 @@ export function TopicToolbars({
   isCollected,
   isTogglingFavorite,
   isTopicThanked,
+  isTopicFullyThanked = false,
   isThankingTopic,
   canEditTopic = false,
   topicAuthorName,
@@ -191,14 +193,20 @@ export function TopicToolbars({
           <Stack.Toolbar.Button
             icon={isTopicThanked ? 'flame.fill' : 'flame'}
             tintColor={isTopicThanked ? colors.brand : undefined}
-            disabled={isTopicThanked || isThankingTopic}
-            accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
+            disabled={isTopicFullyThanked || isThankingTopic}
+            accessibilityLabel={
+              isTopicFullyThanked
+                ? '已点赞并加鸡腿'
+                : isTopicThanked
+                  ? '继续点赞或加鸡腿'
+                  : '点赞或加鸡腿'
+            }
             onPress={() => {
               void Haptics.selectionAsync();
               onThankTopic();
             }}
           >
-            {isTopicThanked ? '已加鸡腿' : '鸡腿'}
+            {isTopicFullyThanked ? '已赞·鸡腿' : '鸡腿'}
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}

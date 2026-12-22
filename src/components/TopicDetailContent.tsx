@@ -593,10 +593,22 @@ export function TopicDetailContent({
   );
 
   const isCollected = Boolean(actionState?.isCollected);
-  const isTopicThanked = Boolean(actionState?.isThanked);
+  const isTopicUpvoted = Boolean(actionState?.isUpvoted ?? topic?.isLiked);
+  const isTopicChickenLegged = Boolean(actionState?.isChickenLegged ?? topic?.isChickenLegged);
+  const isTopicThanked =
+    isTopicUpvoted || isTopicChickenLegged || Boolean(actionState?.isThanked);
+  const isTopicFullyThanked = isTopicUpvoted && isTopicChickenLegged;
   const thankedReplySet = useMemo(
     () => new Set(actionState?.thankedReplyIds ?? []),
     [actionState?.thankedReplyIds],
+  );
+  const upvotedReplySet = useMemo(
+    () => new Set(actionState?.upvotedReplyIds ?? []),
+    [actionState?.upvotedReplyIds],
+  );
+  const chickenLeggedReplySet = useMemo(
+    () => new Set(actionState?.chickenLeggedReplyIds ?? []),
+    [actionState?.chickenLeggedReplyIds],
   );
 
   const replies = useMemo<Reply[]>(() => {
@@ -921,7 +933,11 @@ export function TopicDetailContent({
     setEditTarget,
     isCollected,
     isTopicThanked,
+    isTopicUpvoted,
+    isTopicChickenLegged,
     thankedReplySet,
+    upvotedReplySet,
+    chickenLeggedReplySet,
     isSelfReply,
     handleLeaveTopic,
     handleReplyToUser,
@@ -1192,7 +1208,17 @@ export function TopicDetailContent({
                 isOp={Boolean(
                   topic?.member?.username && item.reply.member.username === topic.member.username,
                 )}
-                isThanked={Boolean(item.reply.thanked) || thankedReplySet.has(item.reply.id)}
+                isThanked={
+                  Boolean(item.reply.thanked) ||
+                  thankedReplySet.has(item.reply.id) ||
+                  upvotedReplySet.has(item.reply.id) ||
+                  chickenLeggedReplySet.has(item.reply.id)
+                }
+                isUpvoted={Boolean(item.reply.isLiked) || upvotedReplySet.has(item.reply.id)}
+                isChickenLegged={
+                  Boolean(item.reply.isChickenLegged) ||
+                  chickenLeggedReplySet.has(item.reply.id)
+                }
                 thanksCount={Math.max(
                   item.reply.thanks ?? 0,
                   actionState?.replyThanksMap?.[item.reply.id] ?? 0,
@@ -1351,6 +1377,7 @@ export function TopicDetailContent({
           isCollected={isCollected}
           isTogglingFavorite={toggleFavoriteMutation.isPending}
           isTopicThanked={isTopicThanked}
+          isTopicFullyThanked={isTopicFullyThanked}
           isThankingTopic={thankTopicMutation.isPending}
           bottomSafeInset={bottomSafeInset}
           onHasDraftChange={setHasReplyDraft}
@@ -1422,6 +1449,7 @@ export function TopicDetailContent({
         isCollected={isCollected}
         isTogglingFavorite={toggleFavoriteMutation.isPending}
         isTopicThanked={isTopicThanked}
+        isTopicFullyThanked={isTopicFullyThanked}
         isThankingTopic={thankTopicMutation.isPending}
         canEditTopic={Boolean(isSelfTopicAuthor && topic && !topic.isLocked)}
         topicAuthorName={topicAuthorName}

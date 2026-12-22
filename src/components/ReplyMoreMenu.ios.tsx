@@ -29,7 +29,8 @@ export function ReplyMoreMenu({
   floor,
   canEdit = false,
   isSelf = false,
-  isThanked = false,
+  isUpvoted = false,
+  isChickenLegged = false,
   onReplyToUser,
   onThankReply,
   onCopyReply,
@@ -39,6 +40,12 @@ export function ReplyMoreMenu({
 }: ReplyMoreMenuProps) {
   const { colors } = useAppTheme();
   const username = reply.member.username;
+  const isFullyThanked = isUpvoted && isChickenLegged;
+  const reactionMenuLabel = isUpvoted
+    ? '加鸡腿'
+    : isChickenLegged
+      ? '点赞'
+      : '点赞 / 加鸡腿';
 
   return (
     <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
@@ -62,9 +69,9 @@ export function ReplyMoreMenu({
             />
           ) : null}
 
-          {!isThanked && onThankReply ? (
+          {!isFullyThanked && onThankReply ? (
             <Button
-              label="点赞 / 加鸡腿"
+              label={reactionMenuLabel}
               systemImage="heart"
               onPress={() => onThankReply(reply)}
             />

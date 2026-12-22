@@ -36,7 +36,11 @@ export interface UseTopicActionsParams {
   setEditTarget: (target: EditContentModalTarget | null) => void;
   isCollected: boolean;
   isTopicThanked: boolean;
+  isTopicUpvoted?: boolean;
+  isTopicChickenLegged?: boolean;
   thankedReplySet: Set<number>;
+  upvotedReplySet?: Set<number>;
+  chickenLeggedReplySet?: Set<number>;
   isSelfReply: (reply: Reply) => boolean;
   handleLeaveTopic: () => void;
   handleReplyToUser: (username: string, floor?: number) => void;
@@ -94,8 +98,12 @@ export function useTopicActions({
   editTarget,
   setEditTarget,
   isCollected,
-  isTopicThanked,
-  thankedReplySet,
+  isTopicThanked: _isTopicThanked,
+  isTopicUpvoted,
+  isTopicChickenLegged,
+  thankedReplySet: _thankedReplySet,
+  upvotedReplySet,
+  chickenLeggedReplySet,
   isSelfReply,
   handleLeaveTopic,
   handleReplyToUser,
@@ -455,14 +463,32 @@ export function useTopicActions({
   };
 
   const handleThankTopic = () => {
-    if (isTopicThanked) return;
+    const alreadyUpvoted = Boolean(
+      isTopicUpvoted ?? actionState?.isUpvoted ?? topic?.isLiked,
+    );
+    const alreadyChickenLegged = Boolean(
+      isTopicChickenLegged ?? actionState?.isChickenLegged ?? topic?.isChickenLegged,
+    );
+    if (alreadyUpvoted && alreadyChickenLegged) return;
     if (!hasWebSession) {
       promptWebLoginForAction('互动点赞');
       return;
     }
-    Alert.alert('互动支持楼主', '请选择要对该主题执行的操作：', [
-      { text: '取消', style: 'cancel' },
-      {
+
+    const message = alreadyUpvoted
+      ? '你已点赞过该主题，还可以继续给楼主加鸡腿：'
+      : alreadyChickenLegged
+        ? '你已给楼主加过鸡腿，还可以免费点赞支持：'
+        : '请选择要对该主题执行的操作：';
+
+    const buttons: {
+      text: string;
+      style?: 'default' | 'cancel' | 'destructive';
+      onPress?: () => void;
+    }[] = [{ text: '取消', style: 'cancel' }];
+
+    if (!alreadyUpvoted) {
+      buttons.push({
         text: '点赞（免费）',
         onPress: async () => {
           try {
@@ -478,8 +504,11 @@ export function useTopicActions({
             toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
           }
         },
-      },
-      {
+      });
+    }
+
+    if (!alreadyChickenLegged) {
+      buttons.push({
         text: '加鸡腿 🍗',
         onPress: async () => {
           try {
@@ -495,20 +524,37 @@ export function useTopicActions({
             toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
           }
         },
-      },
-    ]);
+      });
+    }
+
+    Alert.alert('互动支持楼主', message, buttons);
   };
 
   const handleThankReply = (reply: Reply) => {
-    if (Boolean(reply.thanked) || thankedReplySet.has(reply.id)) return;
+    const alreadyUpvoted =
+      Boolean(reply.isLiked) || Boolean(upvotedReplySet?.has(reply.id));
+    const alreadyChickenLegged =
+      Boolean(reply.isChickenLegged) || Boolean(chickenLeggedReplySet?.has(reply.id));
+    if (alreadyUpvoted && alreadyChickenLegged) return;
     if (!hasWebSession) {
       promptWebLoginForAction('互动点赞');
       return;
     }
     const currentThanks = Math.max(reply.thanks ?? 0, actionState?.replyThanksMap?.[reply.id] ?? 0);
-    Alert.alert('互动支持回复', `支持 @${reply.member.username} 的这条回复：`, [
-      { text: '取消', style: 'cancel' },
-      {
+    const message = alreadyUpvoted
+      ? `你已点赞过 @${reply.member.username} 的这条回复，还可以继续加鸡腿：`
+      : alreadyChickenLegged
+        ? `你已给 @${reply.member.username} 的这条回复加过鸡腿，还可以免费点赞：`
+        : `支持 @${reply.member.username} 的这条回复：`;
+
+    const buttons: {
+      text: string;
+      style?: 'default' | 'cancel' | 'destructive';
+      onPress?: () => void;
+    }[] = [{ text: '取消', style: 'cancel' }];
+
+    if (!alreadyUpvoted) {
+      buttons.push({
         text: '点赞（免费）',
         onPress: async () => {
           try {
@@ -526,8 +572,11 @@ export function useTopicActions({
             toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
           }
         },
-      },
-      {
+      });
+    }
+
+    if (!alreadyChickenLegged) {
+      buttons.push({
         text: '加鸡腿 🍗',
         onPress: async () => {
           try {
@@ -545,8 +594,10 @@ export function useTopicActions({
             toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
           }
         },
-      },
-    ]);
+      });
+    }
+
+    Alert.alert('互动支持回复', message, buttons);
   };
 
   return {

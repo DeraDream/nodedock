@@ -961,7 +961,11 @@ export interface ParsedNodeSeekPostPage {
     mainCommentId?: number;
     isCollected: boolean;
     isThanked: boolean;
+    isUpvoted?: boolean;
+    isChickenLegged?: boolean;
     thankedReplyIds: number[];
+    upvotedReplyIds?: number[];
+    chickenLeggedReplyIds?: number[];
     replyThanksMap: Record<number, number>;
   };
 }
@@ -1158,6 +1162,8 @@ export function parseNodeSeekPostPageHtml(
     const cleanedOpMd = cleanNodeSeekMarkdown(opComment?.markdown, renderedOpHtml);
 
     const thankedReplySet = new Set<number>();
+    const upvotedReplySet = new Set<number>();
+    const chickenLeggedReplySet = new Set<number>();
     const replyThanksMap: Record<number, number> = {};
 
     const commentMeta = replyComments.map((c, idx) => ({
@@ -1189,10 +1195,18 @@ export function parseNodeSeekPostPageHtml(
       const chickenLegs = Number(c.likeCount ?? 0);
       const upvotes = Number(c.upvoteCount ?? 0);
       const totalThanks = chickenLegs + upvotes;
-      const isThanked = Boolean(c.liked || c.upvoted);
+      const isUpvoted = Boolean(c.upvoted);
+      const isChickenLegged = Boolean(c.liked);
+      const isThanked = isChickenLegged || isUpvoted;
 
       if (isThanked) {
         thankedReplySet.add(commentId);
+      }
+      if (isUpvoted) {
+        upvotedReplySet.add(commentId);
+      }
+      if (isChickenLegged) {
+        chickenLeggedReplySet.add(commentId);
       }
       if (totalThanks > 0) {
         replyThanksMap[commentId] = totalThanks;
@@ -1220,7 +1234,9 @@ export function parseNodeSeekPostPageHtml(
         thanks: totalThanks,
         thanked: isThanked,
         likeCount: upvotes,
-        isLiked: Boolean(c.upvoted),
+        isLiked: isUpvoted,
+        chickenLegCount: chickenLegs,
+        isChickenLegged,
         isPoster: Boolean(c.poster?.isOp),
         isHot: Boolean(c.hot),
         isPinned,
@@ -1302,7 +1318,11 @@ export function parseNodeSeekPostPageHtml(
         mainCommentId,
         isCollected: Boolean(postData.collected),
         isThanked: Boolean(opComment?.liked || opComment?.upvoted),
+        isUpvoted: Boolean(opComment?.upvoted),
+        isChickenLegged: Boolean(opComment?.liked),
         thankedReplyIds: Array.from(thankedReplySet),
+        upvotedReplyIds: Array.from(upvotedReplySet),
+        chickenLeggedReplyIds: Array.from(chickenLeggedReplySet),
         replyThanksMap,
       },
     };

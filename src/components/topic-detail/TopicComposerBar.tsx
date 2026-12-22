@@ -93,6 +93,8 @@ export interface TopicComposerBarProps {
   isCollected: boolean;
   isTogglingFavorite: boolean;
   isTopicThanked: boolean;
+  /** 点赞与加鸡腿两项都已完成时才禁用按钮 */
+  isTopicFullyThanked?: boolean;
   isThankingTopic: boolean;
   bottomSafeInset: number;
   onHasDraftChange?: (hasDraft: boolean) => void;
@@ -200,6 +202,7 @@ export function TopicComposerBar({
   isCollected,
   isTogglingFavorite,
   isTopicThanked,
+  isTopicFullyThanked = false,
   isThankingTopic,
   bottomSafeInset,
   onHasDraftChange,
@@ -924,16 +927,22 @@ export function TopicComposerBar({
                   </Pressable>
                   <Pressable
                     hitSlop={6}
-                    disabled={isTopicThanked || isThankingTopic}
+                    disabled={isTopicFullyThanked || isThankingTopic}
                     onPress={() => {
                       void Haptics.selectionAsync();
                       onThankTopic();
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
+                    accessibilityLabel={
+                      isTopicFullyThanked
+                        ? '已点赞并加鸡腿'
+                        : isTopicThanked
+                          ? '继续点赞或加鸡腿'
+                          : '点赞或加鸡腿'
+                    }
                     style={({ pressed }) => [
                       styles.glassActionItem,
-                      { opacity: pressed && !isTopicThanked ? 0.65 : 1 },
+                      { opacity: pressed && !isTopicFullyThanked ? 0.65 : 1 },
                     ]}
                   >
                     <DrumstickIcon
@@ -1054,16 +1063,22 @@ export function TopicComposerBar({
                 </Pressable>
                 <Pressable
                   hitSlop={6}
-                  disabled={isTopicThanked || isThankingTopic}
+                  disabled={isTopicFullyThanked || isThankingTopic}
                   onPress={() => {
                     void Haptics.selectionAsync();
                     onThankTopic();
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={isTopicThanked ? '已加鸡腿' : '鸡腿'}
+                  accessibilityLabel={
+                    isTopicFullyThanked
+                      ? '已点赞并加鸡腿'
+                      : isTopicThanked
+                        ? '继续点赞或加鸡腿'
+                        : '点赞或加鸡腿'
+                  }
                   style={({ pressed }) => [
                     styles.bottomActionBtn,
-                    { opacity: pressed && !isTopicThanked ? 0.65 : 1 },
+                    { opacity: pressed && !isTopicFullyThanked ? 0.65 : 1 },
                   ]}
                 >
                   <DrumstickIcon

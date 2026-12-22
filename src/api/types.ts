@@ -132,6 +132,8 @@ export interface Reply {
   thanked?: boolean;
   likeCount?: number;
   isLiked?: boolean;
+  chickenLegCount?: number;
+  isChickenLegged?: boolean;
   isPoster?: boolean;
   isHot?: boolean;
   isPinned?: boolean;

@@ -371,4 +371,61 @@ describe('置顶评论副本隔离（修复重复 Key 大块空白与高楼层�
     expect(parsed.repliesPage.items[3].id).toBe(15229060);
     expect(parsed.repliesPage.items[3].isPinnedCopy).toBeUndefined();
   });
+
+  it('parseNodeSeekPostPageHtml 独立解析主楼与回复的「点赞」与「加鸡腿」状态，避免点赞后误锁死加鸡腿', () => {
+    const tempPayload = {
+      commmentPerPage: 10,
+      postData: {
+        postId: 2001,
+        postPage: 1,
+        postPageCount: 1,
+        title: '点赞与鸡腿独立测试',
+        comments: [
+          {
+            commentId: 900,
+            floorIndex: 0,
+            markdown: '主楼',
+            upvoted: true,
+            liked: false,
+            upvoteCount: 3,
+            likeCount: 1,
+            poster: { uid: 1, name: 'op' },
+          },
+          {
+            commentId: 901,
+            floorIndex: 1,
+            markdown: '1楼只点了赞',
+            upvoted: true,
+            liked: false,
+            upvoteCount: 2,
+            likeCount: 0,
+            poster: { uid: 2, name: 'alice' },
+          },
+          {
+            commentId: 902,
+            floorIndex: 2,
+            markdown: '2楼只加了鸡腿',
+            upvoted: false,
+            liked: true,
+            upvoteCount: 0,
+            likeCount: 1,
+            poster: { uid: 3, name: 'bob' },
+          },
+        ],
+      },
+    };
+    const html = `<html><body><script id="temp-script">${JSON.stringify(tempPayload)}</script></body></html>`;
+    const parsed = parseNodeSeekPostPageHtml(html, 2001, 1);
+
+    expect(parsed.actionState.isThanked).toBe(true);
+    expect(parsed.actionState.isUpvoted).toBe(true);
+    expect(parsed.actionState.isChickenLegged).toBe(false);
+    expect(parsed.actionState.upvotedReplyIds).toEqual([901]);
+    expect(parsed.actionState.chickenLeggedReplyIds).toEqual([902]);
+
+    expect(parsed.repliesPage.items[0].isLiked).toBe(true);
+    expect(parsed.repliesPage.items[0].isChickenLegged).toBe(false);
+    expect(parsed.repliesPage.items[1].isLiked).toBe(false);
+    expect(parsed.repliesPage.items[1].isChickenLegged).toBe(true);
+  });
 });
