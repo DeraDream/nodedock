@@ -612,6 +612,22 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("commitUploadedAvatar") { (username: String, uid: Int, fileUri: String, promise: Promise) in
+      Task.detached(priority: .userInitiated) {
+        do {
+          let pngData = try NSAvatarNativeUploader.prepareSquarePngData(fileUri: fileUri, side: 256)
+          let savedFileUri = try await NSLaunchAccountAvatarStore.shared.commitLocalUploadedAvatar(
+            username: username,
+            uid: uid,
+            pngData: pngData
+          )
+          promise.resolve(savedFileUri)
+        } catch {
+          promise.reject("COMMIT_AVATAR_ERROR", error.localizedDescription)
+        }
+      }
+    }
+
     AsyncFunction("getLaunchAnimationEnabled") { (promise: Promise) in
       promise.resolve(NSLaunchAuroraWindowManager.isLaunchAnimationEnabled())
     }
@@ -4176,6 +4192,11 @@ private actor NSLaunchAccountAvatarStore {
   private static let avatarUrlKey = "__ns2_launch_avatar_url"
   private static let avatarCheckedAtKey = "__ns2_launch_avatar_checked_at"
   private static let avatarEtagKey = "__ns2_launch_avatar_etag"
+  private static let localOverrideUntilKey = "__ns2_launch_avatar_local_until"
+  private static let localOverrideUserKey = "__ns2_launch_avatar_local_user"
+  /// NodeSeek `/avatar/{uid}.png` 受 Cloudflare 边缘缓存（忽略 `?v=` 查询串，缓存数小时）影响；
+  /// 用户在 App 内刚上传新头像后，12 小时内优先保持刚上传的本地高清 PNG，不被 CDN 旧图覆盖。
+  private static let localUploadProtectionDuration: TimeInterval = 12 * 3600
   /// 即使头像 URL 未变（NodeSeek 头像固定为 `/avatar/{uid}.png`），间隔超过 10 分钟的启动也会发一次条件更新检测网页端换头像
   private static let backgroundRevalidateInterval: TimeInterval = 10 * 60
 
@@ -4198,6 +4219,57 @@ private actor NSLaunchAccountAvatarStore {
     return (username, image)
   }
 
+  func commitLocalUploadedAvatar(username: String, uid: Int, pngData: Data) async throws -> String {
+    let cleanName = username.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let img = UIImage(data: pngData), img.size.width > 1 else {
+      throw NSError(
+        domain: "NSLaunchAccountAvatarStore",
+        code: -1,
+        userInfo: [NSLocalizedDescriptionKey: "新头像图像解码失败"]
+      )
+    }
+
+    let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    let dir = appSupport.appendingPathComponent("nodedock-uploaded-avatars", isDirectory: true)
+    if !FileManager.default.fileExists(atPath: dir.path) {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    if let existingFiles = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+      let prefix = "avatar-\(uid)-"
+      for file in existingFiles where file.lastPathComponent.hasPrefix(prefix) {
+        try? FileManager.default.removeItem(at: file)
+      }
+    }
+
+    let stamp = Int(Date().timeIntervalSince1970 * 1000)
+    let persistedURL = dir.appendingPathComponent("avatar-\(uid)-\(stamp).png")
+    try pngData.write(to: persistedURL, options: .atomic)
+    try pngData.write(to: Self.avatarFileURL, options: .atomic)
+
+    let now = Date().timeIntervalSince1970
+    if !cleanName.isEmpty {
+      UserDefaults.standard.set(cleanName, forKey: Self.usernameKey)
+      UserDefaults.standard.set(cleanName.lowercased(), forKey: Self.localOverrideUserKey)
+    }
+    UserDefaults.standard.set(persistedURL.absoluteString, forKey: Self.avatarUrlKey)
+    UserDefaults.standard.set(now, forKey: Self.avatarCheckedAtKey)
+    UserDefaults.standard.set(now + Self.localUploadProtectionDuration, forKey: Self.localOverrideUntilKey)
+    UserDefaults.standard.removeObject(forKey: Self.avatarEtagKey)
+
+    await MainActor.run {
+      NSAvatarSvgResolver.shared.clearCache()
+      if !cleanName.isEmpty {
+        NSLaunchAuroraWindowManager.shared.updateLiveAccount(
+          username: cleanName,
+          avatar: img
+        )
+      }
+    }
+
+    return persistedURL.absoluteString
+  }
+
   func sync(username: String?, avatarUrlString: String?, userAgent: String, forceRefresh: Bool = false) async {
     let cleanName = username?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     guard !cleanName.isEmpty else {
@@ -4205,6 +4277,8 @@ private actor NSLaunchAccountAvatarStore {
       UserDefaults.standard.removeObject(forKey: Self.avatarUrlKey)
       UserDefaults.standard.removeObject(forKey: Self.avatarCheckedAtKey)
       UserDefaults.standard.removeObject(forKey: Self.avatarEtagKey)
+      UserDefaults.standard.removeObject(forKey: Self.localOverrideUntilKey)
+      UserDefaults.standard.removeObject(forKey: Self.localOverrideUserKey)
       try? FileManager.default.removeItem(at: Self.avatarFileURL)
       await MainActor.run {
         NSLaunchAuroraWindowManager.shared.updateLiveAccount(username: nil, avatar: nil)
@@ -4224,9 +4298,34 @@ private actor NSLaunchAccountAvatarStore {
     let cleanUrl = avatarUrlString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     guard !cleanUrl.isEmpty, let remoteURL = URL(string: cleanUrl) else { return }
 
+    // 若传入的是刚上传持久化的本地 `file://` 头像地址，直接用本地文件写入启动缓存，绕过 Cloudflare CDN 旧图缓存
+    if remoteURL.isFileURL {
+      if let localData = try? Data(contentsOf: remoteURL),
+         let localImg = UIImage(data: localData),
+         localImg.size.width > 1 {
+        try? localData.write(to: Self.avatarFileURL, options: .atomic)
+        UserDefaults.standard.set(cleanUrl, forKey: Self.avatarUrlKey)
+        await MainActor.run {
+          NSLaunchAuroraWindowManager.shared.updateLiveAccount(
+            username: cleanName,
+            avatar: localImg
+          )
+        }
+      }
+      return
+    }
+
     let prevUrl = UserDefaults.standard.string(forKey: Self.avatarUrlKey) ?? ""
     let lastCheckedAt = UserDefaults.standard.double(forKey: Self.avatarCheckedAtKey)
     let now = Date().timeIntervalSince1970
+    let overrideUntil = UserDefaults.standard.double(forKey: Self.localOverrideUntilKey)
+    let overrideUser = UserDefaults.standard.string(forKey: Self.localOverrideUserKey) ?? ""
+    if existing.avatar != nil,
+       overrideUntil > now,
+       overrideUser == cleanName.lowercased() {
+      // 保护期内保持用户在 App 内新上传的头像，防止被 NodeSeek Cloudflare CDN 尚未过期的旧图覆盖
+      return
+    }
     let isSameUrl = (prevUrl == cleanUrl)
 
     if !forceRefresh,

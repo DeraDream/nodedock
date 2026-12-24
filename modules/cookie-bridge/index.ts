@@ -114,6 +114,7 @@ interface CookieBridgeNativeModule {
     userAgent: string | null,
     forceRefresh?: boolean | null,
   ): Promise<boolean>;
+  commitUploadedAvatar?(username: string, uid: number, fileUri: string): Promise<string>;
   getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
   togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
   setPrivacyLockGracePeriod?(rawPeriod: PrivacyLockGracePeriod): Promise<NativePrivacyLockState>;
@@ -587,6 +588,21 @@ export async function syncNativeLaunchAccount(
     );
   } catch {
     // ignore
+  }
+}
+
+export async function nativeCommitUploadedAvatar(
+  username: string,
+  uid: number,
+  fileUri: string,
+): Promise<string | null> {
+  if (Platform.OS !== 'ios' || typeof nativeModule?.commitUploadedAvatar !== 'function') {
+    return null;
+  }
+  try {
+    return (await nativeModule.commitUploadedAvatar(username, uid, fileUri)) || null;
+  } catch {
+    return null;
   }
 }
 

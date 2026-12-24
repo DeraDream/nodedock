@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { isCloudflareChallengeHtml, WEB_USER_AGENT } from '@/api/client';
 import { DEFAULT_API_HOST } from '@/api/config';
+import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { getAnsiTerminalSource, isAnsiTerminalImageUrl } from '@/utils/ansiTerminal';
 import {
   canNativeRasterizeSvg,
@@ -38,6 +39,94 @@ const renderedAnsiCache = new Map<string, NativeRenderedAnsiTerminalResult>();
 const inflightAnsiRenderMap = new Map<string, Promise<NativeRenderedAnsiTerminalResult | null>>();
 const resolvedAvatarCache = new Map<string, string>();
 const inflightAvatarResolveMap = new Map<string, Promise<string | null>>();
+
+interface LocalUploadedAvatarEntry {
+  uid: number;
+  localUri: string;
+  expiresAt: number;
+}
+
+const LOCAL_AVATAR_CDN_BYPASS_TTL_MS = 12 * 60 * 60 * 1000;
+let localUploadedAvatars: Record<string, LocalUploadedAvatarEntry> = {};
+let localAvatarsHydrated = false;
+const localAvatarListeners = new Set<() => void>();
+
+function notifyLocalAvatarChanged() {
+  for (const listener of localAvatarListeners) {
+    listener();
+  }
+}
+
+export async function hydrateLocalUploadedAvatars(): Promise<void> {
+  if (localAvatarsHydrated) return;
+  localAvatarsHydrated = true;
+  try {
+    const raw = await getPrefItem(STORAGE_KEYS.LOCAL_UPLOADED_AVATARS);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, LocalUploadedAvatarEntry>;
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    const valid: Record<string, LocalUploadedAvatarEntry> = {};
+    for (const [k, entry] of Object.entries(parsed)) {
+      if (entry?.localUri && typeof entry.expiresAt === 'number' && entry.expiresAt > now) {
+        valid[k] = entry;
+      }
+    }
+    localUploadedAvatars = { ...valid, ...localUploadedAvatars };
+    if (Object.keys(valid).length > 0) {
+      notifyLocalAvatarChanged();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+void hydrateLocalUploadedAvatars();
+
+function extractNodeSeekAvatarUid(rawUri?: string | null): number | null {
+  if (!rawUri) return null;
+  if (!isNodeSeekDomainUrl(rawUri) && !rawUri.startsWith('/avatar/')) return null;
+  const match = rawUri.match(/\/avatar\/(\d+)\.png(?:$|[?#])/i);
+  if (!match) return null;
+  const uid = Number(match[1]);
+  return Number.isSafeInteger(uid) && uid > 0 ? uid : null;
+}
+
+export function getLocalUploadedAvatarUri(rawUri?: string | null): string | undefined {
+  const uid = extractNodeSeekAvatarUid(rawUri);
+  if (!uid) return undefined;
+  const entry = localUploadedAvatars[String(uid)];
+  if (!entry) return undefined;
+  if (Date.now() >= entry.expiresAt) {
+    delete localUploadedAvatars[String(uid)];
+    return undefined;
+  }
+  return entry.localUri;
+}
+
+export async function registerLocalUploadedAvatar(uid: number, localUri: string): Promise<void> {
+  if (!uid || !localUri) return;
+  localUploadedAvatars = {
+    ...localUploadedAvatars,
+    [String(uid)]: {
+      uid,
+      localUri,
+      expiresAt: Date.now() + LOCAL_AVATAR_CDN_BYPASS_TTL_MS,
+    },
+  };
+  notifyLocalAvatarChanged();
+  await setPrefItem(STORAGE_KEYS.LOCAL_UPLOADED_AVATARS, JSON.stringify(localUploadedAvatars));
+}
+
+export function dropLocalUploadedAvatarForUri(rawUri?: string | null): void {
+  const uid = extractNodeSeekAvatarUid(rawUri);
+  if (!uid || !localUploadedAvatars[String(uid)]) return;
+  const next = { ...localUploadedAvatars };
+  delete next[String(uid)];
+  localUploadedAvatars = next;
+  notifyLocalAvatarChanged();
+  void setPrefItem(STORAGE_KEYS.LOCAL_UPLOADED_AVATARS, JSON.stringify(localUploadedAvatars));
+}
 
 export function getCachedRenderedAnsiTerminal(
   rawUri: string,
@@ -147,14 +236,19 @@ export function useNodeSeekCookieVersion(): number {
 
   useEffect(() => {
     setVersion(getNodeSeekCookieVersion());
-    const unsubscribe = subscribeNodeSeekCookieHeader(() => {
+    const unsubscribeCookie = subscribeNodeSeekCookieHeader(() => {
       ensureRecoveryCacheFresh();
-      setVersion(getNodeSeekCookieVersion());
+      setVersion((v) => v + 1);
     });
+    const onLocalAvatar = () => setVersion((v) => v + 1);
+    localAvatarListeners.add(onLocalAvatar);
     if (!getCachedNodeSeekCookieHeader() && Platform.OS !== 'web') {
       void refreshNodeSeekCookieCache();
     }
-    return unsubscribe;
+    return () => {
+      unsubscribeCookie();
+      localAvatarListeners.delete(onLocalAvatar);
+    };
   }, []);
 
   return version;
@@ -194,7 +288,7 @@ export function shouldPreResolveAvatarOnIos(rawUri?: string | null): boolean {
 
 export function getCachedResolvedAvatarUri(rawUri?: string | null): string | undefined {
   if (!rawUri) return undefined;
-  return resolvedAvatarCache.get(rawUri);
+  return getLocalUploadedAvatarUri(rawUri) ?? resolvedAvatarCache.get(rawUri);
 }
 
 export async function resolveNodeSeekAvatarUri(rawUri: string): Promise<string | null> {
@@ -259,6 +353,10 @@ export function buildNodeSeekImageSource(rawUri: string): {
 } {
   if (!rawUri || rawUri.startsWith('data:') || rawUri.startsWith('file:')) {
     return { uri: rawUri };
+  }
+  const localAvatarOverride = getLocalUploadedAvatarUri(rawUri);
+  if (localAvatarOverride) {
+    return { uri: localAvatarOverride, cacheKey: localAvatarOverride };
   }
   const ansiRendered = renderedAnsiCache.get(rawUri);
   if (ansiRendered?.uri) {

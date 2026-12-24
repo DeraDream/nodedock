@@ -6,6 +6,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import {
   buildNodeSeekImageSource,
+  dropLocalUploadedAvatarForUri,
   getCachedResolvedAvatarUri,
   recoverSvgOrProtectedImageUri,
   resolveNodeSeekAvatarUri,
@@ -117,17 +118,21 @@ export function AvatarImage({
   const effectiveUri = overrideUri ?? syncResolvedUri ?? uri;
   const source =
     effectiveUri.startsWith('data:') || effectiveUri.startsWith('file:')
-      ? { uri: effectiveUri, cacheKey: `${uri}#avatar-svg` }
+      ? { uri: effectiveUri, cacheKey: effectiveUri }
       : buildNodeSeekImageSource(effectiveUri);
 
   return (
     <Image
       source={source}
-      recyclingKey={uri}
+      recyclingKey={effectiveUri}
       style={style}
       contentFit={contentFit}
       transition={transition}
       onError={() => {
+        if (syncResolvedUri?.startsWith('file:') && !overrideUri) {
+          dropLocalUploadedAvatarForUri(uri);
+          return;
+        }
         if (recovering || overrideUri) {
           setAsyncState({
             key: stateKey,

@@ -46,6 +46,7 @@ export const STORAGE_KEYS = {
   NODE_SORT_PREFS: 'ns2_node_sort_prefs_v1',
   MEMBER_META_CACHE: 'ns2_member_meta_cache_v1',
   USER_TAGS: 'ns2_user_tags_v1',
+  LOCAL_UPLOADED_AVATARS: 'ns2_local_uploaded_avatars_v1',
   KEYWORD_ALERT_ENABLED: 'ns2_keyword_alert_enabled_v1',
   KEYWORD_ALERT_KEYWORDS: 'ns2_keyword_alert_keywords_v1',
   KEYWORD_ALERT_NODES: 'ns2_keyword_alert_nodes_v1',

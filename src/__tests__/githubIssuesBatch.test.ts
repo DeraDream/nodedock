@@ -40,6 +40,12 @@ describe('Issue #7: preserveVersionedAvatarUrl', () => {
         'https://www.nodeseek.com/avatar/99999.png',
       ),
     ).toBe('https://www.nodeseek.com/avatar/99999.png');
+
+    const now = 1_766_546_500_000;
+    const localFile = `file:///var/mobile/Application%20Support/nodedock-uploaded-avatars/avatar-10539-${now - 60_000}.png`;
+    expect(
+      preserveVersionedAvatarUrl(localFile, 'https://www.nodeseek.com/avatar/10539.png', now),
+    ).toBe(localFile);
   });
 });
 
