@@ -1,4 +1,6 @@
+import { parseNodeSeekMemberFromSpaceHtml } from '@/api/parsers';
 import { preserveVersionedAvatarUrl } from '@/utils/memberProfilePolicy';
+import { resolveAuthorBadgeVisual } from '@/utils/roleBadges';
 import {
   formatJoinDays,
   formatMemberTrustSummary,
@@ -189,5 +191,26 @@ describe('Issue #6: local custom user tags & notes store', () => {
 
     removeUserTag('SellerBob');
     expect(getUserTag('sellerbob')).toBeUndefined();
+  });
+});
+
+describe('Non-role topic status badge filtering (只读 / 锁定)', () => {
+  it('ignores topic-level 只读 nsk-badge on home HTML when parsing current member profile', () => {
+    expect(resolveAuthorBadgeVisual('只读')).toBeNull();
+    expect(resolveAuthorBadgeVisual('锁定')).toBeNull();
+    expect(resolveAuthorBadgeVisual('DEV')?.label).toBe('DEV');
+
+    const homeHtmlWithReadOnlyPost = `
+      <!doctype html>
+      <html><body>
+        <script id="temp-script" type="application/json">
+          {"user":{"member_id":1001,"member_name":"dododook","rank":4,"coin":200}}
+        </script>
+        <div class="post-list-item"><span class="nsk-badge">只读</span><a>站务公告</a></div>
+      </body></html>
+    `;
+    const parsed = parseNodeSeekMemberFromSpaceHtml(homeHtmlWithReadOnlyPost, 'dododook');
+    expect(parsed?.username).toBe('dododook');
+    expect(parsed?.badges).toBeUndefined();
   });
 });

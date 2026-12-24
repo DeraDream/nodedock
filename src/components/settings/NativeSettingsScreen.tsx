@@ -439,31 +439,6 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 onPress={() => router.push('/web-signin')}
               />
             ) : null}
-            {isAuthenticated ? (
-              <SettingsLinkRow
-                title="切换其他账号"
-                subtitle="清除当前会话 Cookie 并打开新账号登录页"
-                systemName="person.2.badge.gearshape.fill"
-                color="blue"
-                onPress={() => {
-                  Alert.alert(
-                    '切换 NodeSeek 账号',
-                    `切换账号将先退出当前账号「${displayUsername}」并清理会话 Cookie，再打开新账号登录页，确定继续吗？`,
-                    [
-                      { text: '取消', style: 'cancel' },
-                      {
-                        text: '切换账号',
-                        style: 'destructive',
-                        onPress: async () => {
-                          await logout();
-                          router.push({ pathname: '/web-signin', params: { mode: 'switch' } });
-                        },
-                      },
-                    ],
-                  );
-                }}
-              />
-            ) : null}
           </Section>
 
           {/* MARK: 外观 */}

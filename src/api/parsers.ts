@@ -975,11 +975,25 @@ const AUTHOR_BADGE_TAG_REGEX =
 
 const IGNORED_BADGE_CLASSES_REGEX = /\b(?:hot-badge|is-poster|pined-comment-badge)\b/i;
 
+const NON_AUTHOR_TOPIC_BADGES = new Set([
+  '楼主',
+  'op',
+  '热',
+  '置顶',
+  '只读',
+  'readonly',
+  'read-only',
+  '锁定',
+  '已锁定',
+  '精华',
+  '推荐',
+]);
+
 function normalizeRoleBadgeToken(raw: string): string | null {
   const cleaned = stripHtml(raw).replace(/\s+/g, ' ').trim();
   if (!cleaned) return null;
   const lower = cleaned.toLowerCase();
-  if (lower === '楼主' || lower === 'op' || lower === '热' || lower === '置顶') {
+  if (NON_AUTHOR_TOPIC_BADGES.has(lower)) {
     return null;
   }
   switch (lower) {
@@ -1591,7 +1605,8 @@ export function parseNodeSeekMemberFromSpaceHtml(
       nComment: tempRoot.user.nComment,
       follows: tempRoot.user.follows,
       fans: tempRoot.user.fans,
-      badges: extractAuthorBadgesFromHtml(html, tempRoot.user.roles, tempRoot.user.isAdmin),
+      // 注意：当请求 `/` 首页 HTML 解析自身信息时，整页 HTML 里包含 50 条其他人的帖子徽章（如公告帖的 `nsk-badge`「只读」），绝不能把整页 html 传给徽章提取器！
+      badges: extractAuthorBadgesFromHtml(undefined, tempRoot.user.roles, tempRoot.user.isAdmin),
     };
   }
 
@@ -1623,7 +1638,7 @@ export function parseNodeSeekMemberFromSpaceHtml(
       coin,
       stardust,
       badges: extractAuthorBadgesFromHtml(
-        html,
+        undefined,
         candidateObj.roles,
         Boolean(candidateObj.isAdmin),
       ),
@@ -1649,10 +1664,16 @@ export function parseNodeSeekMemberFromSpaceHtml(
     return null;
   }
 
+  const spaceCardHtml = extractBalancedElements(
+    html,
+    'div',
+    /\bclass=["'][^"']*\b(?:space-card|user-info|member-info)\b[^"']*["']/i,
+  )[0]?.innerHtml;
+
   return {
     id: uid,
     username: resolvedName,
     avatar: uid ? `${DEFAULT_API_HOST}/avatar/${uid}.png` : undefined,
-    badges: extractAuthorBadgesFromHtml(html),
+    badges: spaceCardHtml ? extractAuthorBadgesFromHtml(spaceCardHtml) : undefined,
   };
 }

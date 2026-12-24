@@ -48,11 +48,25 @@ const CANONICAL_ROLE_MAP: Record<string, ResolvedBadgeVisual> = {
   已注销: { label: '已注销', tone: 'muted' },
 };
 
+const NON_ROLE_TOPIC_TAGS = new Set([
+  '楼主',
+  'op',
+  '置顶',
+  '热',
+  '只读',
+  'readonly',
+  'read-only',
+  '锁定',
+  '已锁定',
+  '精华',
+  '推荐',
+]);
+
 export function resolveAuthorBadgeVisual(rawBadge: string): ResolvedBadgeVisual | null {
   const trimmed = rawBadge.replace(/\s+/g, ' ').trim();
   if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
-  if (lower === '楼主' || lower === 'op' || lower === '置顶' || lower === '热') {
+  if (NON_ROLE_TOPIC_TAGS.has(lower)) {
     return null;
   }
 
