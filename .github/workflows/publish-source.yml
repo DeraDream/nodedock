@@ -1,21 +1,22 @@
 name: Publish 1.0.7 IPA source (no rebuild)
 on:
-  push:
-    branches: [publish/source-1.0.7]
+  workflow_run:
+    workflows: [Build unsigned iOS IPA]
+    types: [completed]
+    branches: [main]
 permissions:
   actions: read
   contents: write
 jobs:
   publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 140
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      BUILD_RUN: '51613479449'
+      BUILD_RUN: ${{ github.event.workflow_run.id }}
     steps:
-      - name: Wait for the existing IPA build
-        run: gh run watch "$BUILD_RUN" --exit-status --interval 30
       - name: Download existing artifact
         run: gh run download "$BUILD_RUN" -n NodeDock-iOS-unsigned
       - name: Generate source from the packaged app

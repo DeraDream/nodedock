@@ -1,8 +1,6 @@
 name: Build unsigned iOS IPA
 on:
   workflow_dispatch:
-  push:
-    branches: [build/ios-1.0.7]
 permissions:
   contents: read
 jobs:
@@ -19,12 +17,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: pnpm/action-setup@v4
-        with:
-          version: '10'
       - name: Prepare project
         run: |
           echo '/opt/homebrew/bin' >> "$GITHUB_PATH"
+          npm install --prefix "$RUNNER_TEMP/nodedock-tools" pnpm@10
+          export PATH="$RUNNER_TEMP/nodedock-tools/node_modules/.bin:$PATH"
+          echo "$RUNNER_TEMP/nodedock-tools/node_modules/.bin" >> "$GITHUB_PATH"
           pnpm install --frozen-lockfile
       - name: Generate iOS workspace
         run: |
