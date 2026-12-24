@@ -1,0 +1,40 @@
+name: Publish 1.0.7 IPA source (no rebuild)
+on:
+  push:
+    branches: [publish/source-1.0.7]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: '51613479449'
+    steps:
+      - name: Wait for the existing IPA build
+        run: gh run watch "$BUILD_RUN" --exit-status --interval 30
+      - name: Download existing artifact
+        run: gh run download "$BUILD_RUN" -n NodeDock-iOS-unsigned
+      - name: Generate source from the packaged app
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, pathlib, plistlib, zipfile
+          ipa = pathlib.Path('NodeDock-1.0.7-unsigned.ipa')
+          repo = os.environ['GH_REPO']
+          with zipfile.ZipFile(ipa) as z:
+              info = plistlib.loads(z.read('Payload/NodeDock.app/Info.plist'))
+          assert info['CFBundleIdentifier'] == 'com.dododook.nodedock' and info['CFBundleShortVersionString'] == '1.0.7'
+          version = {'version': '1.0.7', 'buildVersion': info['CFBundleVersion'], 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'size': ipa.stat().st_size, 'downloadURL': f'https://github.com/{repo}/releases/download/v1.0.7/{ipa.name}'}
+          if info.get('MinimumOSVersion'):
+              version['minOSVersion'] = info['MinimumOSVersion']
+          app = {'name': 'NodeDock', 'bundleIdentifier': info['CFBundleIdentifier'], 'developerName': repo.split('/')[0], 'localizedDescription': 'NodeSeek 移动客户端。此 IPA 需自行签名。', 'iconURL': f'https://raw.githubusercontent.com/{repo}/main/assets/app-icons/dark-1.png', 'versions': [version], 'appPermissions': {'privacy': {k: v for k, v in info.items() if k.startswith('NS') and k.endswith('UsageDescription')}}}
+          source = {'name': 'NodeDock', 'identifier': 'com.dododook.nodedock.source', 'apps': [app], 'news': []}
+          pathlib.Path('source.json').write_text(json.dumps(source, ensure_ascii=False, indent=2) + '\n')
+          PY
+      - name: Publish IPA and source together
+        run: |
+          sha=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .head_sha)
+          gh release create v1.0.7 --target "$sha" --title 'NodeDock 1.0.7' --notes '未签名 IPA，需自行签名安装。source.json 为 AltStore 格式订阅源。' NodeDock-1.0.7-unsigned.ipa source.json
