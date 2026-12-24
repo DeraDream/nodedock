@@ -189,7 +189,7 @@ export function DrawerAccountHeader({
         </Pressable>
       </View>
 
-      {/* Qingbo / X Stats Row (`鸡腿 / 等级 / 星尘` or Guest Login Pill) */}
+      {/* Qingbo / X Stats Row (`鸡腿 / 等级 / 星辰` or Guest Login Pill) */}
       {isAuthenticated ? (
         <View style={styles.statsRow}>
           <Pressable
@@ -224,7 +224,7 @@ export function DrawerAccountHeader({
                 {displayStardust}
               </Text>
               <Text style={[styles.statLabel, { color: colors.textSecondary }]} allowFontScaling={false}>
-                星尘
+                星辰
               </Text>
             </View>
           ) : null}

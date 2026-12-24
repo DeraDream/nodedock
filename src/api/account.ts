@@ -315,9 +315,9 @@ export async function uploadAvatar(fileUri: string, mimeType = 'image/png'): Pro
       try {
         const base64Png = await nativePrepareAvatarPngBase64(fileUri);
         const webRes = await uploadNodeSeekAvatarViaWebView<SuccessJson>(base64Png);
-        if (webRes && webRes.success === false) {
+        if (!webRes || webRes.success !== true) {
           throw new NodeSeekApiError(
-            webRes.message || webRes.msg || '头像上传失败',
+            webRes?.message || webRes?.msg || '头像上传失败',
             400,
             'API_ERROR',
           );
@@ -347,7 +347,7 @@ export async function uploadAvatar(fileUri: string, mimeType = 'image/png'): Pro
     } catch {
       parsed = null;
     }
-    if (nativeRes.status < 200 || nativeRes.status >= 300 || parsed?.success === false) {
+    if (nativeRes.status < 200 || nativeRes.status >= 300 || parsed?.success !== true) {
       throw new NodeSeekApiError(
         parsed?.message || parsed?.msg || `头像上传失败 (${nativeRes.status})`,
         nativeRes.status || 400,
@@ -365,7 +365,7 @@ export async function uploadAvatar(fileUri: string, mimeType = 'image/png'): Pro
     refererPath: '/setting',
     extraHeaders: { 'x-csrf-challenge': 'simple-token' },
   });
-  if (res && res.success === false) {
-    throw new NodeSeekApiError(res.message || res.msg || '头像上传失败', 400, 'API_ERROR');
+  if (!res || res.success !== true) {
+    throw new NodeSeekApiError(res?.message || res?.msg || '头像上传失败', 400, 'API_ERROR');
   }
 }

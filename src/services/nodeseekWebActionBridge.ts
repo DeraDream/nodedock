@@ -1111,7 +1111,7 @@ export async function uploadNodeSeekAvatarViaWebView<T = Record<string, unknown>
       const rawText = await response.text();
       let json = {};
       try { json = JSON.parse(rawText || '{}'); } catch (_) {}
-      const ok = response.status >= 200 && response.status < 300 && json.success !== false;
+      const ok = response.status >= 200 && response.status < 300 && json.success === true;
       postBack({
         ok,
         statusCode: response.status,
