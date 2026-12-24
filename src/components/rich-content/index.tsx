@@ -397,6 +397,8 @@ function getCachedMarkdownStyle(
       borderColor: colors.divider,
       headerBackgroundColor: colors.surface2,
       headerTextColor: colors.textPrimary,
+      rowEvenBackgroundColor: colors.card,
+      rowOddBackgroundColor: colors.canvas,
       marginTop: spacing.xs,
       marginBottom: spacing.sm,
     },

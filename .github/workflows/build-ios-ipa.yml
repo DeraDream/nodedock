@@ -1,0 +1,52 @@
+name: Build unsigned iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/ios-1.0.7]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    timeout-minutes: 120
+    env:
+      CI: '1'
+      EXPO_PRODUCTION_BUILD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10'
+      - name: Prepare project
+        run: |
+          echo '/opt/homebrew/bin' >> "$GITHUB_PATH"
+          pnpm install --frozen-lockfile
+      - name: Generate iOS workspace
+        run: |
+          xcodebuild -version
+          pnpm exec expo prebuild --platform ios --no-install
+          cd ios && pod install
+      - name: Build and package for a physical device
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nodedock-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$out/Payload"
+          xcodebuild -quiet -workspace ios/NodeDock.xcworkspace -scheme NodeDock \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$out/build" CODE_SIGNING_ALLOWED=NO build
+          app="$out/build/Build/Products/Release-iphoneos/NodeDock.app"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
+          test "$version" = "$(node -p "require('./app.json').expo.version")"
+          ditto "$app" "$out/Payload/NodeDock.app"
+          (cd "$out" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/NodeDock-$version-unsigned.ipa" Payload)
+          rm -rf "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NodeDock-iOS-unsigned
+          path: NodeDock-*-unsigned.ipa
+          if-no-files-found: error
