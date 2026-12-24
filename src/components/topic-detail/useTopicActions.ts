@@ -14,6 +14,7 @@ import {
   type WebSession,
 } from '@/api';
 import type { EditContentModalTarget } from '@/components/EditContentModal';
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { useTopicMenu } from '@/hooks/useTopicMenu';
 import type { AppColors } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
@@ -408,6 +409,18 @@ export function useTopicActions({
       {
         label: '复制内容',
         onPress: () => handleCopyReplyContent(reply),
+      },
+      {
+        label: `查看 @${authorName} 资料与标签`,
+        onPress: () =>
+          openMemberQuickCard({
+            username: authorName,
+            uid: reply.member.id,
+            avatar: reply.member.avatar,
+            badges: reply.member.badges ?? reply.badges,
+            isPro: reply.member.isPro,
+            focusTagEditor: true,
+          }),
       },
     );
 

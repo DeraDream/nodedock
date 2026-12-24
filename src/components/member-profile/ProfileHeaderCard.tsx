@@ -16,8 +16,11 @@ import type { BalanceInfo, Member } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { AccountShortcuts } from '@/components/member-profile/AccountShortcuts';
 import { ProfileCoverPattern } from '@/components/member-profile/ProfileCoverPattern';
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { ProBadge } from '@/components/ProBadge';
 import { RoleBadges } from '@/components/RoleBadges';
+import { formatJoinDays } from '@/store/memberMetaCache';
+import { useUserTag } from '@/store/userTagsStore';
 import { typography, type AppColors } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import type { ProfileCoverPreset } from '@/utils/profileCoverTheme';
@@ -63,7 +66,10 @@ export function ProfileHeaderCard({
   onToggleFollow,
   onMemberMore,
 }: ProfileHeaderCardProps) {
-  const rank = myBalance ? (myBalance.rank ?? myBalance.silver ?? 0) : 0;
+  const selfBalanceRank = myBalance ? (myBalance.rank ?? myBalance.silver ?? 0) : 0;
+  const rank = isSelf ? selfBalanceRank || (member?.rank ?? 0) : (member?.rank ?? 0);
+  const joinDaysLabel = formatJoinDays(member?.created);
+  const userTag = useUserTag(member?.username ?? username);
   const collapseProgress = useCollapseProgress();
 
   useAnimatedReaction(
@@ -149,12 +155,35 @@ export function ProfileHeaderCard({
               skipPro={Boolean(member?.isPro)}
               onCover
             />
-            {isSelf && rank > 0 ? (
+            {rank > 0 ? (
               <View style={styles.levelPill}>
                 <Text style={styles.levelPillText} allowFontScaling={false}>
                   Lv.{rank}
                 </Text>
               </View>
+            ) : null}
+            {!isSelf && userTag ? (
+              <Pressable
+                hitSlop={6}
+                onPress={() => {
+                  const targetName = member?.username ?? username;
+                  if (targetName) {
+                    openMemberQuickCard({
+                      username: targetName,
+                      uid: member?.id,
+                      avatar: member?.avatar,
+                      badges: member?.badges,
+                      isPro: member?.isPro,
+                      focusTagEditor: true,
+                    });
+                  }
+                }}
+                style={styles.levelPill}
+              >
+                <Text style={styles.levelPillText} allowFontScaling={false}>
+                  {`🏷 ${userTag.label}`}
+                </Text>
+              </Pressable>
             ) : null}
           </View>
 
@@ -174,6 +203,7 @@ export function ProfileHeaderCard({
               {member?.created ? (
                 <Text style={[typography.metadata, styles.metaText]} maxFontSizeMultiplier={1.35}>
                   {member?.id ? '· ' : ''}加入于 {formatDate(member.created)}
+                  {joinDaysLabel ? `（${joinDaysLabel}）` : ''}
                 </Text>
               ) : null}
             </View>

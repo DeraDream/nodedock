@@ -27,6 +27,7 @@ export function isNodesListScrollMounted(state: NodesListScrollMountedState): bo
 let pendingFrameId: number | null = null;
 let pendingTimerId: ReturnType<typeof setTimeout> | null = null;
 let pendingLateTimerId: ReturnType<typeof setTimeout> | null = null;
+let pendingPostTransitionTimerId: ReturnType<typeof setTimeout> | null = null;
 
 export function cancelPendingTabBarScrollSync(): void {
   if (pendingFrameId !== null) {
@@ -41,6 +42,15 @@ export function cancelPendingTabBarScrollSync(): void {
     clearTimeout(pendingLateTimerId);
     pendingLateTimerId = null;
   }
+  if (pendingPostTransitionTimerId !== null) {
+    clearTimeout(pendingPostTransitionTimerId);
+    pendingPostTransitionTimerId = null;
+  }
+}
+
+export function ensureTabBarScrollViewBound(): void {
+  if (!SUPPORTS_TAB_BAR_MINIMIZE) return;
+  syncTabBarScrollView({ force: false });
 }
 
 /**
@@ -68,4 +78,10 @@ export function scheduleTabBarScrollSync(options?: { force?: boolean }): void {
     pendingLateTimerId = null;
     syncTabBarScrollView({ force: false });
   }, 400);
+
+  // iOS interactive / spring pop transitions finish around ~500ms; run one non-disruptive check after completion
+  pendingPostTransitionTimerId = setTimeout(() => {
+    pendingPostTransitionTimerId = null;
+    syncTabBarScrollView({ force: false });
+  }, 700);
 }

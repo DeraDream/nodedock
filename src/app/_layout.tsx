@@ -14,6 +14,7 @@ import { Base64DecodeHost } from '@/components/Base64DecodeModal';
 import { ClipboardLinkDetector } from '@/components/ClipboardLinkDetector';
 import { CloudflareSilentVerifier } from '@/components/CloudflareSilentVerifier';
 import { HomeSnapshotSync } from '@/components/HomeSnapshotSync';
+import { MemberQuickCardHost } from '@/components/MemberQuickCardModal';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
 import { UserListsSnapshotSync } from '@/components/UserListsSnapshotSync';
 import { useDuo } from '@/hooks/useDuo';
@@ -188,6 +189,7 @@ function RootNavigator() {
         />
       </Stack>
       <Base64DecodeHost />
+      <MemberQuickCardHost />
       <NodeSeekWebActionHost />
       <CloudflareSilentVerifier />
       <AgreementGate />

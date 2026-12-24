@@ -37,6 +37,7 @@ import {
 import { dynamicSignHeaders } from '@/utils/dynamicSign';
 import { createRateGate, sleep } from '@/utils/rateGate';
 import { normalizeVoteInfo, type VoteInfo } from '@/utils/voteMarker';
+import { recordCachedMemberMeta } from '@/store/memberMetaCache';
 
 /**
  * 账号相关的网页接口：投票、鸡腿流水、星辰、关注 / 粉丝、用户搜索、资料编辑。
@@ -287,6 +288,16 @@ export async function fetchMemberProfileDetail(uid: number): Promise<MemberProfi
   );
   const detail = parseMemberProfileDetail(raw);
   if (!detail) throw new NodeSeekApiError('读取资料失败', 400, 'API_ERROR');
+  recordCachedMemberMeta({
+    username: detail.username,
+    uid: detail.uid,
+    rank: detail.rank,
+    created: detail.created,
+    coin: detail.coin,
+    nPost: detail.nPost,
+    nComment: detail.nComment,
+    bio: detail.bio,
+  });
   return detail;
 }
 

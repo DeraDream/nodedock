@@ -2,16 +2,34 @@ export const queryKeys = {
   all: ['ns2'] as const,
   me: () => [...queryKeys.all, 'me'] as const,
   feeds: () => [...queryKeys.all, 'feed'] as const,
-  feed: (feedKey: string, isAuthenticated: boolean) =>
-    [...queryKeys.feeds(), feedKey, isAuthenticated ? 'authed' : 'anon'] as const,
+  feed: (
+    feedKey: string,
+    isAuthenticated: boolean,
+    sortBy: 'replyTime' | 'postTime' = 'replyTime',
+  ) =>
+    feedKey.startsWith('node:') && sortBy === 'postTime'
+      ? ([...queryKeys.feeds(), feedKey, isAuthenticated ? 'authed' : 'anon', 'postTime'] as const)
+      : ([...queryKeys.feeds(), feedKey, isAuthenticated ? 'authed' : 'anon'] as const),
   trending: (limit = 10) => [...queryKeys.feeds(), 'trending', limit] as const,
   hotLists: () => [...queryKeys.all, 'hotList'] as const,
   hotList: (kind: 'realtime' | 'daily' | 'weekly') => [...queryKeys.hotLists(), kind] as const,
   nodes: () => [...queryKeys.all, 'node'] as const,
   allNodes: () => [...queryKeys.nodes(), 'all'] as const,
   node: (nodeName: string) => [...queryKeys.nodes(), nodeName] as const,
-  nodeTopics: (nodeName: string, isAuthenticated: boolean) =>
-    [...queryKeys.nodes(), nodeName, 'topics', isAuthenticated ? 'authed' : 'anon'] as const,
+  nodeTopics: (
+    nodeName: string,
+    isAuthenticated: boolean,
+    sortBy: 'replyTime' | 'postTime' = 'replyTime',
+  ) =>
+    sortBy === 'postTime'
+      ? ([
+          ...queryKeys.nodes(),
+          nodeName,
+          'topics',
+          isAuthenticated ? 'authed' : 'anon',
+          'postTime',
+        ] as const)
+      : ([...queryKeys.nodes(), nodeName, 'topics', isAuthenticated ? 'authed' : 'anon'] as const),
   topics: () => [...queryKeys.all, 'topic'] as const,
   topic: (topicId: number) => [...queryKeys.topics(), topicId] as const,
   topicPreview: (topicId: number, accountKey: string) =>

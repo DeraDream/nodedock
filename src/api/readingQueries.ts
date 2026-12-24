@@ -10,6 +10,7 @@ import { nodes, topics } from '@/api/api';
 import { QUERY_STALE_TIME } from '@/api/config';
 import { queryKeys } from '@/api/queryKeys';
 import type { NodeSummary, TopicDetail, TopicSummary } from '@/api/types';
+import { getFeedSortMode, type NodeSortMode } from '@/store/nodeSortPrefs';
 
 export interface ReadScope {
   isAuthenticated: boolean;
@@ -70,10 +71,14 @@ export function prefetchTopic(
   }
 }
 
-export function feedOptions(feedKey: string, { isAuthenticated }: ReadScope) {
+export function feedOptions(
+  feedKey: string,
+  { isAuthenticated }: ReadScope,
+  sortBy: NodeSortMode = getFeedSortMode(feedKey),
+) {
   return infiniteQueryOptions({
-    queryKey: queryKeys.feed(feedKey, isAuthenticated),
-    queryFn: ({ pageParam, signal }) => topics.feed(feedKey, pageParam, signal),
+    queryKey: queryKeys.feed(feedKey, isAuthenticated, sortBy),
+    queryFn: ({ pageParam, signal }) => topics.feed(feedKey, pageParam, signal, sortBy),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     staleTime: QUERY_STALE_TIME.FEED,

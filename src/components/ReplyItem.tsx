@@ -7,10 +7,12 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Reply } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { DrumstickIcon } from '@/components/DrumstickIcon';
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { ProBadge } from '@/components/ProBadge';
 import { ReplyMoreMenu } from '@/components/ReplyMoreMenu';
 import { RichContent } from '@/components/RichContent';
 import { RoleBadges } from '@/components/RoleBadges';
+import { UserMetaBadges } from '@/components/UserMetaBadges';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
@@ -114,6 +116,17 @@ function ReplyItemBody({
         : '鸡腿';
   const quoteFontSize = Math.max(12, (typography.body.fontSize ?? 16) - 2);
   const quoteLineHeight = Math.round(quoteFontSize * 1.45);
+  const handlePressAuthorCard = (focusTagEditor = false) => {
+    if (!reply.member.username) return;
+    openMemberQuickCard({
+      username: reply.member.username,
+      uid: reply.member.id,
+      avatar: reply.member.avatar,
+      badges: reply.member.badges ?? reply.badges,
+      isPro: reply.member.isPro,
+      focusTagEditor,
+    });
+  };
 
   // Reddit-style conversation tree layout (1:1 ported from Downloads/v2ex ReplyCell & ReplyThreading)
   if (threadRow) {
@@ -220,13 +233,15 @@ function ReplyItemBody({
         {/* Left column: circular avatar */}
         <Pressable
           hitSlop={6}
-          disabled={!onPressMember}
+          disabled={!reply.member.username && !onPressMember}
           onPress={() => {
-            if (onPressMember) {
+            if (reply.member.username) {
+              handlePressAuthorCard(false);
+            } else if (onPressMember) {
               onPressMember(reply.member.username);
             }
           }}
-          style={({ pressed }) => [pressed && onPressMember ? { opacity: 0.65 } : null]}
+          style={({ pressed }) => [pressed ? { opacity: 0.65 } : null]}
         >
           <AvatarImage
             uri={reply.member.avatar}
@@ -246,15 +261,17 @@ function ReplyItemBody({
           <View style={styles.header}>
             <Pressable
               hitSlop={6}
-              disabled={!onPressMember}
+              disabled={!reply.member.username && !onPressMember}
               onPress={() => {
-                if (onPressMember) {
+                if (reply.member.username) {
+                  handlePressAuthorCard(false);
+                } else if (onPressMember) {
                   onPressMember(reply.member.username);
                 }
               }}
               style={({ pressed }) => [
                 styles.authorTrigger,
-                pressed && onPressMember ? { opacity: 0.65 } : null,
+                pressed ? { opacity: 0.65 } : null,
               ]}
             >
               <Text
@@ -269,6 +286,11 @@ function ReplyItemBody({
                 skipPro={Boolean(reply.member.isPro)}
               />
             </Pressable>
+
+            <UserMetaBadges
+              username={reply.member.username}
+              onPressTag={() => handlePressAuthorCard(true)}
+            />
 
             {isOp ? (
               <View style={[styles.threadOpBadge, { backgroundColor: `${colors.brand}1E` }]}>
@@ -491,15 +513,17 @@ function ReplyItemBody({
         <View style={styles.header}>
           <Pressable
             hitSlop={6}
-            disabled={!onPressMember}
+            disabled={!reply.member.username && !onPressMember}
             onPress={() => {
-              if (onPressMember) {
+              if (reply.member.username) {
+                handlePressAuthorCard(false);
+              } else if (onPressMember) {
                 onPressMember(reply.member.username);
               }
             }}
             style={({ pressed }) => [
               styles.authorTrigger,
-              pressed && onPressMember ? { opacity: 0.65 } : null,
+              pressed ? { opacity: 0.65 } : null,
             ]}
           >
             <AvatarImage
@@ -521,6 +545,11 @@ function ReplyItemBody({
               skipPro={Boolean(reply.member.isPro)}
             />
           </Pressable>
+
+          <UserMetaBadges
+            username={reply.member.username}
+            onPressTag={() => handlePressAuthorCard(true)}
+          />
 
           {isOp ? (
             <View style={[styles.opBadge, { backgroundColor: colors.brand }]}>

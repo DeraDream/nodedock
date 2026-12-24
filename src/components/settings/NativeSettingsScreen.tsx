@@ -68,6 +68,7 @@ import { formatQuietRange } from '@/services/quietHours';
 import { useAuth } from '@/store/AuthProvider';
 import { useKeywordAlertSettings } from '@/store/keywordAlerts';
 import {
+  setAutoMinimizeTabBar,
   setClipboardLinkDetect,
   setImageWifiOnly,
   setListSwipeActions,
@@ -113,6 +114,7 @@ import { SHORTCUT_LINKS } from '@/utils/deepLinks';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
+import { SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 const AUTH_MODE_LABEL = {
@@ -187,8 +189,14 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
   } = useAppTheme();
   const { isAuthenticated, webSessionExpired, authMode, webSession, logout } = useAuth();
   const { hasVisited } = useHasVisitedScreen();
-  const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, showPinnedTopics, silentChallengeVerify } =
-    useDevicePrefs();
+  const {
+    imageWifiOnly,
+    clipboardLinkDetect,
+    listSwipeActions,
+    showPinnedTopics,
+    silentChallengeVerify,
+    autoMinimizeTabBar,
+  } = useDevicePrefs();
   const { clearAllModeration, resetEula } = useModeration();
   const { data: rawMember } = useCurrentMember({ enabled: hasVisited });
   const member = matchMemberForUsername(rawMember, webSession?.username);
@@ -431,6 +439,31 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 onPress={() => router.push('/web-signin')}
               />
             ) : null}
+            {isAuthenticated ? (
+              <SettingsLinkRow
+                title="切换其他账号"
+                subtitle="清除当前会话 Cookie 并打开新账号登录页"
+                systemName="person.2.badge.gearshape.fill"
+                color="blue"
+                onPress={() => {
+                  Alert.alert(
+                    '切换 NodeSeek 账号',
+                    `切换账号将先退出当前账号「${displayUsername}」并清理会话 Cookie，再打开新账号登录页，确定继续吗？`,
+                    [
+                      { text: '取消', style: 'cancel' },
+                      {
+                        text: '切换账号',
+                        style: 'destructive',
+                        onPress: async () => {
+                          await logout();
+                          router.push({ pathname: '/web-signin', params: { mode: 'switch' } });
+                        },
+                      },
+                    ],
+                  );
+                }}
+              />
+            ) : null}
           </Section>
 
           {/* MARK: 外观 */}
@@ -533,6 +566,23 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                   subtitle="打开应用时展示多彩粒子星环动效"
                   systemName="sparkles"
                   color="purple"
+                />
+              </Toggle>
+            ) : null}
+
+            {SUPPORTS_TAB_BAR_MINIMIZE ? (
+              <Toggle
+                isOn={autoMinimizeTabBar}
+                onIsOnChange={(next) => {
+                  selectionHaptic();
+                  setAutoMinimizeTabBar(next);
+                }}
+              >
+                <SettingsIconTitle
+                  title="滚动时自动收起底部栏"
+                  subtitle="向下浏览时收起底部导航栏，关闭后始终常驻展开"
+                  systemName="rectangle.bottomthird.inset.filled"
+                  color="teal"
                 />
               </Toggle>
             ) : null}

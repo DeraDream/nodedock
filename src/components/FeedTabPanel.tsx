@@ -1,8 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import type { LegendListRef } from '@legendapp/list/react-native';
-import React, { useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet } from 'react-native';
+import { useCurrentTabScrollY, useIsTabFocused } from 'react-native-collapsible-tab';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -28,7 +30,9 @@ import {
 } from '@/utils/challengeRecovery';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
+import { subscribeHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { extractQueryDataIds } from '@/utils/refreshResult';
+import { ensureTabBarScrollViewBound } from '@/utils/tabBarScrollSync';
 
 /** 非热门 Tab 下拉刷新时，联动刷新顶部「今日热议」的最小冷却间隔，避免连续下拉触发限流 */
 const HOT_PULL_REFRESH_COOLDOWN_MS = 30 * 1000;
@@ -46,9 +50,11 @@ export function FeedTabPanel({
 }: FeedTabPanelProps) {
   const { colors, viewMode } = useAppTheme();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
-  const { showPinnedTopics } = useDevicePrefs();
+  const { showPinnedTopics, autoMinimizeTabBar } = useDevicePrefs();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  const isTabFocused = useIsTabFocused(feedKey);
+  const currentTabScrollY = useCurrentTabScrollY();
 
   const listRef = useRef<LegendListRef>(null);
   const {
@@ -84,7 +90,7 @@ export function FeedTabPanel({
     return feedResult;
   }, [queryClient, refetch]);
 
-  const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
+  const { refreshControl, refreshing, feedback, clearFeedback, triggerRefresh } = usePullToRefresh({
     onRefresh: handleRefresh,
     getItemIds: () => extractQueryDataIds(data),
   });
@@ -131,6 +137,26 @@ export function FeedTabPanel({
     void refetch();
   }, [refetch]);
 
+  const hasTopics = topics.length > 0;
+  useEffect(() => {
+    if (!isTabFocused || !hasTopics || !autoMinimizeTabBar) return;
+    ensureTabBarScrollViewBound();
+  }, [autoMinimizeTabBar, hasTopics, isTabFocused]);
+
+  useEffect(() => {
+    if (!isTabFocused) return;
+    return subscribeHomeTabRetap(() => {
+      const y = currentTabScrollY.value;
+      if (y > 12) {
+        void Haptics.selectionAsync();
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      } else {
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+        triggerRefresh();
+      }
+    });
+  }, [currentTabScrollY, isTabFocused, triggerRefresh]);
+
   const handleOpenTopic = useOpenTopic(onSelectTopic);
 
   const handleOpenNode = (nodeName: string) => {
@@ -156,6 +182,11 @@ export function FeedTabPanel({
         { paddingBottom: insets.bottom + spacing.lg },
       ]}
       refreshControl={refreshControl}
+      onScrollBeginDrag={() => {
+        if (autoMinimizeTabBar) {
+          ensureTabBarScrollViewBound();
+        }
+      }}
       renderItem={({ item }) => (
         <SwipeableTopicCard
           topic={item}

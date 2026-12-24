@@ -77,11 +77,27 @@ public class TabBarScrollSyncModule: Module {
       targetScrollView.isTracking || targetScrollView.isDragging || targetScrollView.isDecelerating
     let didTargetChange =
       lastSyncedTabVC !== selectedVC || lastSyncedScrollView !== targetScrollView
+    let lostSystemBinding =
+      activeScreenVC.contentScrollView(for: .bottom) !== targetScrollView ||
+      (selectedVC !== activeScreenVC && selectedVC.contentScrollView(for: .bottom) !== targetScrollView)
     let shouldResetBeforeBind = !isActivelyScrolling && (forceRebind || didTargetChange)
 
-    bindContentScrollView(targetScrollView, to: activeScreenVC, resetIfSame: shouldResetBeforeBind)
-    if selectedVC !== activeScreenVC {
-      bindContentScrollView(targetScrollView, to: selectedVC, resetIfSame: shouldResetBeforeBind)
+    if didTargetChange || lostSystemBinding || shouldResetBeforeBind {
+      var cursor: UIViewController? = activeScreenVC
+      var hops = 0
+      while let vc = cursor, hops < 8 {
+        if !(vc is UITabBarController) {
+          bindContentScrollView(targetScrollView, to: vc, resetIfSame: shouldResetBeforeBind)
+        }
+        if vc === selectedVC {
+          break
+        }
+        cursor = vc.parent
+        hops += 1
+      }
+      if selectedVC !== activeScreenVC {
+        bindContentScrollView(targetScrollView, to: selectedVC, resetIfSame: shouldResetBeforeBind)
+      }
     }
 
     lastSyncedTabVC = selectedVC

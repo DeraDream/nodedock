@@ -16,9 +16,15 @@ import { Stack } from 'expo-router';
 import React from 'react';
 import { Alert, StyleSheet } from 'react-native';
 
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { SafeScreen } from '@/components/SafeScreen';
 import { getIosNativeFormScreenOptions, SettingsIcon } from '@/components/settings/SettingsRows';
 import { useModeration } from '@/store/ModerationProvider';
+import {
+  getUserTagColorPreset,
+  removeUserTag,
+  useAllUserTags,
+} from '@/store/userTagsStore';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { formatDate } from '@/utils/format';
 import { toastSuccess } from '@/utils/toast';
@@ -38,6 +44,7 @@ export function NativeModerationScreen() {
     removeTitleFilterRule,
   } = useModeration();
   const invalidPatternSet = new Set(invalidTitleFilterPatterns);
+  const userTags = useAllUserTags();
 
   const promptAddTitleRule = (defaultValue = '') => {
     Alert.prompt(
@@ -166,6 +173,99 @@ export function NativeModerationScreen() {
                 <Spacer />
               </HStack>
             </Button>
+          </Section>
+
+          <Section
+            title={`本地用户备注与标签 (${userTags.length})`}
+            footer={
+              <Text
+                modifiers={[
+                  font({ textStyle: 'footnote' }),
+                  foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                ]}
+              >
+                在帖子详情点击楼层头像或用户主页右上角标签按钮即可添加备注标签。标签仅保存在本机，不会上传任何服务器。
+              </Text>
+            }
+          >
+            {userTags.length === 0 ? (
+              <HStack spacing={12}>
+                <SettingsIcon systemName="tag.fill" color="blue" />
+                <Text
+                  modifiers={[
+                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                  ]}
+                >
+                  暂无已标记用户
+                </Text>
+                <Spacer />
+              </HStack>
+            ) : (
+              userTags.map((entry) => {
+                const preset = getUserTagColorPreset(entry.color);
+                const hex = colors.isDark ? preset.darkHex : preset.hex;
+                return (
+                  <SwipeActions key={entry.username.toLowerCase()}>
+                    <Button
+                      onPress={() =>
+                        openMemberQuickCard({
+                          username: entry.username,
+                          uid: entry.uid,
+                          focusTagEditor: true,
+                        })
+                      }
+                    >
+                      <HStack spacing={12}>
+                        <SettingsIcon systemName="tag.fill" color="blue" />
+                        <VStack alignment="leading" spacing={2}>
+                          <HStack spacing={6}>
+                            <Text
+                              modifiers={[
+                                font({ weight: 'semibold' }),
+                                foregroundStyle({ type: 'hierarchical', style: 'primary' }),
+                              ]}
+                            >
+                              {`@${entry.username}`}
+                            </Text>
+                            <Text
+                              modifiers={[
+                                font({ textStyle: 'caption', weight: 'semibold' }),
+                                foregroundStyle(hex),
+                              ]}
+                            >
+                              {`[${entry.label}]`}
+                            </Text>
+                          </HStack>
+                          {entry.note ? (
+                            <Text
+                              modifiers={[
+                                font({ textStyle: 'caption' }),
+                                foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                                lineLimit(1),
+                              ]}
+                            >
+                              {entry.note}
+                            </Text>
+                          ) : null}
+                        </VStack>
+                        <Spacer />
+                      </HStack>
+                    </Button>
+                    <SwipeActions.Actions edge="trailing">
+                      <Button
+                        role="destructive"
+                        label="删除"
+                        onPress={() => {
+                          void Haptics.selectionAsync();
+                          removeUserTag(entry.username);
+                          toastSuccess(`已移除 @${entry.username} 的标签`);
+                        }}
+                      />
+                    </SwipeActions.Actions>
+                  </SwipeActions>
+                );
+              })
+            )}
           </Section>
 
           {!hasAny ? (

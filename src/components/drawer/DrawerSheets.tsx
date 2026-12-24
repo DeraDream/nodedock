@@ -21,6 +21,7 @@ export interface DrawerAccountSheetProps {
   onClose: () => void;
   onOpenProfile: () => void;
   onOpenSignin: () => void;
+  onSwitchAccount?: () => void;
   onLogout: () => void;
 }
 
@@ -36,6 +37,7 @@ export function DrawerAccountSheet({
   onClose,
   onOpenProfile,
   onOpenSignin,
+  onSwitchAccount,
   onLogout,
 }: DrawerAccountSheetProps) {
   return (
@@ -88,6 +90,26 @@ export function DrawerAccountSheet({
           ) : null}
 
           <View style={styles.sheetButtonGroup}>
+            {isAuthenticated ? (
+              <Pressable
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  (onSwitchAccount ?? onOpenSignin)();
+                }}
+                style={({ pressed }) => [
+                  styles.sheetOutlineCapsule,
+                  {
+                    borderColor: colors.divider,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.sheetOutlineCapsuleText, { color: colors.textPrimary }]}>
+                  切换其他账号
+                </Text>
+              </Pressable>
+            ) : null}
+
             <Pressable
               onPress={() => {
                 void Haptics.selectionAsync();
@@ -102,7 +124,7 @@ export function DrawerAccountSheet({
               ]}
             >
               <Text style={[styles.sheetOutlineCapsuleText, { color: colors.textPrimary }]}>
-                {isAuthenticated ? '重新登录 / 切换 NodeSeek 账号' : '登录 NodeSeek 账号'}
+                {isAuthenticated ? '刷新当前登录验证' : '登录 NodeSeek 账号'}
               </Text>
             </Pressable>
 

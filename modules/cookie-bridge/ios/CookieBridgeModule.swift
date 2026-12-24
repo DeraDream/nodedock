@@ -600,12 +600,13 @@ public class CookieBridgeModule: Module {
       }
     }
 
-    AsyncFunction("syncLaunchAccount") { (username: String?, avatarUrl: String?, userAgent: String?, promise: Promise) in
+    AsyncFunction("syncLaunchAccount") { (username: String?, avatarUrl: String?, userAgent: String?, forceRefresh: Bool?, promise: Promise) in
       Task {
         await NSLaunchAccountAvatarStore.shared.sync(
           username: username,
           avatarUrlString: avatarUrl,
-          userAgent: userAgent ?? ""
+          userAgent: userAgent ?? "",
+          forceRefresh: forceRefresh ?? false
         )
         promise.resolve(true)
       }
@@ -4173,6 +4174,10 @@ private actor NSLaunchAccountAvatarStore {
 
   private static let usernameKey = "__ns2_launch_username"
   private static let avatarUrlKey = "__ns2_launch_avatar_url"
+  private static let avatarCheckedAtKey = "__ns2_launch_avatar_checked_at"
+  private static let avatarEtagKey = "__ns2_launch_avatar_etag"
+  /// 即使头像 URL 未变（NodeSeek 头像固定为 `/avatar/{uid}.png`），间隔超过 10 分钟的启动也会发一次条件更新检测网页端换头像
+  private static let backgroundRevalidateInterval: TimeInterval = 10 * 60
 
   private static var avatarFileURL: URL {
     let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -4193,11 +4198,13 @@ private actor NSLaunchAccountAvatarStore {
     return (username, image)
   }
 
-  func sync(username: String?, avatarUrlString: String?, userAgent: String) async {
+  func sync(username: String?, avatarUrlString: String?, userAgent: String, forceRefresh: Bool = false) async {
     let cleanName = username?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     guard !cleanName.isEmpty else {
       UserDefaults.standard.removeObject(forKey: Self.usernameKey)
       UserDefaults.standard.removeObject(forKey: Self.avatarUrlKey)
+      UserDefaults.standard.removeObject(forKey: Self.avatarCheckedAtKey)
+      UserDefaults.standard.removeObject(forKey: Self.avatarEtagKey)
       try? FileManager.default.removeItem(at: Self.avatarFileURL)
       await MainActor.run {
         NSLaunchAuroraWindowManager.shared.updateLiveAccount(username: nil, avatar: nil)
@@ -4218,31 +4225,76 @@ private actor NSLaunchAccountAvatarStore {
     guard !cleanUrl.isEmpty, let remoteURL = URL(string: cleanUrl) else { return }
 
     let prevUrl = UserDefaults.standard.string(forKey: Self.avatarUrlKey) ?? ""
-    if prevUrl == cleanUrl, existing.avatar != nil {
+    let lastCheckedAt = UserDefaults.standard.double(forKey: Self.avatarCheckedAtKey)
+    let now = Date().timeIntervalSince1970
+    let isSameUrl = (prevUrl == cleanUrl)
+
+    if !forceRefresh,
+       isSameUrl,
+       existing.avatar != nil,
+       lastCheckedAt > 0,
+       (now - lastCheckedAt) < Self.backgroundRevalidateInterval {
       return
     }
 
     do {
-      var req = URLRequest(url: remoteURL, timeoutInterval: 12)
+      var req = URLRequest(
+        url: remoteURL,
+        cachePolicy: .reloadIgnoringLocalCacheData,
+        timeoutInterval: 12
+      )
       req.setValue("image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
       if !userAgent.isEmpty {
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
       }
-      let (data, _) = try await URLSession.shared.data(for: req)
+      if let host = remoteURL.host?.lowercased(),
+         host == "nodeseek.com" || host.hasSuffix(".nodeseek.com") {
+        req.setValue("https://www.nodeseek.com/", forHTTPHeaderField: "Referer")
+      }
+      if !forceRefresh,
+         isSameUrl,
+         existing.avatar != nil,
+         let prevEtag = UserDefaults.standard.string(forKey: Self.avatarEtagKey),
+         !prevEtag.isEmpty {
+        req.setValue(prevEtag, forHTTPHeaderField: "If-None-Match")
+      }
+
+      let (data, resp) = try await URLSession.shared.data(for: req)
+      if let httpResp = resp as? HTTPURLResponse {
+        if httpResp.statusCode == 304 {
+          UserDefaults.standard.set(now, forKey: Self.avatarCheckedAtKey)
+          return
+        }
+        guard (200..<300).contains(httpResp.statusCode), !data.isEmpty else {
+          return
+        }
+      }
+
       var finalImage: UIImage? = nil
-      let headStr = String(data: data.prefix(400), encoding: .utf8)?.lowercased() ?? ""
+      let headStr = String(data: data.prefix(600), encoding: .utf8)?.lowercased() ?? ""
+      if headStr.contains("<!doctype html") || headStr.contains("<html") {
+        return
+      }
+
       if !headStr.contains("<svg"), let img = UIImage(data: data), img.size.width > 1 {
         finalImage = img
         if let png = img.pngData() {
           try? png.write(to: Self.avatarFileURL, options: .atomic)
         }
       } else if headStr.contains("<svg") || cleanUrl.lowercased().hasSuffix(".svg") {
-        let raster = try await NSSvgWebSnapshotRenderer.shared.render(
-          svgUrlString: cleanUrl,
+        if forceRefresh {
+          await MainActor.run {
+            NSAvatarSvgResolver.shared.clearCache()
+          }
+        }
+        let resolved = try await NSAvatarSvgResolver.shared.resolve(
+          urlString: cleanUrl,
+          cookieHeader: nil,
           userAgent: userAgent
         )
-        if let uriStr = raster["uri"] as? String,
+        if let uriStr = resolved["uri"],
            let fileURL = URL(string: uriStr),
+           fileURL.isFileURL,
            let pngData = try? Data(contentsOf: fileURL),
            let img = UIImage(data: pngData) {
           finalImage = img
@@ -4252,6 +4304,12 @@ private actor NSLaunchAccountAvatarStore {
 
       if let finalImage {
         UserDefaults.standard.set(cleanUrl, forKey: Self.avatarUrlKey)
+        UserDefaults.standard.set(now, forKey: Self.avatarCheckedAtKey)
+        if let etag = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag"), !etag.isEmpty {
+          UserDefaults.standard.set(etag, forKey: Self.avatarEtagKey)
+        } else {
+          UserDefaults.standard.removeObject(forKey: Self.avatarEtagKey)
+        }
         await MainActor.run {
           NSLaunchAuroraWindowManager.shared.updateLiveAccount(
             username: cleanName,

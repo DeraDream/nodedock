@@ -31,6 +31,7 @@ import { clearHomeSnapshot } from '@/utils/homeSnapshotCache';
 import { clearUserListsSnapshot } from '@/utils/userListsSnapshotCache';
 import { logger } from '@/utils/logger';
 import { syncNativeLaunchAccount } from '@/utils/cookieBridge';
+import { preserveVersionedAvatarUrl } from '@/utils/memberProfilePolicy';
 import { refreshNodeSeekCookieCache } from '@/utils/nodeseekImage';
 import { toastError } from '@/utils/toast';
 
@@ -45,6 +46,7 @@ interface AuthContextValue {
   host: ApiHost;
   rateLimit: RateLimitInfo | null;
   loginWithWebSession: (session: Omit<WebSession, 'loggedInAt'>) => Promise<Member>;
+  updateSessionAvatar: (avatarUrl: string) => Promise<void>;
   logout: () => Promise<void>;
   resetAppAuth: () => Promise<void>;
   setHost: (nextHost: ApiHost) => Promise<void>;
@@ -63,6 +65,7 @@ const AuthContext = createContext<AuthContextValue>({
   loginWithWebSession: async () => {
     throw new Error('AuthProvider not mounted');
   },
+  updateSessionAvatar: async () => {},
   logout: async () => {},
   resetAppAuth: async () => {},
   setHost: async () => {},
@@ -196,7 +199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const updated: WebSession = {
             ...prev,
             uid: observed.uid || prev.uid,
-            avatar: observed.avatar ?? prev.avatar,
+            avatar: preserveVersionedAvatarUrl(prev.avatar, observed.avatar),
             rank: observed.rank ?? prev.rank,
             coin: observed.coin ?? prev.coin,
             stardust: observed.stardust ?? prev.stardust,
@@ -311,6 +314,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [cancelPendingSessionPersist, queryClient],
   );
 
+  const updateSessionAvatar = useCallback(
+    async (avatarUrl: string) => {
+      const trimmed = avatarUrl.trim();
+      if (!trimmed) return;
+      const current = webSessionRef.current;
+      if (current) {
+        cancelPendingSessionPersist();
+        const updated: WebSession = {
+          ...current,
+          avatar: trimmed,
+        };
+        webSessionRef.current = updated;
+        setWebSession(updated);
+        await setSecureItem(STORAGE_KEYS.WEB_SESSION, JSON.stringify(updated));
+        await syncNativeLaunchAccount(updated.username, trimmed, WEB_USER_AGENT, true);
+      }
+    },
+    [cancelPendingSessionPersist],
+  );
+
   const resetAppAuth = useCallback(async () => {
     if (loggingOutRef.current) {
       await loggingOutRef.current;
@@ -386,6 +409,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       host,
       rateLimit,
       loginWithWebSession,
+      updateSessionAvatar,
       logout,
       resetAppAuth,
       setHost,
@@ -400,6 +424,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       host,
       rateLimit,
       loginWithWebSession,
+      updateSessionAvatar,
       logout,
       resetAppAuth,
       setHost,

@@ -28,3 +28,18 @@ export function matchMemberForUsername(
 export function shouldFetchCurrentMemberForHome(localAvatar?: string): boolean {
   return !localAvatar?.trim();
 }
+
+/**
+ * 若当前会话头像带有换头像后的时间戳版本号（`?v=...`），而后续页面观测到同路径无版本号头像（`/avatar/{uid}.png`），
+ * 保留带版本号的 URL，防止旧缓存头像回退覆盖新头像。
+ */
+export function preserveVersionedAvatarUrl(
+  prevAvatar?: string,
+  observedAvatar?: string,
+): string | undefined {
+  if (!observedAvatar) return prevAvatar;
+  if (!prevAvatar || !prevAvatar.includes('?v=')) return observedAvatar;
+  const prevBase = prevAvatar.split('?')[0];
+  const observedBase = observedAvatar.split('?')[0];
+  return prevBase === observedBase ? prevAvatar : observedAvatar;
+}

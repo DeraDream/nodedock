@@ -112,6 +112,7 @@ interface CookieBridgeNativeModule {
     username: string | null,
     avatarUrl: string | null,
     userAgent: string | null,
+    forceRefresh?: boolean | null,
   ): Promise<boolean>;
   getPrivacyLockStateAsync?(): Promise<NativePrivacyLockState>;
   togglePrivacyLock?(enabling: boolean): Promise<TogglePrivacyLockResult>;
@@ -572,12 +573,18 @@ export async function syncNativeLaunchAccount(
   username?: string | null,
   avatarUrl?: string | null,
   userAgent?: string | null,
+  forceRefresh = false,
 ): Promise<void> {
   if (Platform.OS !== 'ios' || typeof nativeModule?.syncLaunchAccount !== 'function') {
     return;
   }
   try {
-    await nativeModule.syncLaunchAccount(username ?? null, avatarUrl ?? null, userAgent ?? null);
+    await nativeModule.syncLaunchAccount(
+      username ?? null,
+      avatarUrl ?? null,
+      userAgent ?? null,
+      forceRefresh,
+    );
   } catch {
     // ignore
   }

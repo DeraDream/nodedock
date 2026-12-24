@@ -32,6 +32,7 @@ import {
 } from '@/api/web';
 import { syncHotTopicsToWidget } from '@/widgets/syncHotTopicsWidget';
 import { syncNodeTopicsToWidget } from '@/widgets/syncNodeTopicsWidget';
+import { getNodeSortMode, type NodeSortMode } from '@/store/nodeSortPrefs';
 
 /**
  * NodeSeek 统一语义化 API 门面（HTML / `#temp-script` + 站内 JSON `/api/*` + 官方 RSS `rss.nodeseek.com` 兜底）
@@ -83,8 +84,10 @@ export const nodes = {
     nodeName: string,
     page = 1,
     signal?: AbortSignal,
+    sortBy?: NodeSortMode,
   ): Promise<PaginatedResult<TopicSummary>> {
-    const result = await web.topics.byNode(nodeName, page, signal);
+    const effectiveSort = sortBy ?? getNodeSortMode(nodeName);
+    const result = await web.topics.byNode(nodeName, page, signal, effectiveSort);
     if (page === 1 && result.items.length > 0) {
       void syncNodeTopicsToWidget(nodeName, result.items);
     }
@@ -124,6 +127,7 @@ export const topics = {
     feedKey: string,
     page = 1,
     signal?: AbortSignal,
+    sortBy?: NodeSortMode,
   ): Promise<PaginatedResult<TopicSummary>> {
     if (feedKey === 'hot') {
       return topics.hot(page, signal);
@@ -132,7 +136,7 @@ export const topics = {
       return topics.latest(page, signal);
     }
     const nodeName = feedKey.startsWith('node:') ? feedKey.slice(5) : feedKey;
-    return nodes.topics(nodeName, page, signal);
+    return nodes.topics(nodeName, page, signal, sortBy ?? getNodeSortMode(nodeName));
   },
 
   get(topicId: number, signal?: AbortSignal): Promise<TopicDetail> {

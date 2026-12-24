@@ -19,6 +19,12 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useDevicePrefs } from '@/store/devicePrefs';
 import { useModeration } from '@/store/ModerationProvider';
 import { useNodeHistoryActions } from '@/store/NodeHistoryProvider';
+import {
+  setNodeSortMode,
+  supportsNodeSortToggle,
+  useNodeSortMode,
+  type NodeSortMode,
+} from '@/store/nodeSortPrefs';
 import { filterTopicList } from '@/utils/topicListFilter';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing, typography } from '@/theme/tokens';
@@ -53,8 +59,20 @@ export function NodeDetailContent({
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const { showPinnedTopics } = useDevicePrefs();
   const { recordNodeVisit, enrichNodeVisit } = useNodeHistoryActions();
+  const sortMode = useNodeSortMode(nodeName);
+  const canToggleSort = supportsNodeSortToggle(nodeName);
   const listRef = useRef<LegendListRef>(null);
   const recordedNodeNameRef = useRef<string | null>(null);
+
+  const handleSelectSortMode = useCallback(
+    (nextMode: NodeSortMode) => {
+      if (!nodeName || !canToggleSort || nextMode === sortMode) return;
+      void Haptics.selectionAsync();
+      setNodeSortMode(nodeName, nextMode);
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    },
+    [canToggleSort, nodeName, sortMode],
+  );
 
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
@@ -186,6 +204,7 @@ export function NodeDetailContent({
         </Text>
         <Text style={[typography.metadata, { color: colors.textSecondary }]}>
           /{node.name}
+          {canToggleSort ? ` • ${sortMode === 'postTime' ? '新帖子优先' : '新回复优先'}` : ''}
           {node.topics !== undefined ? ` • ${formatCount(node.topics)} 主题` : ''}
           {node.stars !== undefined ? ` • ${formatCount(node.stars)} 收藏` : ''}
         </Text>
@@ -309,6 +328,22 @@ export function NodeDetailContent({
             {nodeDisplayTitle}
           </Text>
           <View style={styles.embeddedActions}>
+            {canToggleSort ? (
+              <Pressable
+                hitSlop={8}
+                onPress={() =>
+                  handleSelectSortMode(sortMode === 'postTime' ? 'replyTime' : 'postTime')
+                }
+                accessibilityRole="button"
+                accessibilityLabel="切换板块排序方式"
+                style={({ pressed }) => [styles.sortChipBtn, pressed && { opacity: 0.65 }]}
+              >
+                <Ionicons name="swap-vertical-outline" size={14} color={colors.brand} />
+                <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
+                  {sortMode === 'postTime' ? '新帖子' : '新回复'}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               hitSlop={8}
               disabled={!nodeName}
@@ -343,19 +378,37 @@ export function NodeDetailContent({
     ...(Platform.OS !== 'ios'
       ? {
           headerRight: () => (
-            <Pressable
-              hitSlop={8}
-              disabled={!nodeName}
-              onPress={handleCreateTopic}
-              accessibilityRole="button"
-              accessibilityLabel="在当前版块发布新主题"
-              style={({ pressed }) => [
-                styles.headerIconBtn,
-                (pressed || !nodeName) && { opacity: 0.65 },
-              ]}
-            >
-              <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
-            </Pressable>
+            <View style={styles.embeddedActions}>
+              {canToggleSort ? (
+                <Pressable
+                  hitSlop={8}
+                  onPress={() =>
+                    handleSelectSortMode(sortMode === 'postTime' ? 'replyTime' : 'postTime')
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel="切换板块排序方式"
+                  style={({ pressed }) => [styles.sortChipBtn, pressed && { opacity: 0.65 }]}
+                >
+                  <Ionicons name="swap-vertical-outline" size={15} color={colors.brand} />
+                  <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
+                    {sortMode === 'postTime' ? '新帖子' : '新回复'}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                hitSlop={8}
+                disabled={!nodeName}
+                onPress={handleCreateTopic}
+                accessibilityRole="button"
+                accessibilityLabel="在当前版块发布新主题"
+                style={({ pressed }) => [
+                  styles.headerIconBtn,
+                  (pressed || !nodeName) && { opacity: 0.65 },
+                ]}
+              >
+                <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
+              </Pressable>
+            </View>
           ),
         }
       : {}),
@@ -364,6 +417,24 @@ export function NodeDetailContent({
   const iosCreateTopicToolbar =
     Platform.OS === 'ios' ? (
       <Stack.Toolbar placement="right">
+        {canToggleSort ? (
+          <Stack.Toolbar.Menu icon="arrow.up.arrow.down" accessibilityLabel="排序方式">
+            <Stack.Toolbar.MenuAction
+              icon="bubble.left.and.bubble.right"
+              isOn={sortMode === 'replyTime'}
+              onPress={() => handleSelectSortMode('replyTime')}
+            >
+              新回复优先
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="sparkles"
+              isOn={sortMode === 'postTime'}
+              onPress={() => handleSelectSortMode('postTime')}
+            >
+              新帖子优先
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        ) : null}
         <Stack.Toolbar.Button
           icon="square.and.pencil"
           disabled={!nodeName}
@@ -419,6 +490,13 @@ const styles = StyleSheet.create({
     height: 38,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sortChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    height: 32,
   },
   nodeBanner: {
     flexDirection: 'row',

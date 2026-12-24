@@ -36,6 +36,15 @@ import {
 import { SafeScreen } from '@/components/SafeScreen';
 import { useDuo } from '@/hooks/useDuo';
 import { resolveDefaultTabKey, useHomeTabs } from '@/store/HomeTabsProvider';
+import {
+  getNodeSortMode,
+  normalizeNodeSlugForSort,
+  setNodeSortPrefsBatch,
+  supportsNodeSortToggle,
+  useNodeSortPrefs,
+  type NodeSortMode,
+  type NodeSortPrefsMap,
+} from '@/store/nodeSortPrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 
@@ -59,6 +68,8 @@ interface DraggableTabRowProps {
   isPinned: boolean;
   isDefault: boolean;
   canRemove: boolean;
+  nodeSortMode?: NodeSortMode;
+  canToggleNodeSort?: boolean;
   positions: SharedValue<Record<string, number>>;
   activeKey: SharedValue<string | null>;
   activeStartSlot: SharedValue<number>;
@@ -68,6 +79,7 @@ interface DraggableTabRowProps {
   onSwapHaptic: () => void;
   onRemove: (key: string) => void;
   onSetDefault: (key: string) => void;
+  onToggleNodeSort?: (nodeName: string) => void;
 }
 
 function DraggableTabRow({
@@ -76,6 +88,8 @@ function DraggableTabRow({
   isPinned,
   isDefault,
   canRemove,
+  nodeSortMode = 'replyTime',
+  canToggleNodeSort = false,
   positions,
   activeKey,
   activeStartSlot,
@@ -85,6 +99,7 @@ function DraggableTabRow({
   onSwapHaptic,
   onRemove,
   onSetDefault,
+  onToggleNodeSort,
 }: DraggableTabRowProps) {
   const { colors } = useAppTheme();
 
@@ -223,10 +238,12 @@ function DraggableTabRow({
           </Text>
           <Text style={[typography.metadata, { color: colors.textTertiary }]} numberOfLines={1}>
             {isPinned
-              ? '固定频道'
-              : tab.type === 'node'
-                ? `/categories/${tab.nodeName}`
-                : '系统频道'}
+              ? '固定频道 · 全站按新回复'
+              : tab.type === 'hot'
+                ? '系统频道 · 全站按新帖子'
+                : tab.type === 'node'
+                  ? `/categories/${tab.nodeName}${canToggleNodeSort ? (nodeSortMode === 'postTime' ? ' · 新帖子优先' : ' · 新回复优先') : ''}`
+                  : '系统频道'}
           </Text>
         </View>
 
@@ -236,6 +253,40 @@ function DraggableTabRow({
           </View>
         ) : null}
       </Pressable>
+
+      {canToggleNodeSort && tab.nodeName && onToggleNodeSort ? (
+        <Pressable
+          hitSlop={6}
+          onPress={() => onToggleNodeSort(tab.nodeName!)}
+          accessibilityRole="button"
+          accessibilityLabel={`切换 ${tab.label} 排序，当前为${nodeSortMode === 'postTime' ? '新帖子优先' : '新回复优先'}`}
+          style={({ pressed }) => [
+            styles.sortPill,
+            {
+              backgroundColor:
+                nodeSortMode === 'postTime' ? `${colors.brand}18` : colors.surface2,
+              borderColor: nodeSortMode === 'postTime' ? `${colors.brand}45` : colors.divider,
+              opacity: pressed ? 0.65 : 1,
+            },
+          ]}
+        >
+          <Ionicons
+            name={nodeSortMode === 'postTime' ? 'sparkles-outline' : 'chatbubble-ellipses-outline'}
+            size={11}
+            color={nodeSortMode === 'postTime' ? colors.brand : colors.textSecondary}
+          />
+          <Text
+            style={[
+              styles.sortPillText,
+              {
+                color: nodeSortMode === 'postTime' ? colors.brand : colors.textSecondary,
+              },
+            ]}
+          >
+            {nodeSortMode === 'postTime' ? '新帖子' : '新回复'}
+          </Text>
+        </Pressable>
+      ) : null}
 
       {isPinned ? (
         <View style={styles.dragHandle} accessibilityLabel="固定顺序，不可拖动">
@@ -257,12 +308,16 @@ export default function EditTabsScreen() {
   const { isDuo } = useDuo();
   const insets = useSafeAreaInsets();
   const { tabs, defaultTabKey, saveTabs } = useHomeTabs();
+  const savedNodeSortPrefs = useNodeSortPrefs();
   const { data: allNodes = [], isLoading: isLoadingNodes } = useAllNodes();
 
   const [draftTabs, setDraftTabs] = useState<FeedTabConfig[]>(tabs);
   const [draftDefaultTabKey, setDraftDefaultTabKey] = useState<string>(() =>
     resolveDefaultTabKey(tabs, defaultTabKey),
   );
+  const [draftSortPrefs, setDraftSortPrefs] = useState<NodeSortPrefsMap>(() => ({
+    ...savedNodeSortPrefs,
+  }));
   const [searchQuery, setSearchQuery] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
@@ -375,6 +430,21 @@ export default function EditTabsScreen() {
     setDraftDefaultTabKey(key);
   }, []);
 
+  const handleToggleNodeSort = useCallback((nodeName: string) => {
+    const slug = normalizeNodeSlugForSort(nodeName);
+    if (!slug || !supportsNodeSortToggle(slug)) return;
+    void Haptics.selectionAsync();
+    setDraftSortPrefs((prev) => {
+      const next = { ...prev };
+      if (next[slug] === 'postTime') {
+        delete next[slug];
+      } else {
+        next[slug] = 'postTime';
+      }
+      return next;
+    });
+  }, []);
+
   const handleRemove = useCallback(
     (key: string) => {
       if (key === LATEST_FEED_TAB.key) return;
@@ -406,6 +476,7 @@ export default function EditTabsScreen() {
           void Haptics.selectionAsync();
           setDraftTabs(HOME_FEED_TABS);
           setDraftDefaultTabKey(DEFAULT_HOME_TAB_KEY);
+          setDraftSortPrefs({});
         },
       },
     ]);
@@ -413,6 +484,7 @@ export default function EditTabsScreen() {
 
   const handleSave = async () => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setNodeSortPrefsBatch(draftSortPrefs);
     await saveTabs(draftTabs, draftDefaultTabKey);
     router.back();
   };
@@ -472,6 +544,8 @@ export default function EditTabsScreen() {
         >
           {draftTabs.map((tab) => {
             const isPinned = tab.key === LATEST_FEED_TAB.key;
+            const canToggleSort =
+              tab.type === 'node' && supportsNodeSortToggle(tab.nodeName);
             return (
               <DraggableTabRow
                 key={tab.key}
@@ -480,6 +554,10 @@ export default function EditTabsScreen() {
                 isPinned={isPinned}
                 isDefault={tab.key === draftDefaultTabKey}
                 canRemove={!isPinned && draftTabs.length > 1}
+                canToggleNodeSort={canToggleSort}
+                nodeSortMode={
+                  tab.type === 'node' ? getNodeSortMode(tab.nodeName, draftSortPrefs) : 'replyTime'
+                }
                 positions={positions}
                 activeKey={activeKey}
                 activeStartSlot={activeStartSlot}
@@ -489,13 +567,14 @@ export default function EditTabsScreen() {
                 onSwapHaptic={handleSwapHaptic}
                 onRemove={handleRemove}
                 onSetDefault={handleSetDefault}
+                onToggleNodeSort={handleToggleNodeSort}
               />
             );
           })}
         </View>
 
         <Text style={[typography.metadata, styles.defaultHint, { color: colors.textTertiary }]}>
-          「新回复」固定在首位；点击任意标签可设为进入 App 默认页，拖动右侧排序
+          点击板块名称可设为进入 App 默认页；点击右侧「新回复 / 新帖子」可设置该板块内部排序方式
         </Text>
 
         {/* Add Tabs Section */}
@@ -666,6 +745,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     lineHeight: 16,
+  },
+  sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sortPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 14,
   },
   defaultHint: {
     paddingHorizontal: 2,

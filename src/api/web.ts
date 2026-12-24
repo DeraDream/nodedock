@@ -38,6 +38,8 @@ import {
   type DailyCheckinStatus,
   type ParsedNodeSeekPostPage,
 } from '@/api/parsers';
+import { parseMemberProfileDetail } from '@/utils/accountParsers';
+import { recordCachedMemberMeta } from '@/store/memberMetaCache';
 import type {
   EditReplyParams,
   EditTopicParams,
@@ -633,8 +635,9 @@ export const web = {
       nodeName: string,
       page = 1,
       signal?: AbortSignal,
+      sortBy: 'replyTime' | 'postTime' = 'replyTime',
     ): Promise<PaginatedResult<TopicSummary>> {
-      return web.topics.list(nodeName, page, 'replyTime', signal);
+      return web.topics.list(nodeName, page, sortBy, signal);
     },
 
     async detail(topicId: number, signal?: AbortSignal): Promise<TopicDetail> {
@@ -1046,31 +1049,82 @@ export const web = {
 
       const uid = await resolveMemberUid(usernameOrUid);
 
+      const enrichMemberFromAccountInfo = async (
+        base: Member,
+        fallbackUid?: number,
+      ): Promise<Member> => {
+        const targetUid = base.id || fallbackUid || 0;
+        let merged = base;
+        if (targetUid > 0 && (merged.rank === undefined || merged.created === undefined)) {
+          try {
+            const rawInfo = await requestNodeSeekJson<unknown>(
+              `/api/account/getInfo/${targetUid}?readme=0&signature=0`,
+              { refererPath: `/space/${targetUid}` },
+            );
+            const detail = parseMemberProfileDetail(rawInfo);
+            if (detail) {
+              rememberMemberUid(detail.username, detail.uid);
+              merged = {
+                ...merged,
+                id: detail.uid || targetUid,
+                username: detail.username || merged.username,
+                avatar: merged.avatar ?? `${DEFAULT_API_HOST}/avatar/${detail.uid || targetUid}.png`,
+                bio: detail.bio || merged.bio,
+                created: detail.created ?? merged.created,
+                rank: detail.rank ?? merged.rank,
+                coin: detail.coin ?? merged.coin,
+                stardust: detail.stardust ?? merged.stardust,
+                nPost: detail.nPost ?? merged.nPost,
+                nComment: detail.nComment ?? merged.nComment,
+                follows: detail.follows ?? merged.follows,
+                fans: detail.fans ?? merged.fans,
+              };
+            }
+          } catch {
+            // ignore account/getInfo enrichment errors
+          }
+        }
+        recordCachedMemberMeta({
+          username: merged.username,
+          uid: merged.id || targetUid || undefined,
+          rank: merged.rank,
+          created: merged.created,
+          coin: merged.coin,
+          nPost: merged.nPost,
+          nComment: merged.nComment,
+          bio: merged.bio,
+        });
+        return merged;
+      };
+
       if (isSelf) {
         try {
           const html = await requestWeb('/', { refererPath: '/' });
           const parsed = parseNodeSeekMemberFromSpaceHtml(html, session.username);
           if (parsed) {
             if (parsed.id) rememberMemberUid(parsed.username, parsed.id);
-            return parsed;
+            return await enrichMemberFromAccountInfo(parsed, session.uid ?? uid ?? undefined);
           }
         } catch {
           // fall back to session info
         }
-        return {
-          id: session.uid ?? uid ?? 0,
-          username: session.username,
-          avatar:
-            session.avatar ??
-            (session.uid ? `${DEFAULT_API_HOST}/avatar/${session.uid}.png` : undefined),
-          tagline:
-            session.rank !== undefined
-              ? `Lv.${session.rank}${session.coin !== undefined ? ` · 鸡腿 ${session.coin}` : ''}`
-              : undefined,
-          rank: session.rank,
-          coin: session.coin,
-          stardust: session.stardust,
-        };
+        return await enrichMemberFromAccountInfo(
+          {
+            id: session.uid ?? uid ?? 0,
+            username: session.username,
+            avatar:
+              session.avatar ??
+              (session.uid ? `${DEFAULT_API_HOST}/avatar/${session.uid}.png` : undefined),
+            tagline:
+              session.rank !== undefined
+                ? `Lv.${session.rank}${session.coin !== undefined ? ` · 鸡腿 ${session.coin}` : ''}`
+                : undefined,
+            rank: session.rank,
+            coin: session.coin,
+            stardust: session.stardust,
+          },
+          session.uid ?? uid ?? undefined,
+        );
       }
 
       if (uid) {
@@ -1079,22 +1133,28 @@ export const web = {
           const parsed = parseNodeSeekMemberFromSpaceHtml(html, usernameOrUid);
           if (parsed) {
             rememberMemberUid(parsed.username, parsed.id || uid);
-            return {
-              ...parsed,
-              id: parsed.id || uid,
-              avatar: parsed.avatar ?? `${DEFAULT_API_HOST}/avatar/${uid}.png`,
-            };
+            return await enrichMemberFromAccountInfo(
+              {
+                ...parsed,
+                id: parsed.id || uid,
+                avatar: parsed.avatar ?? `${DEFAULT_API_HOST}/avatar/${uid}.png`,
+              },
+              uid,
+            );
           }
         } catch {
           // fall back to synthesized Member from known uid
         }
 
-        return {
-          id: uid,
-          username: usernameOrUid,
-          avatar: `${DEFAULT_API_HOST}/avatar/${uid}.png`,
-          url: `${DEFAULT_API_HOST}/space/${uid}`,
-        };
+        return await enrichMemberFromAccountInfo(
+          {
+            id: uid,
+            username: usernameOrUid,
+            avatar: `${DEFAULT_API_HOST}/avatar/${uid}.png`,
+            url: `${DEFAULT_API_HOST}/space/${uid}`,
+          },
+          uid,
+        );
       }
 
       return {

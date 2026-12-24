@@ -39,7 +39,7 @@ const BIO_MAX = 100;
 /** 编辑资料：简介、签名、个人介绍（Readme）和头像。 */
 export default function ProfileEditScreen() {
   const { colors } = useAppTheme();
-  const { hasWebSession, webSession, accountKey } = useAuth();
+  const { hasWebSession, webSession, accountKey, updateSessionAvatar } = useAuth();
   const { data: currentMember } = useCurrentMember();
   const uid = webSession?.uid || currentMember?.id;
   const queryClient = useQueryClient();
@@ -106,6 +106,7 @@ export default function ProfileEditScreen() {
         queryClient.setQueryData<Member | undefined>(queryKeys.me(), (prev) =>
           prev ? { ...prev, avatar: refreshedAvatar } : prev,
         );
+        await updateSessionAvatar(refreshedAvatar);
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.me() });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

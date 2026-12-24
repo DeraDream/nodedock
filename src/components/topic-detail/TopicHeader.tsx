@@ -6,10 +6,12 @@ import { ActivityIndicator, Pressable, Text, View, type LayoutChangeEvent } from
 
 import type { TopicDetail } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
 import { ProBadge } from '@/components/ProBadge';
 import { RichContent } from '@/components/RichContent';
 import { RoleBadges } from '@/components/RoleBadges';
+import { UserMetaBadges } from '@/components/UserMetaBadges';
 import type { ReplyDisplayMode } from '@/theme/ThemeProvider';
 import type { AppColors, AppTypography } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
@@ -64,7 +66,19 @@ export function TopicHeader({
       <View style={styles.authorRow}>
         <Pressable
           disabled={!topic.member?.username}
-          onPress={() => onOpenMember(topic.member?.username)}
+          onPress={() => {
+            if (topic.member?.username) {
+              openMemberQuickCard({
+                username: topic.member.username,
+                uid: topic.member.id,
+                avatar: topic.member.avatar,
+                badges: topic.member.badges,
+                isPro: topic.member.isPro,
+              });
+            } else {
+              onOpenMember(topic.member?.username);
+            }
+          }}
           style={({ pressed }) => [styles.authorPressable, pressed && { opacity: 0.65 }]}
         >
           <AvatarImage
@@ -82,6 +96,21 @@ export function TopicHeader({
               <RoleBadges
                 badges={topic.member?.badges}
                 skipPro={Boolean(topic.member?.isPro)}
+              />
+              <UserMetaBadges
+                username={topic.member?.username}
+                onPressTag={() => {
+                  if (topic.member?.username) {
+                    openMemberQuickCard({
+                      username: topic.member.username,
+                      uid: topic.member.id,
+                      avatar: topic.member.avatar,
+                      badges: topic.member.badges,
+                      isPro: topic.member.isPro,
+                      focusTagEditor: true,
+                    });
+                  }
+                }}
               />
             </View>
             <Text style={[typography.metadata, { color: colors.textSecondary }]}>

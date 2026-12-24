@@ -9,6 +9,7 @@ import { AvatarImage } from '@/components/AvatarImage';
 import { HighlightedTitle } from '@/components/HighlightedTitle';
 import { ProBadge } from '@/components/ProBadge';
 import { RoleBadges } from '@/components/RoleBadges';
+import { UserMetaBadges } from '@/components/UserMetaBadges';
 import { useIsTopicRead } from '@/store/BrowsingHistoryProvider';
 import { useAppTheme, type ViewMode } from '@/theme/ThemeProvider';
 import { radius, spacing, type AppTypography } from '@/theme/tokens';
@@ -126,6 +127,7 @@ export function TopicCard({
             badges={topic.member?.badges}
             skipPro={Boolean(topic.member?.isPro)}
           />
+          <UserMetaBadges username={topic.member?.username} />
         </Pressable>
 
         {timeLabel ? (

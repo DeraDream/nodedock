@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { useMemberProfile } from '@/api';
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { MemberProfileSplit } from '@/components/member-profile/MemberProfileSplit';
 import { ProfileNavTitle } from '@/components/member-profile/ProfileNavTitle';
 import { SafeScreen } from '@/components/SafeScreen';
@@ -50,6 +51,24 @@ export default function MemberDetailScreen() {
             : {}),
         }}
       />
+      {Platform.OS === 'ios' && (member?.username || memberUsername) ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button
+            icon="tag"
+            accessibilityLabel="设置用户备注标签"
+            onPress={() =>
+              openMemberQuickCard({
+                username: member?.username || memberUsername,
+                uid: member?.id,
+                avatar: member?.avatar,
+                badges: member?.badges,
+                isPro: member?.isPro,
+                focusTagEditor: true,
+              })
+            }
+          />
+        </Stack.Toolbar>
+      ) : null}
       <MemberProfileSplit
         owner={`member:${memberUsername}`}
         username={memberUsername}

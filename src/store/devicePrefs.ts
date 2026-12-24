@@ -18,6 +18,7 @@ export interface DevicePrefs {
   silentChallengeVerify: boolean;
   imageCacheLimitMB: number;
   showPinnedTopics: boolean;
+  autoMinimizeTabBar: boolean;
 }
 
 export const IMAGE_CACHE_LIMIT_OPTIONS = [0, 200, 500, 1000] as const;
@@ -29,6 +30,7 @@ const DEFAULT_PREFS: DevicePrefs = {
   silentChallengeVerify: true,
   imageCacheLimitMB: 0,
   showPinnedTopics: true,
+  autoMinimizeTabBar: true,
 };
 
 let snapshot: DevicePrefs = DEFAULT_PREFS;
@@ -59,14 +61,16 @@ function parseCacheLimit(raw: string | null): number {
 export function loadDevicePrefs(): Promise<DevicePrefs> {
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
-    const [wifiOnly, clipboard, swipe, silent, cacheLimit, showPinned] = await Promise.all([
-      getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
-      getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
-      getPrefItem(STORAGE_KEYS.LIST_SWIPE_ACTIONS),
-      getPrefItem(STORAGE_KEYS.SILENT_CHALLENGE_VERIFY),
-      getPrefItem(STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB),
-      getPrefItem(STORAGE_KEYS.SHOW_PINNED_TOPICS),
-    ]);
+    const [wifiOnly, clipboard, swipe, silent, cacheLimit, showPinned, autoMinimize] =
+      await Promise.all([
+        getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
+        getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
+        getPrefItem(STORAGE_KEYS.LIST_SWIPE_ACTIONS),
+        getPrefItem(STORAGE_KEYS.SILENT_CHALLENGE_VERIFY),
+        getPrefItem(STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB),
+        getPrefItem(STORAGE_KEYS.SHOW_PINNED_TOPICS),
+        getPrefItem(STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR),
+      ]);
     snapshot = {
       imageWifiOnly: wifiOnly === '1',
       clipboardLinkDetect: clipboard !== '0',
@@ -74,6 +78,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       silentChallengeVerify: silent !== '0',
       imageCacheLimitMB: parseCacheLimit(cacheLimit),
       showPinnedTopics: showPinned !== '0',
+      autoMinimizeTabBar: autoMinimize !== '0',
     };
     loaded = true;
     emit();
@@ -119,6 +124,14 @@ export function setImageCacheLimitMB(limit: number): void {
 
 export function setShowPinnedTopics(enabled: boolean): void {
   update({ showPinnedTopics: enabled }, STORAGE_KEYS.SHOW_PINNED_TOPICS, enabled ? '1' : '0');
+}
+
+export function setAutoMinimizeTabBar(enabled: boolean): void {
+  update(
+    { autoMinimizeTabBar: enabled },
+    STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR,
+    enabled ? '1' : '0',
+  );
 }
 
 export function useDevicePrefs(): DevicePrefs {

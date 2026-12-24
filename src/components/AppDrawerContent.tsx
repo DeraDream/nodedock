@@ -191,6 +191,26 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
     ]);
   };
 
+  const handleSwitchAccount = () => {
+    Alert.alert(
+      '切换 NodeSeek 账号',
+      `切换账号将先退出当前账号「${displayUsername}」并清理会话 Cookie，再打开新账号登录页，确定继续吗？`,
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '切换账号',
+          style: 'destructive',
+          onPress: async () => {
+            setShowAccountSheet(false);
+            props.navigation.closeDrawer();
+            await logout();
+            router.push({ pathname: '/web-signin', params: { mode: 'switch' } });
+          },
+        },
+      ],
+    );
+  };
+
   const handleOpenProfileOrSignin = () => {
     void Haptics.selectionAsync();
     if (isAuthenticated) {
@@ -317,6 +337,7 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
           setShowAccountSheet(false);
           closeAndRun(() => router.push('/web-signin'));
         }}
+        onSwitchAccount={handleSwitchAccount}
         onLogout={handleLogout}
       />
 

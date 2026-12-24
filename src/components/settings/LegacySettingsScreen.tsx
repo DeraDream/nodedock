@@ -99,6 +99,24 @@ export function LegacySettingsScreen() {
     ]);
   };
 
+  const handleSwitchAccount = () => {
+    Alert.alert(
+      '切换 NodeSeek 账号',
+      '切换账号将先退出当前账号并清理会话 Cookie，再打开新账号登录页，确定继续吗？',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '切换账号',
+          style: 'destructive',
+          onPress: async () => {
+            await logout();
+            router.push({ pathname: '/web-signin', params: { mode: 'switch' } });
+          },
+        },
+      ],
+    );
+  };
+
   const handleDeleteAccount = () => {
     confirmDeleteAccount(
       async () => {
@@ -298,6 +316,14 @@ export function LegacySettingsScreen() {
                   </View>
                 </Pressable>
               ) : null}
+              <Pressable
+                onPress={handleSwitchAccount}
+                style={({ pressed }) => [{ paddingTop: 10, opacity: pressed ? 0.65 : 1 }]}
+              >
+                <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
+                  切换其他账号
+                </Text>
+              </Pressable>
             </View>
           ) : (
             <View style={styles.loginForm}>

@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
-import { router, Stack } from 'expo-router';
-import React, { useCallback, useRef, useState } from 'react';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,7 +20,11 @@ import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
-import { getNativeCookieHeader, syncWebViewCookies } from '@/utils/cookieBridge';
+import {
+  clearBridgedCookies,
+  getNativeCookieHeader,
+  syncWebViewCookies,
+} from '@/utils/cookieBridge';
 import { normalizeAvatarUrl } from '@/utils/format';
 import { logger } from '@/utils/logger';
 import { promptEulaConsent } from '@/utils/moderationActions';
@@ -149,14 +153,43 @@ interface WebViewHandle {
 
 export default function WebSigninScreen() {
   const { colors } = useAppTheme();
-  const { loginWithWebSession } = useAuth();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const isSwitchMode = mode === 'switch';
+  const { isAuthenticated, loginWithWebSession, logout } = useAuth();
   const { eulaAccepted, acceptEula } = useModeration();
   const insets = useSafeAreaInsets();
 
   const webViewRef = useRef<WebViewHandle | null>(null);
   const finishingRef = useRef(false);
+  const [webViewReady, setWebViewReady] = useState(() => !isSwitchMode);
   const [pageLoading, setPageLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    if (!isSwitchMode) {
+      setWebViewReady(true);
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        if (isAuthenticated) {
+          await logout();
+        } else {
+          await clearBridgedCookies('nodeseek.com');
+        }
+      } finally {
+        if (active) {
+          setWebViewReady(true);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // 仅在进入切换账号模式首帧执行一次旧 Cookie 与会话清理，避免新账号登录成功后再次触发清理
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSwitchMode]);
 
   const finalizeSession = useCallback(
     async (payload: Omit<LoginProbePayload, 'type'>) => {
@@ -291,7 +324,7 @@ export default function WebSigninScreen() {
     <SafeScreen>
       <Stack.Screen
         options={{
-          title: '登录 NodeSeek',
+          title: isSwitchMode ? '切换 NodeSeek 账号' : '登录 NodeSeek',
           headerRight: () => (
             <Pressable
               hitSlop={10}
@@ -333,34 +366,43 @@ export default function WebSigninScreen() {
       </View>
 
       <View style={[styles.webContainer, { paddingBottom: Math.max(insets.bottom, 0) }]}>
-        <WebView
-          ref={(instance) => {
-            webViewRef.current = instance;
-          }}
-          source={SIGNIN_WEBVIEW_SOURCE}
-          userAgent={WEB_USER_AGENT}
-          originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
-          // CRITICAL: Never set `cacheEnabled={false}` here! On iOS `react-native-webview` (`RNCWebViewImpl.m`),
-          // `cacheEnabled={false}` with `sharedCookiesEnabled` switches WKWebView to `WKWebsiteDataStore.nonPersistentDataStore()`,
-          // causing all login cookies to live in an ephemeral store and get destroyed as soon as WebSigninScreen closes.
-          cacheEnabled
-          sharedCookiesEnabled
-          thirdPartyCookiesEnabled
-          javaScriptEnabled
-          domStorageEnabled
-          onLoadStart={() => setPageLoading(true)}
-          onLoadEnd={() => {
-            setPageLoading(false);
-            webViewRef.current?.injectJavaScript(PROBE_NODESEEK_LOGIN_JS);
-          }}
-          onNavigationStateChange={() => {
-            webViewRef.current?.injectJavaScript(PROBE_NODESEEK_LOGIN_JS);
-          }}
-          onMessage={handleWebViewMessage}
-          onShouldStartLoadWithRequest={handleShouldStartLoad}
-          style={styles.webview}
-        />
-        {pageLoading ? (
+        {webViewReady ? (
+          <WebView
+            ref={(instance) => {
+              webViewRef.current = instance;
+            }}
+            source={SIGNIN_WEBVIEW_SOURCE}
+            userAgent={WEB_USER_AGENT}
+            originWhitelist={WEBVIEW_ORIGIN_WHITELIST}
+            // CRITICAL: Never set `cacheEnabled={false}` here! On iOS `react-native-webview` (`RNCWebViewImpl.m`),
+            // `cacheEnabled={false}` with `sharedCookiesEnabled` switches WKWebView to `WKWebsiteDataStore.nonPersistentDataStore()`,
+            // causing all login cookies to live in an ephemeral store and get destroyed as soon as WebSigninScreen closes.
+            cacheEnabled
+            sharedCookiesEnabled
+            thirdPartyCookiesEnabled
+            javaScriptEnabled
+            domStorageEnabled
+            onLoadStart={() => setPageLoading(true)}
+            onLoadEnd={() => {
+              setPageLoading(false);
+              webViewRef.current?.injectJavaScript(PROBE_NODESEEK_LOGIN_JS);
+            }}
+            onNavigationStateChange={() => {
+              webViewRef.current?.injectJavaScript(PROBE_NODESEEK_LOGIN_JS);
+            }}
+            onMessage={handleWebViewMessage}
+            onShouldStartLoadWithRequest={handleShouldStartLoad}
+            style={styles.webview}
+          />
+        ) : (
+          <View style={styles.preparingWrap}>
+            <ActivityIndicator size="small" color={colors.brand} />
+            <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+              正在清理旧账号会话...
+            </Text>
+          </View>
+        )}
+        {webViewReady && pageLoading ? (
           <View style={styles.loadingOverlay} pointerEvents="none">
             <ActivityIndicator size="small" color={colors.brand} />
           </View>
@@ -407,6 +449,12 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
+  },
+  preparingWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
   },
   loadingOverlay: {
     position: 'absolute',

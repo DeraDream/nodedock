@@ -54,6 +54,7 @@ export interface DrawerAccountSheetProps {
   onClose: () => void;
   onOpenProfile: () => void;
   onOpenSignin: () => void;
+  onSwitchAccount?: () => void;
   onLogout: () => void;
 }
 
@@ -68,6 +69,7 @@ export function DrawerAccountSheet({
   onClose,
   onOpenProfile,
   onOpenSignin,
+  onSwitchAccount,
   onLogout,
 }: DrawerAccountSheetProps) {
   return (
@@ -80,7 +82,7 @@ export function DrawerAccountSheet({
       >
         <NavigationStack
           modifiers={[
-            presentationDetents([{ height: isAuthenticated ? 340 : 230 }]),
+            presentationDetents([{ height: isAuthenticated ? 390 : 230 }]),
             presentationDragIndicator('visible'),
             tint(colors.brand),
           ]}
@@ -134,12 +136,29 @@ export function DrawerAccountSheet({
               ) : null}
 
               <Section>
-                <SettingsLinkRow
-                  title={isAuthenticated ? '重新登录 / 切换 NodeSeek 账号' : '登录 NodeSeek 账号'}
-                  systemName="person.badge.key.fill"
-                  color="blue"
-                  onPress={onOpenSignin}
-                />
+                {isAuthenticated ? (
+                  <>
+                    <SettingsLinkRow
+                      title="切换其他账号"
+                      systemName="person.2.badge.gearshape.fill"
+                      color="blue"
+                      onPress={onSwitchAccount ?? onOpenSignin}
+                    />
+                    <SettingsLinkRow
+                      title="刷新当前登录验证"
+                      systemName="checkmark.shield.fill"
+                      color="teal"
+                      onPress={onOpenSignin}
+                    />
+                  </>
+                ) : (
+                  <SettingsLinkRow
+                    title="登录 NodeSeek 账号"
+                    systemName="person.badge.key.fill"
+                    color="blue"
+                    onPress={onOpenSignin}
+                  />
+                )}
                 {isAuthenticated ? (
                   <Button
                     role="destructive"

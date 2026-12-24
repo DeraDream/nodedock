@@ -12,6 +12,7 @@ import { StyleSheet } from 'react-native';
 
 import type { ReplyMoreMenuProps } from './ReplyMoreMenu';
 
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { REPORT_REASONS } from '@/utils/moderationActions';
 
@@ -90,6 +91,23 @@ export function ReplyMoreMenu({
               label="编辑此回复"
               systemImage="pencil"
               onPress={() => onEditReply(reply, floor)}
+            />
+          ) : null}
+
+          {username ? (
+            <Button
+              label={`@${username} 资料与备注标签`}
+              systemImage="tag"
+              onPress={() =>
+                openMemberQuickCard({
+                  username,
+                  uid: reply.member.id,
+                  avatar: reply.member.avatar,
+                  badges: reply.member.badges ?? reply.badges,
+                  isPro: reply.member.isPro,
+                  focusTagEditor: true,
+                })
+              }
             />
           ) : null}
         </Section>

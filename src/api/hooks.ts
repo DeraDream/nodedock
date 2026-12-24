@@ -40,6 +40,7 @@ import {
   type TopicActionState,
 } from '@/api/web';
 import { useAuth } from '@/store/AuthProvider';
+import { useNodeSortMode } from '@/store/nodeSortPrefs';
 
 const MEMBER_COLD_START_DEFER_MS = 1_500;
 let memberColdStartReady = false;
@@ -69,8 +70,11 @@ export function useCurrentMember(options?: { deferOnColdStart?: boolean; enabled
 
 export function useTopicsFeed(feedKey: string) {
   const { isAuthenticated, isHydrated, accountKey } = useAuth();
+  const nodeName = feedKey.startsWith('node:') ? feedKey.slice(5) : null;
+  const nodeSortMode = useNodeSortMode(nodeName);
+  const sortBy = feedKey === 'hot' ? 'postTime' : feedKey === 'latest' ? 'replyTime' : nodeSortMode;
   return useInfiniteQuery({
-    ...feedOptions(feedKey, { isAuthenticated, accountKey }),
+    ...feedOptions(feedKey, { isAuthenticated, accountKey }, sortBy),
     enabled: isHydrated,
   });
 }
@@ -118,9 +122,10 @@ export function useNodeDetail(nodeName: string) {
 
 export function useNodeTopics(nodeName: string) {
   const { isAuthenticated, isHydrated } = useAuth();
+  const sortBy = useNodeSortMode(nodeName);
   return useInfiniteQuery({
-    queryKey: queryKeys.nodeTopics(nodeName, isAuthenticated),
-    queryFn: ({ pageParam, signal }) => nodes.topics(nodeName, pageParam, signal),
+    queryKey: queryKeys.nodeTopics(nodeName, isAuthenticated, sortBy),
+    queryFn: ({ pageParam, signal }) => nodes.topics(nodeName, pageParam, signal, sortBy),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: isHydrated && Boolean(nodeName),

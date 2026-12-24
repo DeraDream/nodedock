@@ -39,9 +39,13 @@ export interface MemberProfileDetail {
   bio: string;
   signature: string;
   readme: string;
+  createdAt?: string;
+  created?: number;
   rank?: number;
   coin?: number;
   stardust?: number;
+  nPost?: number;
+  nComment?: number;
   follows?: number;
   fans?: number;
 }
@@ -140,15 +144,25 @@ export function parseMemberProfileDetail(raw: unknown): MemberProfileDetail | nu
   const uid = optNumber(detail.member_id ?? detail.uid);
   const username = str(detail.member_name ?? detail.username);
   if (!uid || !username) return null;
+  const createdAtRaw = str(detail.created_at ?? detail.createdAt ?? detail.created_at_str).trim();
+  const parsedCreatedMs = createdAtRaw ? Date.parse(createdAtRaw) : Number.NaN;
+  const created =
+    Number.isFinite(parsedCreatedMs) && parsedCreatedMs > 0
+      ? Math.floor(parsedCreatedMs / 1000)
+      : optNumber(detail.created);
   return {
     uid,
     username,
     bio: str(detail.bio),
     signature: str(detail.signatureMarkdown ?? detail.signature),
     readme: str(detail.readme),
+    createdAt: createdAtRaw || undefined,
+    created,
     rank: optNumber(detail.rank),
     coin: optNumber(detail.coin),
     stardust: optNumber(detail.stardust),
+    nPost: optNumber(detail.nPost ?? detail.topics ?? detail.postCount),
+    nComment: optNumber(detail.nComment ?? detail.comments ?? detail.commentCount),
     follows: optNumber(detail.follows),
     fans: optNumber(detail.fans),
   };

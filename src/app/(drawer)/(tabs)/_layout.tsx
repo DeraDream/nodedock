@@ -3,7 +3,7 @@ import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useSegments } from 'expo-router';
 import { useDrawerProgress } from 'expo-router/drawer';
 import { NativeTabs } from 'expo-router/native-tabs';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, type ColorValue } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -14,7 +14,9 @@ import {
   syncAppBadgeCount,
 } from '@/services/backgroundNotifications';
 import { useAuth } from '@/store/AuthProvider';
+import { useDevicePrefs } from '@/store/devicePrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { emitHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { scheduleTabBarScrollSync, SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 
 const TOP_LEVEL_TAB_SEGMENTS = new Set(['index', 'nodes', 'notifications', 'me', 'search']);
@@ -40,9 +42,17 @@ export default function TabsLayout() {
   const { colors } = useAppTheme();
   const { isDuo } = useDuo();
   const { isAuthenticated } = useAuth();
+  const { autoMinimizeTabBar } = useDevicePrefs();
   const { data: myBalance } = useMyBalance();
   const segments: string[] = useSegments();
   const [isTabBarHidden, setIsTabBarHidden] = useState(false);
+
+  const isOnHomeRoot =
+    segments[1] === '(tabs)' &&
+    segments[2] === '(home)' &&
+    (!segments[3] || segments[3] === 'index');
+  const isOnHomeRootRef = useRef(isOnHomeRoot);
+  isOnHomeRootRef.current = isOnHomeRoot;
 
   const unreadCount = isAuthenticated ? (myBalance?.unreadNotifications ?? 0) : 0;
   const unreadBadge =
@@ -68,9 +78,9 @@ export default function TabsLayout() {
   const routeSignature = segments.join('/');
   const isTabsActive = segments[1] === '(tabs)';
   useEffect(() => {
-    if (!isTabsActive || isTabBarHidden) return;
+    if (!isTabsActive || isTabBarHidden || !autoMinimizeTabBar) return;
     scheduleTabBarScrollSync({ force: true });
-  }, [isTabsActive, isTabBarHidden, routeSignature]);
+  }, [autoMinimizeTabBar, isTabsActive, isTabBarHidden, routeSignature]);
 
   const inactiveColor = colors.isDark ? '#6E7176' : '#A6AAB2';
   const activeColor = colors.brand;
@@ -103,7 +113,9 @@ export default function TabsLayout() {
     >
       <NativeTabs
       hidden={isTabBarHidden}
-      minimizeBehavior={SUPPORTS_TAB_BAR_MINIMIZE ? 'onScrollDown' : undefined}
+      minimizeBehavior={
+        SUPPORTS_TAB_BAR_MINIMIZE ? (autoMinimizeTabBar ? 'onScrollDown' : 'never') : undefined
+      }
       labelVisibilityMode="labeled"
       tintColor={activeColor}
       backgroundColor={useLiquidGlass ? undefined : colors.tabBarBg}
@@ -117,7 +129,17 @@ export default function TabsLayout() {
         selected: { color: activeColor, fontSize: 10, fontWeight: '500' },
       }}
     >
-      <NativeTabs.Trigger name="(home)" contentStyle={contentStyle}>
+      <NativeTabs.Trigger
+        name="(home)"
+        contentStyle={contentStyle}
+        listeners={{
+          tabPress: () => {
+            if (isOnHomeRootRef.current) {
+              emitHomeTabRetap();
+            }
+          },
+        }}
+      >
         <NativeTabs.Trigger.Label>首页</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
           renderingMode="template"
