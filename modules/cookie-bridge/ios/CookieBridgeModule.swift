@@ -3506,6 +3506,10 @@ private final class NSAvatarSvgResolver: NSObject {
     let pngURL = dir.appendingPathComponent("avatar-\(hash).png")
     let bitmapMarkerURL = dir.appendingPathComponent("avatar-\(hash).bitmap")
 
+    if let localOverrideURL = NSLaunchAccountAvatarStore.resolveActiveLocalUploadedAvatarURL(forAvatarUrlString: key) {
+      return ["kind": "svg", "uri": localOverrideURL.absoluteString]
+    }
+
     if FileManager.default.fileExists(atPath: pngURL.path),
        let attrs = try? FileManager.default.attributesOfItem(atPath: pngURL.path),
        let fileSize = attrs[.size] as? Int,
@@ -4196,14 +4200,87 @@ private actor NSLaunchAccountAvatarStore {
   private static let localOverrideUserKey = "__ns2_launch_avatar_local_user"
   /// NodeSeek `/avatar/{uid}.png` 受 Cloudflare 边缘缓存（忽略 `?v=` 查询串，缓存数小时）影响；
   /// 用户在 App 内刚上传新头像后，12 小时内优先保持刚上传的本地高清 PNG，不被 CDN 旧图覆盖。
-  private static let localUploadProtectionDuration: TimeInterval = 12 * 3600
+  private static let localUploadProtectionDuration: TimeInterval = 24 * 3600
   /// 即使头像 URL 未变（NodeSeek 头像固定为 `/avatar/{uid}.png`），间隔超过 10 分钟的启动也会发一次条件更新检测网页端换头像
   private static let backgroundRevalidateInterval: TimeInterval = 10 * 60
 
+  private static var uploadedAvatarsDirURL: URL {
+    let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return appSupport.appendingPathComponent("nodedock-uploaded-avatars", isDirectory: true)
+  }
+
   private static var avatarFileURL: URL {
+    let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    if !FileManager.default.fileExists(atPath: appSupport.path) {
+      try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+    }
+    return appSupport.appendingPathComponent("ns2-launch-account-avatar.png")
+  }
+
+  private static var legacyCachesAvatarFileURL: URL {
     let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
     return caches.appendingPathComponent("ns2-launch-account-avatar.png")
+  }
+
+  nonisolated static func extractAvatarUid(from urlString: String) -> Int? {
+    if let range = urlString.range(of: #"/avatar/(\d+)\.png"#, options: .regularExpression) {
+      let sub = String(urlString[range])
+      let digits = sub.filter(\.isNumber)
+      if let uid = Int(digits), uid > 0 { return uid }
+    }
+    if let range = urlString.range(of: #"avatar-(\d+)-\d+\.png"#, options: .regularExpression) {
+      let sub = String(urlString[range])
+      let parts = sub.split(separator: "-")
+      if parts.count >= 3, let uid = Int(parts[1]), uid > 0 { return uid }
+    }
+    return nil
+  }
+
+  /// 动态基于当前沙盒容器的 `Application Support/nodedock-uploaded-avatars/` 查找保护期内的新上传头像。
+  /// 严禁依赖跨版本可能失效的旧容器 UUID 绝对路径。
+  nonisolated static func resolveActiveLocalUploadedAvatarURL(
+    forUid targetUid: Int? = nil,
+    nowSec: TimeInterval = Date().timeIntervalSince1970
+  ) -> URL? {
+    let dir = uploadedAvatarsDirURL
+    guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+      return nil
+    }
+    var bestURL: URL? = nil
+    var bestStampMs: Int64 = 0
+
+    for file in files {
+      let name = file.lastPathComponent
+      guard name.hasPrefix("avatar-"), name.hasSuffix(".png") else { continue }
+      let stem = String(name.dropLast(4))
+      let parts = stem.split(separator: "-")
+      guard parts.count == 3,
+            let fileUid = Int(parts[1]),
+            let stampMs = Int64(parts[2]) else {
+        continue
+      }
+      if let targetUid, fileUid != targetUid {
+        continue
+      }
+      let ageSec = nowSec - (TimeInterval(stampMs) / 1000.0)
+      if ageSec > localUploadProtectionDuration {
+        try? FileManager.default.removeItem(at: file)
+        continue
+      }
+      if stampMs >= bestStampMs {
+        bestStampMs = stampMs
+        bestURL = file
+      }
+    }
+    return bestURL
+  }
+
+  nonisolated static func resolveActiveLocalUploadedAvatarURL(forAvatarUrlString urlString: String) -> URL? {
+    guard let uid = extractAvatarUid(from: urlString) else { return nil }
+    return resolveActiveLocalUploadedAvatarURL(forUid: uid)
   }
 
   nonisolated static func loadCachedSnapshot() -> (username: String?, avatar: UIImage?) {
@@ -4211,10 +4288,22 @@ private actor NSLaunchAccountAvatarStore {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let username = (rawName?.isEmpty == false) ? rawName : nil
     var image: UIImage? = nil
-    if username != nil,
-       FileManager.default.fileExists(atPath: avatarFileURL.path),
-       let data = try? Data(contentsOf: avatarFileURL) {
-      image = UIImage(data: data)
+    if username != nil {
+      if let activeOverride = resolveActiveLocalUploadedAvatarURL(),
+         let data = try? Data(contentsOf: activeOverride),
+         let img = UIImage(data: data) {
+        image = img
+        if !FileManager.default.fileExists(atPath: avatarFileURL.path) {
+          try? data.write(to: avatarFileURL, options: .atomic)
+        }
+      } else if FileManager.default.fileExists(atPath: avatarFileURL.path),
+                let data = try? Data(contentsOf: avatarFileURL) {
+        image = UIImage(data: data)
+      } else if FileManager.default.fileExists(atPath: legacyCachesAvatarFileURL.path),
+                let data = try? Data(contentsOf: legacyCachesAvatarFileURL) {
+        image = UIImage(data: data)
+        try? data.write(to: avatarFileURL, options: .atomic)
+      }
     }
     return (username, image)
   }
@@ -4229,9 +4318,7 @@ private actor NSLaunchAccountAvatarStore {
       )
     }
 
-    let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-      ?? FileManager.default.temporaryDirectory
-    let dir = appSupport.appendingPathComponent("nodedock-uploaded-avatars", isDirectory: true)
+    let dir = Self.uploadedAvatarsDirURL
     if !FileManager.default.fileExists(atPath: dir.path) {
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
@@ -4242,17 +4329,18 @@ private actor NSLaunchAccountAvatarStore {
       }
     }
 
-    let stamp = Int(Date().timeIntervalSince1970 * 1000)
+    let stamp = Int64(Date().timeIntervalSince1970 * 1000)
     let persistedURL = dir.appendingPathComponent("avatar-\(uid)-\(stamp).png")
     try pngData.write(to: persistedURL, options: .atomic)
     try pngData.write(to: Self.avatarFileURL, options: .atomic)
 
+    let canonicalVersionedUrl = "https://www.nodeseek.com/avatar/\(uid).png?v=\(stamp)"
     let now = Date().timeIntervalSince1970
     if !cleanName.isEmpty {
       UserDefaults.standard.set(cleanName, forKey: Self.usernameKey)
       UserDefaults.standard.set(cleanName.lowercased(), forKey: Self.localOverrideUserKey)
     }
-    UserDefaults.standard.set(persistedURL.absoluteString, forKey: Self.avatarUrlKey)
+    UserDefaults.standard.set(canonicalVersionedUrl, forKey: Self.avatarUrlKey)
     UserDefaults.standard.set(now, forKey: Self.avatarCheckedAtKey)
     UserDefaults.standard.set(now + Self.localUploadProtectionDuration, forKey: Self.localOverrideUntilKey)
     UserDefaults.standard.removeObject(forKey: Self.avatarEtagKey)
@@ -4280,6 +4368,8 @@ private actor NSLaunchAccountAvatarStore {
       UserDefaults.standard.removeObject(forKey: Self.localOverrideUntilKey)
       UserDefaults.standard.removeObject(forKey: Self.localOverrideUserKey)
       try? FileManager.default.removeItem(at: Self.avatarFileURL)
+      try? FileManager.default.removeItem(at: Self.legacyCachesAvatarFileURL)
+      try? FileManager.default.removeItem(at: Self.uploadedAvatarsDirURL)
       await MainActor.run {
         NSLaunchAuroraWindowManager.shared.updateLiveAccount(username: nil, avatar: nil)
       }
@@ -4296,24 +4386,25 @@ private actor NSLaunchAccountAvatarStore {
     }
 
     let cleanUrl = avatarUrlString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    guard !cleanUrl.isEmpty, let remoteURL = URL(string: cleanUrl) else { return }
+    guard !cleanUrl.isEmpty else { return }
 
-    // 若传入的是刚上传持久化的本地 `file://` 头像地址，直接用本地文件写入启动缓存，绕过 Cloudflare CDN 旧图缓存
-    if remoteURL.isFileURL {
-      if let localData = try? Data(contentsOf: remoteURL),
-         let localImg = UIImage(data: localData),
-         localImg.size.width > 1 {
-        try? localData.write(to: Self.avatarFileURL, options: .atomic)
-        UserDefaults.standard.set(cleanUrl, forKey: Self.avatarUrlKey)
-        await MainActor.run {
-          NSLaunchAuroraWindowManager.shared.updateLiveAccount(
-            username: cleanName,
-            avatar: localImg
-          )
-        }
+    // 优先检查当前沙盒容器 `Application Support/nodedock-uploaded-avatars/` 下是否有 24 小时内新上传的头像
+    let targetUid = Self.extractAvatarUid(from: cleanUrl)
+    if let activeLocalURL = Self.resolveActiveLocalUploadedAvatarURL(forUid: targetUid),
+       let localData = try? Data(contentsOf: activeLocalURL),
+       let localImg = UIImage(data: localData),
+       localImg.size.width > 1 {
+      try? localData.write(to: Self.avatarFileURL, options: .atomic)
+      await MainActor.run {
+        NSLaunchAuroraWindowManager.shared.updateLiveAccount(
+          username: cleanName,
+          avatar: localImg
+        )
       }
       return
     }
+
+    guard let remoteURL = URL(string: cleanUrl), !remoteURL.isFileURL else { return }
 
     let prevUrl = UserDefaults.standard.string(forKey: Self.avatarUrlKey) ?? ""
     let lastCheckedAt = UserDefaults.standard.double(forKey: Self.avatarCheckedAtKey)

@@ -26,10 +26,7 @@ import { useAuth } from '@/store/AuthProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { nativeCommitUploadedAvatar } from '@/utils/cookieBridge';
-import {
-  clearResolvedAvatarCache,
-  registerLocalUploadedAvatar,
-} from '@/utils/nodeseekImage';
+import { clearResolvedAvatarCache } from '@/utils/nodeseekImage';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 interface Draft {
@@ -107,11 +104,9 @@ export default function ProfileEditScreen() {
       setAvatarVersion(stamp);
       if (uid) {
         const username = webSession?.username || currentMember?.username || '';
-        const localCommittedUri = await nativeCommitUploadedAvatar(username, uid, asset.uri);
-        if (localCommittedUri) {
-          await registerLocalUploadedAvatar(uid, localCommittedUri);
-        }
-        const refreshedAvatar = localCommittedUri ?? `${memberAvatarUrl(uid)}?v=${stamp}`;
+        await nativeCommitUploadedAvatar(username, uid, asset.uri);
+        await clearResolvedAvatarCache();
+        const refreshedAvatar = `${memberAvatarUrl(uid)}?v=${stamp}`;
         queryClient.setQueryData<Member | undefined>(queryKeys.me(), (prev) =>
           prev ? { ...prev, avatar: refreshedAvatar } : prev,
         );

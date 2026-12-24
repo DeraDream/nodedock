@@ -1,5 +1,8 @@
 import { parseNodeSeekMemberFromSpaceHtml } from '@/api/parsers';
-import { preserveVersionedAvatarUrl } from '@/utils/memberProfilePolicy';
+import {
+  preserveVersionedAvatarUrl,
+  sanitizePersistedSessionAvatarUrl,
+} from '@/utils/memberProfilePolicy';
 import { resolveAuthorBadgeVisual } from '@/utils/roleBadges';
 import {
   formatJoinDays,
@@ -44,10 +47,18 @@ describe('Issue #7: preserveVersionedAvatarUrl', () => {
     ).toBe('https://www.nodeseek.com/avatar/99999.png');
 
     const now = 1_766_546_500_000;
-    const localFile = `file:///var/mobile/Application%20Support/nodedock-uploaded-avatars/avatar-10539-${now - 60_000}.png`;
+    const stamp = now - 60_000;
+    const staleContainerLocalFile = `file:///var/mobile/Containers/Data/Application/OLD-UUID/Library/Application%20Support/nodedock-uploaded-avatars/avatar-10539-${stamp}.png`;
+    expect(sanitizePersistedSessionAvatarUrl(staleContainerLocalFile)).toBe(
+      `https://www.nodeseek.com/avatar/10539.png?v=${stamp}`,
+    );
     expect(
-      preserveVersionedAvatarUrl(localFile, 'https://www.nodeseek.com/avatar/10539.png', now),
-    ).toBe(localFile);
+      preserveVersionedAvatarUrl(
+        staleContainerLocalFile,
+        'https://www.nodeseek.com/avatar/10539.png',
+        now,
+      ),
+    ).toBe(`https://www.nodeseek.com/avatar/10539.png?v=${stamp}`);
   });
 });
 

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { sanitizePersistedSessionAvatarUrl } from '@/utils/memberProfilePolicy';
 import {
   buildNodeSeekImageSource,
   dropLocalUploadedAvatarForUri,
@@ -34,7 +35,7 @@ interface AvatarAsyncState {
 }
 
 export function AvatarImage({
-  uri,
+  uri: rawUri,
   style,
   fallbackStyle,
   iconSize = 14,
@@ -43,6 +44,7 @@ export function AvatarImage({
   contentFit = 'cover',
   transition = 140,
 }: AvatarImageProps) {
+  const uri = rawUri ? sanitizePersistedSessionAvatarUrl(rawUri) : rawUri;
   const { colors } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
   const stateKey = `${uri ?? ''}@${cookieVersion}`;

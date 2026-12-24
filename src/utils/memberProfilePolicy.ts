@@ -33,30 +33,41 @@ export function shouldFetchCurrentMemberForHome(localAvatar?: string): boolean {
  * 若当前会话头像带有换头像后的时间戳版本号（`?v=...`），而后续页面观测到同路径无版本号头像（`/avatar/{uid}.png`），
  * 保留带版本号的 URL，防止旧缓存头像回退覆盖新头像。
  */
-const LOCAL_AVATAR_PROTECTION_MS = 12 * 60 * 60 * 1000;
+const LOCAL_AVATAR_PROTECTION_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 将历史遗留的沙盒绝对路径 `file:///.../avatar-{uid}-{stamp}.png` 自愈还原为标准线上带版本号地址
+ * `https://www.nodeseek.com/avatar/{uid}.png?v={stamp}`，由原生层基于当前容器路径动态映射本地覆盖文件，
+ * 彻底避免重装/更新 App 后 iOS 数据容器 UUID 变更导致 `file://` 路径失效。
+ */
+export function sanitizePersistedSessionAvatarUrl(rawAvatar?: string): string | undefined {
+  if (!rawAvatar) return rawAvatar;
+  if (rawAvatar.startsWith('file:')) {
+    const m = rawAvatar.match(/avatar-(\d+)-(\d+)\.png$/i);
+    if (m) {
+      return `https://www.nodeseek.com/avatar/${m[1]}.png?v=${m[2]}`;
+    }
+  }
+  return rawAvatar;
+}
 
 export function preserveVersionedAvatarUrl(
   prevAvatar?: string,
   observedAvatar?: string,
   nowMs = Date.now(),
 ): string | undefined {
-  if (!observedAvatar) return prevAvatar;
-  if (!prevAvatar) return observedAvatar;
+  const normalizedPrev = sanitizePersistedSessionAvatarUrl(prevAvatar);
+  if (!observedAvatar) return normalizedPrev;
+  if (!normalizedPrev) return observedAvatar;
 
-  if (prevAvatar.startsWith('file:')) {
-    const localMatch = prevAvatar.match(/avatar-(\d+)-(\d+)\.png$/i);
-    const remoteMatch = observedAvatar.match(/\/avatar\/(\d+)\.png(?:$|[?#])/i);
-    if (localMatch && remoteMatch && localMatch[1] === remoteMatch[1]) {
-      const stamp = Number(localMatch[2]);
-      if (Number.isFinite(stamp) && nowMs - stamp < LOCAL_AVATAR_PROTECTION_MS) {
-        return prevAvatar;
-      }
-    }
+  const vMatch = normalizedPrev.match(/[?&]v=(\d+)/);
+  if (!vMatch) return observedAvatar;
+  const stamp = Number(vMatch[1]);
+  if (Number.isFinite(stamp) && stamp > 1_000_000_000_000 && nowMs - stamp >= LOCAL_AVATAR_PROTECTION_MS) {
     return observedAvatar;
   }
 
-  if (!prevAvatar.includes('?v=')) return observedAvatar;
-  const prevBase = prevAvatar.split('?')[0];
+  const prevBase = normalizedPrev.split('?')[0];
   const observedBase = observedAvatar.split('?')[0];
-  return prevBase === observedBase ? prevAvatar : observedAvatar;
+  return prevBase === observedBase ? normalizedPrev : observedAvatar;
 }

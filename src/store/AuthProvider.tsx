@@ -31,7 +31,10 @@ import { clearHomeSnapshot } from '@/utils/homeSnapshotCache';
 import { clearUserListsSnapshot } from '@/utils/userListsSnapshotCache';
 import { logger } from '@/utils/logger';
 import { syncNativeLaunchAccount } from '@/utils/cookieBridge';
-import { preserveVersionedAvatarUrl } from '@/utils/memberProfilePolicy';
+import {
+  preserveVersionedAvatarUrl,
+  sanitizePersistedSessionAvatarUrl,
+} from '@/utils/memberProfilePolicy';
 import { refreshNodeSeekCookieCache } from '@/utils/nodeseekImage';
 import { toastError } from '@/utils/toast';
 
@@ -224,7 +227,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         let parsedWebSession: WebSession | null = null;
         if (savedWebJson) {
           try {
-            parsedWebSession = JSON.parse(savedWebJson) as WebSession;
+            const rawSession = JSON.parse(savedWebJson) as WebSession;
+            parsedWebSession = {
+              ...rawSession,
+              avatar: sanitizePersistedSessionAvatarUrl(rawSession.avatar),
+            };
           } catch (err) {
             logger.warn('[AuthProvider] Corrupted webSession JSON in SecureStore:', err);
             parsedWebSession = null;
@@ -316,7 +323,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateSessionAvatar = useCallback(
     async (avatarUrl: string) => {
-      const trimmed = avatarUrl.trim();
+      const trimmed = sanitizePersistedSessionAvatarUrl(avatarUrl.trim()) ?? '';
       if (!trimmed) return;
       const current = webSessionRef.current;
       if (current) {
