@@ -32,6 +32,7 @@ interface FloorJumpOptions {
   topOffset?: number;
   flashHighlightReply: (replyId: number) => void;
   promptFloor: (options: { onSubmit: (floor: number) => void }) => void;
+  onPrepareJump?: (floor: number) => void;
 }
 
 /**
@@ -64,6 +65,7 @@ export function useFloorJump({
   topOffset = 12,
   flashHighlightReply,
   promptFloor,
+  onPrepareJump,
 }: FloorJumpOptions) {
   const pendingJumpRef = useRef<PendingJump | null>(null);
   const lastFetchAtRef = useRef(0);
@@ -326,6 +328,7 @@ export function useFloorJump({
 
   const requestJumpToFloor = useCallback(
     (floor: number, reason: JumpReason) => {
+      onPrepareJump?.(floor);
       clearSnapTimers();
       if (requestFrameRef.current !== null) {
         cancelAnimationFrame(requestFrameRef.current);
@@ -337,7 +340,7 @@ export function useFloorJump({
         resolvePendingJump();
       });
     },
-    [clearSnapTimers, resolvePendingJump],
+    [clearSnapTimers, resolvePendingJump, onPrepareJump],
   );
 
   /** 取消正在进行的跳转（已发出的那一页请求会照常完成）。 */

@@ -1,4 +1,5 @@
-import { stripHtml, type Reply } from '@/api';
+import { stripHtml } from '@/api/parsers';
+import type { Reply } from '@/api/types';
 import { buildReplyQuotesMap, type QuotedReply } from '@/utils/replyQuotes';
 
 const MD_LEADING_QUOTE_MENTION =

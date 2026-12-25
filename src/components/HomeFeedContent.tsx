@@ -5,21 +5,14 @@ import { useVerticalBarEdgeIOS } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import {
-  Tabs,
-  useHeaderScrollY,
-  type TabBarRenderProps,
-} from 'react-native-collapsible-tab';
-import Animated, {
-  Extrapolation,
-  interpolate,
-  useAnimatedStyle,
-} from 'react-native-reanimated';
+import { Tabs, useHeaderScrollY, type TabBarRenderProps } from 'react-native-collapsible-tab';
+import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCurrentMember, type TopicSummary } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { FeedTabPanel } from '@/components/FeedTabPanel';
+import { HomeListActionProvider } from '@/components/HomeListActionProvider';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { HotTopicsHeader } from '@/components/HotTopicsHeader';
 import { LiquidGlassTabBar } from '@/components/LiquidGlassTabBar';
@@ -253,7 +246,9 @@ export function HomeFeedContent({
 
   if (isSplitPrimary) {
     return (
-      <View style={[styles.splitContainer, { backgroundColor: colors.canvas }]}>{feedBody}</View>
+      <View style={[styles.splitContainer, { backgroundColor: colors.canvas }]}>
+        <HomeListActionProvider>{feedBody}</HomeListActionProvider>
+      </View>
     );
   }
 
@@ -262,7 +257,7 @@ export function HomeFeedContent({
       <Stack.Screen options={screenOptions} />
       <View style={{ height: insets.top, backgroundColor: colors.card }} />
       <OfflineBanner />
-      {feedBody}
+      <HomeListActionProvider>{feedBody}</HomeListActionProvider>
     </SafeScreen>
   );
 }

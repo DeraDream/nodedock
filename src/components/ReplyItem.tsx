@@ -35,6 +35,8 @@ interface ReplyItemProps {
   thanksCount?: number;
   quotedReplies?: QuotedReply[];
   threadRow?: ReplyThreadRow;
+  pendingReplyCount?: number;
+  onShowPendingReplies?: () => void;
   onToggleThreadCollapse?: (replyId: number) => void;
   isHighlighted?: boolean;
   onPressQuotedReply?: (quoted: QuotedReply) => void;
@@ -88,6 +90,8 @@ function ReplyItemBody({
   thanksCount,
   quotedReplies,
   threadRow,
+  pendingReplyCount = 0,
+  onShowPendingReplies,
   onToggleThreadCollapse,
   isHighlighted = false,
   onPressQuotedReply,
@@ -102,7 +106,8 @@ function ReplyItemBody({
   onReportReply,
   onBlockAuthor,
 }: ReplyItemProps) {
-  const { colors, accentColor, typography } = useAppTheme();
+  const { colors, accentColor, typography, viewMode } = useAppTheme();
+  const isCard = viewMode === 'card';
   const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
   const displayThanks = thanksCount ?? reply.thanks ?? 0;
   const isAnyThanked = isThanked || isUpvoted || isChickenLegged;
@@ -159,7 +164,7 @@ function ReplyItemBody({
             paddingLeft: avatarLeft,
             paddingRight: 14,
             backgroundColor: isHighlighted ? `${colors.brand}14` : colors.card,
-            borderBottomWidth: threadRow.isTreeEnd ? StyleSheet.hairlineWidth : 0,
+            borderBottomWidth: !isCard && threadRow.isTreeEnd ? StyleSheet.hairlineWidth : 0,
             borderBottomColor: colors.divider,
           },
         ]}
@@ -269,10 +274,7 @@ function ReplyItemBody({
                   onPressMember(reply.member.username);
                 }
               }}
-              style={({ pressed }) => [
-                styles.authorTrigger,
-                pressed ? { opacity: 0.65 } : null,
-              ]}
+              style={({ pressed }) => [styles.authorTrigger, pressed ? { opacity: 0.65 } : null]}
             >
               <Text
                 style={[typography.username, { color: colors.textPrimary }]}
@@ -294,7 +296,10 @@ function ReplyItemBody({
 
             {isOp ? (
               <View style={[styles.threadOpBadge, { backgroundColor: `${colors.brand}1E` }]}>
-                <Text style={[styles.threadOpText, { color: colors.brand }]} maxFontSizeMultiplier={1.35}>
+                <Text
+                  style={[styles.threadOpText, { color: colors.brand }]}
+                  maxFontSizeMultiplier={1.35}
+                >
                   楼主
                 </Text>
               </View>
@@ -312,7 +317,10 @@ function ReplyItemBody({
                 ) : (
                   <Ionicons name="pin" size={10} color={pinColor} style={styles.pinReplyIcon} />
                 )}
-                <Text style={[styles.pinReplyText, { color: pinColor }]} maxFontSizeMultiplier={1.3}>
+                <Text
+                  style={[styles.pinReplyText, { color: pinColor }]}
+                  maxFontSizeMultiplier={1.3}
+                >
                   置顶
                 </Text>
               </View>
@@ -464,15 +472,28 @@ function ReplyItemBody({
           ) : null}
         </View>
 
+        {/* Use the existing tree-end bottom padding: arrivals never add layout height. */}
+        {threadRow.isTreeEnd && pendingReplyCount > 0 && onShowPendingReplies ? (
+          <Pressable
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel={`展开新增的 ${pendingReplyCount} 条回复`}
+            onPress={onShowPendingReplies}
+            style={styles.pendingThreadReplies}
+          >
+            <Text style={[styles.pendingThreadRepliesText, { color: colors.brand }]}>
+              新增 {pendingReplyCount} 条回复 · 点击展开
+            </Text>
+          </Pressable>
+        ) : null}
+
         {/* Reddit [-]/[+] collapse toggle sitting right over the spine gap */}
         {threadRow.hasChildren ? (
           <Pressable
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={
-              threadRow.isCollapsed
-                ? `展开 ${threadRow.descendantCount} 条回复`
-                : '折叠子回复'
+              threadRow.isCollapsed ? `展开 ${threadRow.descendantCount} 条回复` : '折叠子回复'
             }
             onPress={() => {
               void Haptics.selectionAsync();
@@ -505,6 +526,7 @@ function ReplyItemBody({
         {
           backgroundColor: isHighlighted ? `${colors.brand}14` : colors.card,
           borderBottomColor: colors.divider,
+          borderBottomWidth: isCard ? 0 : StyleSheet.hairlineWidth,
         },
       ]}
     >
@@ -521,10 +543,7 @@ function ReplyItemBody({
                 onPressMember(reply.member.username);
               }
             }}
-            style={({ pressed }) => [
-              styles.authorTrigger,
-              pressed ? { opacity: 0.65 } : null,
-            ]}
+            style={({ pressed }) => [styles.authorTrigger, pressed ? { opacity: 0.65 } : null]}
           >
             <AvatarImage
               uri={reply.member.avatar}
@@ -917,6 +936,15 @@ const styles = StyleSheet.create({
     lineHeight: 12,
   },
   quotedFloor: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  pendingThreadReplies: {
+    position: 'absolute',
+    right: 14,
+    bottom: 0,
+  },
+  pendingThreadRepliesText: {
     fontSize: 11,
     lineHeight: 14,
   },

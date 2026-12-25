@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import type { LegendListRef } from '@legendapp/list/react-native';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet } from 'react-native';
@@ -13,8 +13,8 @@ import { AdjacentFeedPrefetch } from '@/components/AdjacentFeedPrefetch';
 import { EmptyState } from '@/components/EmptyState';
 import { renderFeedScrollView } from '@/components/FeedScrollView';
 import { FeedUpdatesBanner } from '@/components/FeedUpdatesBanner';
+import { useHomeListActionController } from '@/components/HomeListActionProvider';
 import { ListFooter } from '@/components/ListFooter';
-import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useFeedUpdateCheck } from '@/hooks/useFeedUpdateCheck';
@@ -24,15 +24,14 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useDevicePrefs } from '@/store/devicePrefs';
 import { useModeration } from '@/store/ModerationProvider';
 import { filterTopicList } from '@/utils/topicListFilter';
-import {
-  isChallengeRequiredError,
-  openChallengeVerificationPage,
-} from '@/utils/challengeRecovery';
+import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { subscribeHomeTabRetap } from '@/utils/homeTabRetapBus';
-import { extractQueryDataIds } from '@/utils/refreshResult';
+import { performHomeListAction } from '@/utils/homeListAction';
+import { countFeedUpdates } from '@/utils/feedUpdates';
 import { ensureTabBarScrollViewBound } from '@/utils/tabBarScrollSync';
+import { toastInfo, toastSuccess } from '@/utils/toast';
 
 /** 非热门 Tab 下拉刷新时，联动刷新顶部「今日热议」的最小冷却间隔，避免连续下拉触发限流 */
 const HOT_PULL_REFRESH_COOLDOWN_MS = 30 * 1000;
@@ -54,6 +53,7 @@ export function FeedTabPanel({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const isTabFocused = useIsTabFocused(feedKey);
+  const isScreenFocused = useIsFocused();
   const currentTabScrollY = useCurrentTabScrollY();
 
   const listRef = useRef<LegendListRef>(null);
@@ -72,8 +72,22 @@ export function FeedTabPanel({
 
   const ready = Boolean(data) && !error && !isFetching;
 
+  const visibleTopics = useCallback(
+    (feed: typeof data) =>
+      filterTopicList(feed?.pages.flatMap((page) => page.items) ?? [], {
+        isTopicHidden,
+        isUserBlocked,
+        isTitleBlocked,
+        showPinnedTopics,
+      }),
+    [isTopicHidden, isUserBlocked, isTitleBlocked, showPinnedTopics],
+  );
+  const topics = useMemo(() => visibleTopics(data), [data, visibleTopics]);
+  const updatedCount = useRef(0);
+
   const handleRefresh = useCallback(async () => {
-    const tasks: Promise<unknown>[] = [refetch()];
+    // Keep the active query's sort preset; today's trending list is not part of the count.
+    const feedRequest = refetch();
 
     const trendingKey = queryKeys.trending(10);
     const trendingState = queryClient.getQueryState(trendingKey);
@@ -82,28 +96,43 @@ export function FeedTabPanel({
       trendingState?.status === 'success' &&
       Date.now() - trendingState.dataUpdatedAt < HOT_PULL_REFRESH_COOLDOWN_MS;
 
-    if (!isFetching && !isCoolingDown) {
-      tasks.push(queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' }));
+    const [feedResult] = await Promise.allSettled([
+      feedRequest,
+      !isFetching && !isCoolingDown
+        ? queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' })
+        : undefined,
+    ]);
+    if (feedResult.status === 'fulfilled' && feedResult.value.isSuccess) {
+      updatedCount.current = countFeedUpdates(topics, visibleTopics(feedResult.value.data)).total;
     }
-
-    const [feedResult] = await Promise.allSettled(tasks);
     return feedResult;
-  }, [queryClient, refetch]);
+  }, [queryClient, refetch, topics, visibleTopics]);
 
-  const { refreshControl, refreshing, feedback, clearFeedback, triggerRefresh } = usePullToRefresh({
+  const {
+    refreshControl,
+    refreshing,
+    feedback,
+    clearFeedback,
+    onRefresh: refreshCurrentList,
+  } = usePullToRefresh({
     onRefresh: handleRefresh,
-    getItemIds: () => extractQueryDataIds(data),
+    // Button refresh must expose the actual native pull-to-refresh animation too.
+    hideIosNativeSpinner: false,
   });
 
-  const topics = useMemo<TopicSummary[]>(() => {
-    const all = data?.pages.flatMap((p) => p.items) ?? [];
-    return filterTopicList(all, {
-      isTopicHidden,
-      isUserBlocked,
-      isTitleBlocked,
-      showPinnedTopics,
-    });
-  }, [data, isTopicHidden, isUserBlocked, isTitleBlocked, showPinnedTopics]);
+  useEffect(() => {
+    if (!feedback) return;
+    if (isTabFocused && isScreenFocused) {
+      const count = updatedCount.current;
+      if (count > 0) {
+        toastSuccess(`更新了 ${count} 条`, { iosIcon: 'arrow.clockwise' });
+      } else {
+        toastInfo('已是最新', undefined, 2.0, 'checkmark');
+      }
+    }
+    // Consume once, including when the user switched feeds while this request was running.
+    clearFeedback(feedback.id);
+  }, [feedback, isTabFocused, isScreenFocused, clearFeedback]);
 
   const loadedCount = data?.pages.reduce((sum, p) => sum + p.items.length, 0) ?? 0;
   const emptyFill = useFillEmptyFilteredList(
@@ -133,9 +162,9 @@ export function FeedTabPanel({
   );
 
   const handleShowFeedUpdates = useCallback(() => {
-    listRef.current?.scrollToOffset({ offset: 0, animated: true });
-    void refetch();
-  }, [refetch]);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    refreshCurrentList();
+  }, [refreshCurrentList]);
 
   const hasTopics = topics.length > 0;
   useEffect(() => {
@@ -143,19 +172,28 @@ export function FeedTabPanel({
     ensureTabBarScrollViewBound();
   }, [autoMinimizeTabBar, hasTopics, isTabFocused]);
 
+  const handleHomeListAction = useCallback(() => {
+    if (!isTabFocused) return;
+    performHomeListAction(currentTabScrollY.value, {
+      scrollToTop: (animated) => {
+        if (animated) void Haptics.selectionAsync();
+        listRef.current?.scrollToOffset({ offset: 0, animated });
+      },
+      refresh: refreshCurrentList,
+    });
+  }, [currentTabScrollY, isTabFocused, refreshCurrentList]);
+
   useEffect(() => {
     if (!isTabFocused) return;
-    return subscribeHomeTabRetap(() => {
-      const y = currentTabScrollY.value;
-      if (y > 12) {
-        void Haptics.selectionAsync();
-        listRef.current?.scrollToOffset({ offset: 0, animated: true });
-      } else {
-        listRef.current?.scrollToOffset({ offset: 0, animated: false });
-        triggerRefresh();
-      }
-    });
-  }, [currentTabScrollY, isTabFocused, triggerRefresh]);
+    return subscribeHomeTabRetap(handleHomeListAction);
+  }, [handleHomeListAction, isTabFocused]);
+
+  useHomeListActionController({
+    enabled: isTabFocused,
+    scrollY: currentTabScrollY,
+    refreshing: refreshing || isRefetching || isLoading,
+    onPress: handleHomeListAction,
+  });
 
   const handleOpenTopic = useOpenTopic(onSelectTopic);
 
@@ -249,12 +287,6 @@ export function FeedTabPanel({
   return (
     <>
       {list}
-      <RefreshFeedbackPill
-        refreshing={refreshing}
-        feedback={feedback}
-        onHidden={clearFeedback}
-        followCollapsibleHeader
-      />
       {feedUpdates ? (
         <FeedUpdatesBanner count={feedUpdates} onPress={handleShowFeedUpdates} />
       ) : null}

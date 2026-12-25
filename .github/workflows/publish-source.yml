@@ -1,4 +1,4 @@
-name: Publish 1.0.7 IPA source (no rebuild)
+name: Publish IPA and AltStore source
 on:
   workflow_run:
     workflows: [Build unsigned iOS IPA]
@@ -22,13 +22,18 @@ jobs:
       - name: Generate source from the packaged app
         run: |
           python3 - <<'PY'
-          import datetime, json, os, pathlib, plistlib, zipfile
-          ipa = pathlib.Path('NodeDock-1.0.7-unsigned.ipa')
+          import datetime, json, os, pathlib, plistlib, re, zipfile
+          ipa, = pathlib.Path('.').glob('NodeDock-*-unsigned.ipa')
           repo = os.environ['GH_REPO']
           with zipfile.ZipFile(ipa) as z:
               info = plistlib.loads(z.read('Payload/NodeDock.app/Info.plist'))
-          assert info['CFBundleIdentifier'] == 'com.dododook.nodedock' and info['CFBundleShortVersionString'] == '1.0.7'
-          version = {'version': '1.0.7', 'buildVersion': info['CFBundleVersion'], 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'size': ipa.stat().st_size, 'downloadURL': f'https://github.com/{repo}/releases/download/v1.0.7/{ipa.name}'}
+          release = info['CFBundleShortVersionString']
+          if (info['CFBundleIdentifier'] != 'com.dododook.nodedock' or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', release)
+                  or ipa.name != f'NodeDock-{release}-unsigned.ipa'):
+              raise ValueError('Unexpected IPA identity or version')
+          with open(os.environ['GITHUB_ENV'], 'a') as env:
+              print(f'RELEASE_VERSION={release}', file=env)
+          version = {'version': release, 'buildVersion': info['CFBundleVersion'], 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'size': ipa.stat().st_size, 'downloadURL': f'https://github.com/{repo}/releases/download/v{release}/{ipa.name}'}
           if info.get('MinimumOSVersion'):
               version['minOSVersion'] = info['MinimumOSVersion']
           app = {'name': 'NodeDock', 'bundleIdentifier': info['CFBundleIdentifier'], 'developerName': repo.split('/')[0], 'localizedDescription': 'NodeSeek 移动客户端。此 IPA 需自行签名。', 'iconURL': f'https://raw.githubusercontent.com/{repo}/main/assets/app-icons/dark-1.png', 'versions': [version], 'appPermissions': {'privacy': {k: v for k, v in info.items() if k.startswith('NS') and k.endswith('UsageDescription')}}}
@@ -38,4 +43,4 @@ jobs:
       - name: Publish IPA and source together
         run: |
           sha=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq .head_sha)
-          gh release create v1.0.7 --target "$sha" --title 'NodeDock 1.0.7' --notes '未签名 IPA，需自行签名安装。source.json 为 AltStore 格式订阅源。' NodeDock-1.0.7-unsigned.ipa source.json
+          gh release create "v$RELEASE_VERSION" --target "$sha" --title "NodeDock $RELEASE_VERSION" --notes '未签名 IPA，需自行签名安装。source.json 为 AltStore 格式订阅源。' "NodeDock-$RELEASE_VERSION-unsigned.ipa" source.json

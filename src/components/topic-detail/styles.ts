@@ -16,6 +16,20 @@ export const styles = StyleSheet.create({
   replyList: {
     flex: 1,
   },
+  replyCard: {
+    marginHorizontal: spacing.lg,
+    overflow: 'hidden',
+  },
+  replyCardTop: {
+    marginTop: spacing.xs,
+    borderTopLeftRadius: radius.card,
+    borderTopRightRadius: radius.card,
+  },
+  replyCardBottom: {
+    marginBottom: spacing.xs,
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
+  },
   prevPageBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -118,6 +132,22 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  repliesHeading: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: spacing.sm,
+  },
+  replyTreeProgress: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  replyTreeProgressText: {
+    flexShrink: 1,
+    fontSize: 11,
+    lineHeight: 16,
   },
   replyModeBtn: {
     flexDirection: 'row',

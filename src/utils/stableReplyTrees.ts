@@ -1,0 +1,143 @@
+import type { Reply } from '@/api';
+import type { ReplyThreadRow } from '@/utils/replyThreading';
+
+export interface ReplyTreeSnapshot {
+  rootId: number;
+  replies: Reply[];
+}
+
+export interface StableReplyTreesState {
+  source: ReplyTreeSnapshot[];
+  trees: ReplyTreeSnapshot[];
+  visible: number[];
+  hasViewport: boolean;
+  protected: ReadonlySet<number>;
+  revealFloor: number | null;
+}
+
+export function groupReplyTrees(rows: readonly ReplyThreadRow[]): ReplyTreeSnapshot[] {
+  const groups: ReplyThreadRow[][] = [];
+  for (const row of rows) {
+    if (row.depth === 0 || groups.length === 0) groups.push([]);
+    groups[groups.length - 1].push(row);
+  }
+  return groups.map((group) => ({
+    rootId: group[0].reply.id,
+    // Thread building expects source order, not depth-first display order.
+    replies: group
+      .sort((a, b) => a.replyIndex - b.replyIndex)
+      .map((row) =>
+        row.reply.floor === undefined ? { ...row.reply, floor: row.floor } : row.reply,
+      ),
+  }));
+}
+
+export function createStableReplyTrees(source: ReplyTreeSnapshot[]): StableReplyTreesState {
+  return {
+    source,
+    trees: source,
+    visible: [],
+    hasViewport: false,
+    protected: new Set(),
+    revealFloor: null,
+  };
+}
+
+function reuseTree(previous: ReplyTreeSnapshot | undefined, next: ReplyTreeSnapshot) {
+  return previous &&
+    previous.replies.length === next.replies.length &&
+    previous.replies.every((reply, index) => reply === next.replies[index])
+    ? previous
+    : next;
+}
+
+/** Background arrivals cannot change membership of a tree at/above the reading frontier. */
+export function reconcileReplyTrees(
+  state: StableReplyTreesState,
+  source: ReplyTreeSnapshot[],
+  revealRoots: ReadonlySet<number> = new Set(),
+): StableReplyTreesState {
+  const previous = new Map(state.trees.map((tree) => [tree.rootId, tree]));
+  const trees = source.map((latest) => {
+    const old = previous.get(latest.rootId);
+    const reveal =
+      revealRoots.has(latest.rootId) ||
+      latest.replies.some((reply) => reply.floor === state.revealFloor);
+    if (!old || reveal || (state.hasViewport && !state.protected.has(latest.rootId))) {
+      return reuseTree(old, latest);
+    }
+    // Still apply edits, hiding and blocking immediately; only new membership is deferred.
+    const current = new Map(latest.replies.map((reply) => [reply.id, reply]));
+    return reuseTree(old, {
+      rootId: old.rootId,
+      replies: old.replies.flatMap((reply) => {
+        const updated = current.get(reply.id);
+        return updated ? [updated] : [];
+      }),
+    });
+  });
+  return {
+    ...state,
+    source,
+    trees:
+      trees.length === state.trees.length && trees.every((tree, i) => tree === state.trees[i])
+        ? state.trees
+        : trees,
+  };
+}
+
+export function visitReplyTrees(
+  state: StableReplyTreesState,
+  visible: number[],
+): StableReplyTreesState {
+  if (
+    state.hasViewport &&
+    visible.length === state.visible.length &&
+    visible.every((id, i) => id === state.visible[i])
+  )
+    return state;
+  if (visible.length === 0) {
+    return reconcileReplyTrees({ ...state, visible, hasViewport: true }, state.source);
+  }
+  const previousVisible = new Set(state.visible);
+  const entered = new Set(
+    visible.filter((id) => state.protected.has(id) && !previousVisible.has(id)),
+  );
+
+  const lastVisibleIndex = Math.max(
+    ...visible.map((id) => state.trees.findIndex((tree) => tree.rootId === id)),
+  );
+  const protectedRoots = new Set(state.protected);
+  for (let i = 0; i <= lastVisibleIndex; i += 1) protectedRoots.add(state.trees[i].rootId);
+  return reconcileReplyTrees(
+    { ...state, visible, hasViewport: true, protected: protectedRoots },
+    state.source,
+    entered,
+  );
+}
+
+export function revealReplyTree(
+  state: StableReplyTreesState,
+  rootId: number,
+): StableReplyTreesState {
+  return reconcileReplyTrees(state, state.source, new Set([rootId]));
+}
+
+export function revealReplyFloor(
+  state: StableReplyTreesState,
+  floor: number | null,
+): StableReplyTreesState {
+  return reconcileReplyTrees({ ...state, revealFloor: floor }, state.source);
+}
+
+export function pendingReplyCounts(state: StableReplyTreesState): Map<number, number> {
+  const shown = new Map(
+    state.trees.map((tree) => [tree.rootId, new Set(tree.replies.map((reply) => reply.id))]),
+  );
+  return new Map(
+    state.source.map((tree) => [
+      tree.rootId,
+      tree.replies.filter((reply) => !shown.get(tree.rootId)?.has(reply.id)).length,
+    ]),
+  );
+}

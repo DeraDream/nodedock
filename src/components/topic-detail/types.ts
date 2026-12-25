@@ -6,6 +6,7 @@ export interface DisplayRow {
   reply: Reply;
   floor: number;
   threadRow?: ReplyThreadRow;
+  threadRootId?: number;
 }
 
 export type JumpReason = 'user' | 'restore' | 'auto-restore' | 'reply';

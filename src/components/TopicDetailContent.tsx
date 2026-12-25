@@ -1,9 +1,13 @@
-import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
+import {
+  LegendList,
+  type LegendListRef,
+  type OnViewableItemsChangedInfo,
+} from '@legendapp/list/react-native';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useIsFocused } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -35,10 +39,7 @@ import {
   type PaginatedResult,
   type Reply,
 } from '@/api';
-import {
-  isChallengeRequiredError,
-  openChallengeVerificationPage,
-} from '@/utils/challengeRecovery';
+import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { EditContentModal, type EditContentModalTarget } from '@/components/EditContentModal';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
@@ -66,6 +67,8 @@ import { useOpOnlyAutoLoad, useOpOnlyFilter } from '@/components/topic-detail/us
 import { useReadingPosition } from '@/components/topic-detail/useReadingPosition';
 import { useReplyHighlight } from '@/components/topic-detail/useReplyHighlight';
 import { useReadingProgress } from '@/components/topic-detail/useReadingProgress';
+import { useReplyTreePrefetch } from '@/components/topic-detail/useReplyTreePrefetch';
+import { useStableReplyTrees } from '@/components/topic-detail/useStableReplyTrees';
 import {
   promptWebLoginForAction,
   useTopicActions,
@@ -81,9 +84,9 @@ import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme, type ReplyDisplayMode } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { promptEulaConsent } from '@/utils/moderationActions';
+import { getReplyCardEdges } from '@/utils/replyCardLayout';
 import { buildReplyQuotesMap } from '@/utils/replyQuotes';
 import { extractQueryDataIds } from '@/utils/refreshResult';
-import { buildReplyThreadRows } from '@/utils/replyThreading';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 const HEADER_HIDE_OFFSET = 36;
@@ -121,13 +124,9 @@ export function TopicDetailContent({
   onEmbeddedBack,
   embeddedBackLabel,
 }: TopicDetailContentProps) {
-  const {
-    colors,
-    typography,
-    replyDisplayMode,
-    setReplyDisplayMode,
-  } = useAppTheme();
+  const { colors, typography, viewMode, replyDisplayMode, setReplyDisplayMode } = useAppTheme();
   const queryClient = useQueryClient();
+  const isFocused = useIsFocused();
   const { hasWebSession, webSession, accountKey, isAuthenticated } = useAuth();
   const { recordTopicView } = useBrowsingHistoryActions();
   const {
@@ -244,6 +243,7 @@ export function TopicDetailContent({
   const {
     data: repliesData,
     isLoading: isLoadingReplies,
+    isFetching: isFetchingReplies,
     isRefetching: isRefetchingReplies,
     isFetchingNextPage,
     isFetchingPreviousPage,
@@ -256,8 +256,7 @@ export function TopicDetailContent({
   } = useTopicReplies(topicId, anchorPage);
 
   const firstLoadedPage = repliesData?.pages[0]?.page ?? anchorPage;
-  const lastLoadedPage =
-    repliesData?.pages[repliesData.pages.length - 1]?.page ?? firstLoadedPage;
+  const lastLoadedPage = repliesData?.pages[repliesData.pages.length - 1]?.page ?? firstLoadedPage;
 
   const createReplyMutation = useCreateReply(topicId);
   const editReplyMutation = useEditReply(topicId);
@@ -273,15 +272,13 @@ export function TopicDetailContent({
       // 已向下加载多页时，下拉刷新裁剪回当前起始页单页请求，避免一次刷新连续串行拉取十几页
       if ((repliesData?.pages.length ?? 0) > 2) {
         const currentRepliesKey = queryKeys.topicReplies(topicId, isAuthenticated, anchorPage);
-        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(
-          currentRepliesKey,
-          (prev) =>
-            prev && prev.pages.length > 1
-              ? {
-                  pages: [prev.pages[0]],
-                  pageParams: [prev.pageParams[0]],
-                }
-              : prev,
+        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(currentRepliesKey, (prev) =>
+          prev && prev.pages.length > 1
+            ? {
+                pages: [prev.pages[0]],
+                pageParams: [prev.pageParams[0]],
+              }
+            : prev,
         );
       }
       const tasks: Promise<unknown>[] = [refetchTopic(), refetchReplies()];
@@ -392,13 +389,7 @@ export function TopicDetailContent({
       cancelAnimation(headerTitleVisibility);
       cancelAnimation(headerBackdropVisibility);
     };
-  }, [
-    topicId,
-    embedded,
-    headerTitleVisibility,
-    headerBackdropVisibility,
-    headerTitleModeStore,
-  ]);
+  }, [topicId, embedded, headerTitleVisibility, headerBackdropVisibility, headerTitleModeStore]);
 
   const handleTopicTitleLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -587,14 +578,19 @@ export function TopicDetailContent({
         modeStore={headerTitleModeStore}
       />
     ),
-    [colors.textPrimary, headerTitleModeStore, headerTitleText, headerTitleVisibility, topicTitleText],
+    [
+      colors.textPrimary,
+      headerTitleModeStore,
+      headerTitleText,
+      headerTitleVisibility,
+      topicTitleText,
+    ],
   );
 
   const isCollected = Boolean(actionState?.isCollected);
   const isTopicUpvoted = Boolean(actionState?.isUpvoted ?? topic?.isLiked);
   const isTopicChickenLegged = Boolean(actionState?.isChickenLegged ?? topic?.isChickenLegged);
-  const isTopicThanked =
-    isTopicUpvoted || isTopicChickenLegged || Boolean(actionState?.isThanked);
+  const isTopicThanked = isTopicUpvoted || isTopicChickenLegged || Boolean(actionState?.isThanked);
   const isTopicFullyThanked = isTopicUpvoted && isTopicChickenLegged;
   const thankedReplySet = useMemo(
     () => new Set(actionState?.thankedReplyIds ?? []),
@@ -647,19 +643,29 @@ export function TopicDetailContent({
 
   const quotedRepliesMap = useMemo(
     () =>
-      effectiveDisplayMode === 'quote' ? buildReplyQuotesMap(replies, topic?.member?.username) : null,
+      effectiveDisplayMode === 'quote'
+        ? buildReplyQuotesMap(replies, topic?.member?.username)
+        : null,
     [effectiveDisplayMode, replies, topic?.member?.username],
   );
 
-  const threadBundle = useMemo(() => {
-    if (effectiveDisplayMode !== 'thread') return null;
-    const regularIds = new Set<number>();
-    for (const r of replies) {
-      if (!r.isPinnedCopy) regularIds.add(r.id);
-    }
-    const dedupedForThread = replies.filter((r) => !r.isPinnedCopy || !regularIds.has(r.id));
-    return buildReplyThreadRows(dedupedForThread, topic?.member?.username, collapsedThreadIds);
-  }, [effectiveDisplayMode, replies, topic?.member?.username, collapsedThreadIds]);
+  const stableTrees = useStableReplyTrees({
+    scope: `${accountKey}:${topicId}:${anchorPage}:${firstLoadedPage}`,
+    enabled: effectiveDisplayMode === 'thread',
+    replies,
+    opUsername,
+    collapsedIds: collapsedThreadIds,
+  });
+
+  const revealPendingTree = stableTrees.revealTree;
+  const revealThreadFloor = stableTrees.revealFloor;
+  const handleShowPendingThread = useCallback(
+    (rootId: number) => {
+      const ids = new Set(revealPendingTree(rootId));
+      setCollapsedThreadIds((previous) => new Set([...previous].filter((id) => !ids.has(id))));
+    },
+    [revealPendingTree],
+  );
 
   const displayRows = useMemo<DisplayRow[]>(() => {
     const usedKeys = new Set<string>();
@@ -669,14 +675,7 @@ export function TopicDetailContent({
       usedKeys.add(key);
       return key;
     };
-    if (effectiveDisplayMode === 'thread' && threadBundle) {
-      return threadBundle.rows.map((r, idx) => ({
-        rowKey: makeUniqueKey(r.reply, r.floor, idx),
-        reply: r.reply,
-        floor: r.floor,
-        threadRow: r,
-      }));
-    }
+    if (effectiveDisplayMode === 'thread') return stableTrees.rows;
     return visibleReplies.map((r, idx) => {
       const floor = r.floor ?? idx + 1;
       return {
@@ -685,7 +684,7 @@ export function TopicDetailContent({
         floor,
       };
     });
-  }, [visibleReplies, effectiveDisplayMode, threadBundle]);
+  }, [visibleReplies, effectiveDisplayMode, stableTrees.rows]);
 
   const handleToggleThreadCollapse = useCallback((replyId: number) => {
     setCollapsedThreadIds((prev) => {
@@ -703,17 +702,21 @@ export function TopicDetailContent({
     () => ({
       actionState,
       replyDisplayMode: effectiveDisplayMode,
+      viewMode,
       highlightedReplyId,
       quotedRepliesMap,
       collapsedThreadIds,
+      pendingTrees: stableTrees.pending,
       currentUsername: webSession?.username,
     }),
     [
       actionState,
       effectiveDisplayMode,
+      viewMode,
       highlightedReplyId,
       quotedRepliesMap,
       collapsedThreadIds,
+      stableTrees.pending,
       webSession?.username,
     ],
   );
@@ -771,7 +774,12 @@ export function TopicDetailContent({
     topOffset: jumpTopOffset,
     flashHighlightReply,
     promptFloor,
+    onPrepareJump: revealThreadFloor,
   });
+
+  useEffect(() => {
+    if (!activeJump) revealThreadFloor(null);
+  }, [activeJump, revealThreadFloor]);
 
   const { capped: opOnlyCapped, loadMore: loadMoreOpOnly } = useOpOnlyAutoLoad({
     topicId,
@@ -779,6 +787,18 @@ export function TopicDetailContent({
     rowCount: displayRows.length,
     hasNextPage: Boolean(hasNextPage),
     isFetchingNextPage,
+    hasError: Boolean(repliesError),
+    fetchNextPage,
+  });
+
+  const treePrefetchProgress = useReplyTreePrefetch({
+    topicId,
+    enabled: isFocused && effectiveDisplayMode === 'thread' && !activeJump,
+    anchorPage,
+    lastLoadedPage: repliesData?.pages[repliesData.pages.length - 1]?.page,
+    totalPages: topic?.totalPages,
+    hasNextPage: Boolean(hasNextPage),
+    isFetching: isFetchingReplies,
     hasError: Boolean(repliesError),
     fetchNextPage,
   });
@@ -792,7 +812,8 @@ export function TopicDetailContent({
     () => displayRows.filter((row) => !row.reply.isPinnedCopy).map((row) => row.floor),
     [displayRows],
   );
-  const topicReady = Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated;
+  const topicReady =
+    Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated;
   const headerReady = headerMeasuredTopicId === topicId;
   const {
     restoreFloor,
@@ -841,6 +862,16 @@ export function TopicDetailContent({
     requestJumpToFloor,
     onViewableItemsChanged: handleViewableItemsChanged,
   });
+  const trackReadingVisibility = reading.onViewableItemsChanged;
+  const trackTreeVisibility = stableTrees.onViewableItemsChanged;
+  const handleReplyViewability = useCallback(
+    (info: OnViewableItemsChangedInfo<DisplayRow>) => {
+      trackReadingVisibility(info);
+      trackTreeVisibility(info);
+    },
+    [trackReadingVisibility, trackTreeVisibility],
+  );
+
   const listExtra = useMemo(
     () => ({ base: listExtraData, divider: reading.divider }),
     [listExtraData, reading.divider],
@@ -1069,6 +1100,7 @@ export function TopicDetailContent({
         isTopicPaused={isTopicPaused}
         useFrostedIosHeader={useFrostedIosHeader}
         replyDisplayMode={replyDisplayMode}
+        treePrefetchProgress={treePrefetchProgress}
         onTitleLayout={embedded ? undefined : handleTopicTitleLayout}
         onOpenMember={handleOpenMember}
         onOpenEditTopic={handleOpenEditTopic}
@@ -1089,10 +1121,7 @@ export function TopicDetailContent({
             }}
             accessibilityRole="button"
             accessibilityLabel={`加载第 ${firstLoadedPage - 1} 页前序回复`}
-            style={({ pressed }) => [
-              styles.prevPageMainBtn,
-              pressed && { opacity: 0.72 },
-            ]}
+            style={({ pressed }) => [styles.prevPageMainBtn, pressed && { opacity: 0.72 }]}
           >
             {isFetchingPreviousPage ? (
               <ActivityIndicator size="small" color={colors.brand} />
@@ -1119,7 +1148,9 @@ export function TopicDetailContent({
                 pressed && { opacity: 0.72 },
               ]}
             >
-              <Text style={[typography.metadata, { color: colors.textSecondary, fontWeight: '600' }]}>
+              <Text
+                style={[typography.metadata, { color: colors.textSecondary, fontWeight: '600' }]}
+              >
                 回到 1 楼
               </Text>
             </Pressable>
@@ -1167,14 +1198,14 @@ export function TopicDetailContent({
         <LegendList
           key={topicId}
           ref={listRef}
-          style={styles.replyList}
+          style={[styles.replyList, viewMode === 'card' && { backgroundColor: colors.canvas }]}
           data={displayRows}
           extraData={listExtra}
           keyExtractor={(item) => item.rowKey}
           maintainVisibleContentPosition={
             effectiveDisplayMode === 'thread' || Boolean(hasPreviousPage)
           }
-          onViewableItemsChanged={reading.onViewableItemsChanged}
+          onViewableItemsChanged={handleReplyViewability}
           viewabilityConfig={VIEWABILITY_CONFIG}
           estimatedItemSize={132}
           drawDistance={600}
@@ -1193,53 +1224,77 @@ export function TopicDetailContent({
               : null,
           ]}
           refreshControl={refreshControl}
-          renderItem={({ item }) => (
-            <>
-              {!item.reply.isPinnedCopy && reading.divider?.dividerFloor === item.floor ? (
-                <NewRepliesDivider colors={colors} count={reading.divider.count} />
-              ) : null}
-              <ReplyItem
-                reply={item.reply}
-                floor={item.floor}
-                topicId={topicId}
-                commentsPerPage={topic?.commentsPerPage}
-                isOp={Boolean(
-                  topic?.member?.username && item.reply.member.username === topic.member.username,
-                )}
-                isThanked={
-                  Boolean(item.reply.thanked) ||
-                  thankedReplySet.has(item.reply.id) ||
-                  upvotedReplySet.has(item.reply.id) ||
-                  chickenLeggedReplySet.has(item.reply.id)
+          renderItem={({ item }) => {
+            // Keep per-floor virtualization and jump indices while joining each tree visually.
+            const cardEdges = getReplyCardEdges(viewMode, item.threadRow);
+            return (
+              <View
+                style={
+                  cardEdges
+                    ? [
+                        styles.replyCard,
+                        { backgroundColor: colors.card },
+                        cardEdges.top && styles.replyCardTop,
+                        cardEdges.bottom && styles.replyCardBottom,
+                      ]
+                    : undefined
                 }
-                isUpvoted={Boolean(item.reply.isLiked) || upvotedReplySet.has(item.reply.id)}
-                isChickenLegged={
-                  Boolean(item.reply.isChickenLegged) ||
-                  chickenLeggedReplySet.has(item.reply.id)
-                }
-                thanksCount={Math.max(
-                  item.reply.thanks ?? 0,
-                  actionState?.replyThanksMap?.[item.reply.id] ?? 0,
-                )}
-                quotedReplies={quotedRepliesMap?.get(item.reply.id)}
-                threadRow={item.threadRow}
-                onToggleThreadCollapse={handleToggleThreadCollapse}
-                isHighlighted={highlightedReplyId === item.reply.id}
-                onPressQuotedReply={handlePressQuotedReply}
-                onReplyToUser={handleReplyToUser}
-                onThankReply={handleThankReply}
-                canEdit={isSelfReply(item.reply) && !topic?.isLocked}
-                isSelf={isSelfReply(item.reply)}
-                onEditReply={handleOpenEditReply}
-                onPressMember={handleOpenMember}
-                onMore={handleReplyMore}
-                onCopyReply={handleCopyReplyContent}
-                onReportReply={handleReportReplyWithReason}
-                onBlockAuthor={handleBlockReplyAuthor}
-                onLongPress={handleReplyMore}
-              />
-            </>
-          )}
+              >
+                {!item.reply.isPinnedCopy && reading.divider?.dividerFloor === item.floor ? (
+                  <NewRepliesDivider colors={colors} count={reading.divider.count} />
+                ) : null}
+                <ReplyItem
+                  reply={item.reply}
+                  floor={item.floor}
+                  topicId={topicId}
+                  commentsPerPage={topic?.commentsPerPage}
+                  isOp={Boolean(
+                    topic?.member?.username && item.reply.member.username === topic.member.username,
+                  )}
+                  isThanked={
+                    Boolean(item.reply.thanked) ||
+                    thankedReplySet.has(item.reply.id) ||
+                    upvotedReplySet.has(item.reply.id) ||
+                    chickenLeggedReplySet.has(item.reply.id)
+                  }
+                  isUpvoted={Boolean(item.reply.isLiked) || upvotedReplySet.has(item.reply.id)}
+                  isChickenLegged={
+                    Boolean(item.reply.isChickenLegged) || chickenLeggedReplySet.has(item.reply.id)
+                  }
+                  thanksCount={Math.max(
+                    item.reply.thanks ?? 0,
+                    actionState?.replyThanksMap?.[item.reply.id] ?? 0,
+                  )}
+                  quotedReplies={quotedRepliesMap?.get(item.reply.id)}
+                  threadRow={item.threadRow}
+                  pendingReplyCount={
+                    item.threadRow?.isTreeEnd && item.threadRootId !== undefined
+                      ? (stableTrees.pending.get(item.threadRootId) ?? 0)
+                      : 0
+                  }
+                  onShowPendingReplies={
+                    item.threadRootId === undefined
+                      ? undefined
+                      : () => handleShowPendingThread(item.threadRootId!)
+                  }
+                  onToggleThreadCollapse={handleToggleThreadCollapse}
+                  isHighlighted={highlightedReplyId === item.reply.id}
+                  onPressQuotedReply={handlePressQuotedReply}
+                  onReplyToUser={handleReplyToUser}
+                  onThankReply={handleThankReply}
+                  canEdit={isSelfReply(item.reply) && !topic?.isLocked}
+                  isSelf={isSelfReply(item.reply)}
+                  onEditReply={handleOpenEditReply}
+                  onPressMember={handleOpenMember}
+                  onMore={handleReplyMore}
+                  onCopyReply={handleCopyReplyContent}
+                  onReportReply={handleReportReplyWithReason}
+                  onBlockAuthor={handleBlockReplyAuthor}
+                  onLongPress={handleReplyMore}
+                />
+              </View>
+            );
+          }}
           onEndReached={() => {
             if (opOnlyCapped) return; // 只看楼主：自动加载额度用完，等用户点「继续加载楼主回复」
             if (hasNextPage && !isFetchingNextPage && !isRefetchingReplies && !repliesError) {
@@ -1310,8 +1365,7 @@ export function TopicDetailContent({
               onAction={
                 repliesError && displayRows.length > 0
                   ? isChallengeRequiredError(repliesError)
-                    ? () =>
-                        openChallengeVerificationPage(`/post-${topicId}-${lastLoadedPage + 1}`)
+                    ? () => openChallengeVerificationPage(`/post-${topicId}-${lastLoadedPage + 1}`)
                     : () => void fetchNextPage({ cancelRefetch: false })
                   : opOnlyCapped
                     ? loadMoreOpOnly
