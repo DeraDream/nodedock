@@ -9,6 +9,7 @@ import {
  *
  * 支持：
  * - nodedock://open?url=<编码后的 NodeSeek 链接>   分享扩展使用
+ * - https://go.yforward7.top/topic/123             iOS Universal Link（Telegram 等）
  * - nodedock://topic/123                           打开主题
  * - nodedock://search?q=关键词                      打开搜索
  * - nodedock://create-topic                        发新主题
@@ -34,6 +35,10 @@ function splitAppUrl(raw: string): { host: string; path: string; params: URLSear
   const trimmed = raw.trim();
   const match = trimmed.match(/^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?/i);
   if (match) {
+    if (match[1].toLowerCase() === 'https' && match[2].toLowerCase() === 'go.yforward7.top') {
+      if (!match[3].startsWith('/topic/')) return null;
+      return { host: 'topic', path: match[3].slice('/topic'.length), params: new URLSearchParams(match[4] ?? '') };
+    }
     if (match[1].toLowerCase() !== APP_SCHEME) return null;
     return {
       host: decodeSafe(match[2]).toLowerCase(),
@@ -78,11 +83,15 @@ export function resolveDeepLink(raw: string | null | undefined): string | null {
     }
     case 'topic':
     case 'post': {
-      const id = path.replace(/^\//, '').split('/')[0];
-      if (!/^\d{1,10}$/.test(id)) return null;
+      const match = /^\/(\d{1,10})(?:-(\d{1,6}))?\/?$/.exec(path);
+      if (!match || Number(match[1]) === 0 || Number(match[2]) === 0) return null;
+      const id = Number(match[1]);
       const rawFloor = params.get('floor');
-      const floor = rawFloor && /^\d{1,6}$/.test(rawFloor) && Number(rawFloor) > 0 ? Number(rawFloor) : undefined;
-      return floor ? `/topic/${Number(id)}?floor=${floor}` : `/topic/${Number(id)}`;
+      const floor = resolveTopicLinkInitialFloor({
+        page: match[2] ? Number(match[2]) : undefined,
+        floor: rawFloor && /^\d{1,6}$/.test(rawFloor) ? Number(rawFloor) : undefined,
+      });
+      return floor ? `/topic/${id}?floor=${floor}` : `/topic/${id}`;
     }
     case 'search': {
       const q = (params.get('q') ?? '').trim().slice(0, 100);

@@ -39,6 +39,20 @@ describe('深链 / 分享扩展', () => {
     expect(resolveDeepLink('')).toBeNull();
   });
 
+  it('主题深链支持网页式页码，显式楼层优先', () => {
+    expect(resolveDeepLink('nodedock://topic/12345-1')).toBe('/topic/12345');
+    expect(resolveDeepLink('/topic/12345-2')).toBe('/topic/12345?floor=11');
+    expect(resolveDeepLink('nodedock://topic/12345-2?floor=17')).toBe('/topic/12345?floor=17');
+  });
+
+  it('只处理关联域名上的 HTTPS 主题链接', () => {
+    expect(resolveDeepLink('https://go.yforward7.top/topic/1153680')).toBe('/topic/1153680');
+    expect(resolveDeepLink('https://go.yforward7.top/topic/42?floor=17')).toBe('/topic/42?floor=17');
+    expect(resolveDeepLink('https://go.yforward7.top.example.com/topic/42')).toBeNull();
+    expect(resolveDeepLink('http://go.yforward7.top/topic/42')).toBeNull();
+    expect(resolveDeepLink('https://go.yforward7.top/create-topic')).toBeNull();
+  });
+
   it('快捷指令路径', () => {
     expect(resolveDeepLink('nodedock://topic/42')).toBe('/topic/42');
     expect(resolveDeepLink('nodedock://topic/abc')).toBeNull();
