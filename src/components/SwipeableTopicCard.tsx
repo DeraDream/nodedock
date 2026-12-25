@@ -369,7 +369,7 @@ const styles = StyleSheet.create({
   },
   actionsCard: {
     marginVertical: spacing.xs,
-    marginRight: spacing.lg,
+    marginRight: spacing.sm,
     borderRadius: radius.card,
   },
   action: {

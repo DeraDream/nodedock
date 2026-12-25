@@ -62,6 +62,7 @@ export function HomeFeedContent({
   const isSplitPrimary = mode === 'split-primary';
   const screenOptions = useHeaderlessScreenOptions('首页', !isSplitPrimary);
   const { colors, typography, viewMode, showHotTopics } = useAppTheme();
+  const headerBackgroundColor = viewMode === 'card' ? colors.canvas : colors.card;
   const { isDuo } = useDuo();
   const insets = useSafeAreaInsets();
   const verticalBarEdge = useVerticalBarEdgeIOS();
@@ -104,14 +105,7 @@ export function HomeFeedContent({
 
   const homeHeaderRow = useMemo(
     () => (
-      <View
-        style={[
-          styles.homeHeader,
-          {
-            backgroundColor: colors.card,
-          },
-        ]}
-      >
+      <View style={styles.homeHeader}>
         <Pressable
           hitSlop={8}
           onPress={handleOpenDrawer}
@@ -172,7 +166,6 @@ export function HomeFeedContent({
       </View>
     ),
     [
-      colors.card,
       colors.divider,
       colors.surface2,
       colors.textPrimary,
@@ -187,14 +180,14 @@ export function HomeFeedContent({
 
   const renderHeader = useCallback(
     () => (
-      <View style={{ backgroundColor: colors.card }}>
+      <View>
         <CollapsibleHomeTopBar>{homeHeaderRow}</CollapsibleHomeTopBar>
         {showHotTopics ? (
           <HotTopicsHeader onSelectTopic={isSplitPrimary ? onSelectTopic : undefined} />
         ) : null}
       </View>
     ),
-    [colors.card, homeHeaderRow, isSplitPrimary, onSelectTopic, showHotTopics],
+    [homeHeaderRow, isSplitPrimary, onSelectTopic, showHotTopics],
   );
 
   const renderTabBar = useCallback(
@@ -205,7 +198,7 @@ export function HomeFeedContent({
   );
 
   const feedBody = !isLoaded ? (
-    <View style={styles.loadingBody}>
+    <View style={[styles.loadingBody, { backgroundColor: headerBackgroundColor }]}>
       {homeHeaderRow}
       <View style={[styles.loadingBody, { backgroundColor: colors.canvas }]}>
         <TopicListSkeleton
@@ -223,8 +216,8 @@ export function HomeFeedContent({
       pagerProps={{ scrollEnabled: !listSwipeActions }}
       renderHeader={renderHeader}
       renderTabBar={renderTabBar}
-      headerBackgroundColor={colors.card}
-      headerContainerStyle={[styles.headerContainer, { backgroundColor: colors.card }]}
+      headerBackgroundColor={headerBackgroundColor}
+      headerContainerStyle={styles.headerContainer}
       onTabChange={() => {
         void Haptics.selectionAsync();
         if (!isSplitPrimary) {
@@ -255,7 +248,7 @@ export function HomeFeedContent({
   return (
     <SafeScreen>
       <Stack.Screen options={screenOptions} />
-      <View style={{ height: insets.top, backgroundColor: colors.card }} />
+      <View style={{ height: insets.top, backgroundColor: headerBackgroundColor }} />
       <OfflineBanner />
       <HomeListActionProvider>{feedBody}</HomeListActionProvider>
     </SafeScreen>

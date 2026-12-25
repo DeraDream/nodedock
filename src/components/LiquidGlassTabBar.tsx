@@ -175,7 +175,7 @@ export function LiquidGlassTabBar({
     accentColor === 'default' ? colors.textPrimary : colors.brand;
 
   return (
-    <View style={[styles.outerRow, { backgroundColor: colors.card }]}>
+    <View style={styles.outerRow}>
       <View style={styles.scrollArea} onLayout={handleBarLayout}>
         <ScrollView
           ref={scrollRef}

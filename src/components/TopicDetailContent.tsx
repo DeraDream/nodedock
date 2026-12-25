@@ -85,7 +85,6 @@ import { useAppTheme, type ReplyDisplayMode } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { promptEulaConsent } from '@/utils/moderationActions';
 import { getReplyCardEdges } from '@/utils/replyCardLayout';
-import { buildReplyQuotesMap } from '@/utils/replyQuotes';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -396,10 +395,11 @@ export function TopicDetailContent({
       if (embedded) return;
       const { y, height } = event.nativeEvent.layout;
       if (height > 0) {
-        topicTitleBottomYRef.current = y + height;
+        topicTitleBottomYRef.current =
+          y + height + (viewMode === 'card' ? styles.topicCard.marginTop : 0);
       }
     },
-    [embedded],
+    [embedded, viewMode],
   );
 
   const handleTopicScrollBeginDrag = useCallback(
@@ -628,7 +628,7 @@ export function TopicDetailContent({
   }, [repliesData, isReplyHidden, isUserBlocked]);
 
   const opUsername = topic?.member?.username;
-  // 只看楼主时统一按平铺显示：引用 / 树状依赖完整列表的下标，筛选后会错位
+  // 只看楼主时保留楼层顺序，不构建缺少其他作者的对话树。
   const effectiveDisplayMode: ReplyDisplayMode = opOnly ? 'flat' : replyDisplayMode;
 
   const visibleReplies = useMemo<Reply[]>(() => {
@@ -641,14 +641,6 @@ export function TopicDetailContent({
     );
   }, [opOnly, opUsername, replies]);
 
-  const quotedRepliesMap = useMemo(
-    () =>
-      effectiveDisplayMode === 'quote'
-        ? buildReplyQuotesMap(replies, topic?.member?.username)
-        : null,
-    [effectiveDisplayMode, replies, topic?.member?.username],
-  );
-
   const stableTrees = useStableReplyTrees({
     scope: `${accountKey}:${topicId}:${anchorPage}:${firstLoadedPage}`,
     enabled: effectiveDisplayMode === 'thread',
@@ -657,6 +649,7 @@ export function TopicDetailContent({
     collapsedIds: collapsedThreadIds,
   });
 
+  const { quotedRepliesMap } = stableTrees;
   const revealPendingTree = stableTrees.revealTree;
   const revealThreadFloor = stableTrees.revealFloor;
   const handleShowPendingThread = useCallback(
@@ -1092,6 +1085,7 @@ export function TopicDetailContent({
     >
       <TopicHeader
         topic={topic}
+        isCard={viewMode === 'card'}
         colors={colors}
         typography={typography}
         isSelfTopic={isSelfTopic}
@@ -1249,7 +1243,9 @@ export function TopicDetailContent({
                   topicId={topicId}
                   commentsPerPage={topic?.commentsPerPage}
                   isOp={Boolean(
-                    topic?.member?.username && item.reply.member.username === topic.member.username,
+                    item.reply.isPoster ||
+                    (opUsername &&
+                      item.reply.member.username.toLowerCase() === opUsername.toLowerCase()),
                   )}
                   isThanked={
                     Boolean(item.reply.thanked) ||

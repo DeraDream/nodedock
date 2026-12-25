@@ -1776,8 +1776,9 @@ public final class TopicContextMenuView: ExpoView, UIContextMenuInteractionDeleg
     let params = UIPreviewParameters()
     if isCardMode && bounds.width > 40 && bounds.height > 16 {
       params.backgroundColor = .clear
-      let cardRect = bounds.insetBy(dx: 16, dy: 4)
-      params.visiblePath = UIBezierPath(roundedRect: cardRect, cornerRadius: 12)
+      // Match TopicCard's outer margins and corner radius.
+      let cardRect = bounds.insetBy(dx: 8, dy: 4)
+      params.visiblePath = UIBezierPath(roundedRect: cardRect, cornerRadius: 16)
     } else {
       params.visiblePath = UIBezierPath(rect: bounds)
     }

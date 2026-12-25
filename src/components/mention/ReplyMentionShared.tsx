@@ -90,9 +90,9 @@ export function MentionCandidateBody({ item, floorSummary, snippet }: MentionCan
           {item.username}
         </Text>
         {item.isOp ? (
-          <View style={[styles.opBadge, { backgroundColor: colors.brand }]}>
-            <Text style={styles.opText} allowFontScaling={false}>
-              OP
+          <View style={[styles.opBadge, { backgroundColor: `${colors.brand}1E` }]}>
+            <Text style={[styles.opText, { color: colors.brand }]} maxFontSizeMultiplier={1.35}>
+              楼主
             </Text>
           </View>
         ) : null}
@@ -137,7 +137,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.soft,
   },
   opText: {
-    color: '#FFFFFF',
     fontSize: 10,
     fontWeight: '700',
   },

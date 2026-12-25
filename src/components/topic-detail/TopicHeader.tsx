@@ -15,14 +15,16 @@ import { UserMetaBadges } from '@/components/UserMetaBadges';
 import type { ReplyDisplayMode } from '@/theme/ThemeProvider';
 import type { AppColors, AppTypography } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
+import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
 import type { ReplyTreePrefetchProgress } from '@/utils/replyTreePrefetch';
 
-import { REPLY_MODE_OPTIONS, styles } from './styles';
+import { styles } from './styles';
 
 export interface TopicHeaderProps {
   topic: TopicDetail;
   colors: AppColors;
   typography: AppTypography;
+  isCard: boolean;
   isSelfTopic: boolean;
   hasBody: boolean;
   isTopicPreview?: boolean;
@@ -40,6 +42,7 @@ export function TopicHeader({
   topic,
   colors,
   typography,
+  isCard,
   isSelfTopic,
   hasBody,
   isTopicPreview = false,
@@ -57,13 +60,17 @@ export function TopicHeader({
       {useFrostedIosHeader ? (
         <View
           pointerEvents="none"
-          style={[styles.liquidHeaderTopCap, { backgroundColor: colors.card }]}
+          style={[
+            styles.liquidHeaderTopCap,
+            { backgroundColor: isCard ? colors.canvas : colors.card },
+          ]}
         />
       ) : null}
       <View
         style={[
           styles.topicHeader,
-          { backgroundColor: colors.card, borderBottomColor: colors.divider },
+          isCard ? styles.topicCard : styles.classicTopicHeader,
+          { backgroundColor: colors.card },
         ]}
       >
         <View style={styles.authorRow}>
@@ -216,8 +223,23 @@ export function TopicHeader({
             ))}
           </View>
         ) : null}
-
-        <View style={[styles.repliesDivider, { borderTopColor: colors.divider }]}>
+      </View>
+      <View
+        style={
+          isCard
+            ? styles.cardRepliesSection
+            : [
+                styles.classicRepliesSection,
+                { backgroundColor: colors.card, borderBottomColor: colors.divider },
+              ]
+        }
+      >
+        <View
+          style={[
+            styles.repliesRow,
+            !isCard && [styles.repliesDivider, { borderTopColor: colors.divider }],
+          ]}
+        >
           <View style={styles.repliesHeading}>
             <Text style={[typography.sectionHeader, { color: colors.textSecondary }]}>
               全部回复 ({topic.replies})

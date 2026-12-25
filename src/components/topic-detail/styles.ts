@@ -1,13 +1,8 @@
 import { StyleSheet } from 'react-native';
 
-import type { ReplyDisplayMode } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 
-export const REPLY_MODE_OPTIONS = [
-  { key: 'flat', label: '平铺' },
-  { key: 'quote', label: '引用' },
-  { key: 'thread', label: '树状' },
-] as const satisfies readonly { key: ReplyDisplayMode; label: string }[];
+export const REPLY_ACTION_GAP = 10;
 
 export const styles = StyleSheet.create({
   headerBtn: {
@@ -17,7 +12,7 @@ export const styles = StyleSheet.create({
     flex: 1,
   },
   replyCard: {
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.sm,
     overflow: 'hidden',
   },
   replyCardTop: {
@@ -64,7 +59,25 @@ export const styles = StyleSheet.create({
   topicHeader: {
     padding: spacing.lg,
     gap: spacing.md,
+  },
+  topicCard: {
+    marginTop: spacing.sm,
+    marginHorizontal: spacing.sm,
+    borderRadius: radius.card,
+    overflow: 'hidden',
+  },
+  classicTopicHeader: {
+    paddingBottom: spacing.md,
+  },
+  classicRepliesSection: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  cardRepliesSection: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
   },
   authorRow: {
     flexDirection: 'row',
@@ -128,10 +141,12 @@ export const styles = StyleSheet.create({
     bottom: 0,
     width: 3,
   },
-  repliesDivider: {
+  repliesRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  repliesDivider: {
     paddingTop: spacing.md,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
@@ -249,19 +264,14 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  glassIdleRow: {
+  idleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: REPLY_ACTION_GAP,
     width: '100%',
   },
-  solidIdleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  solidIdleRight: {
+  solidActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
@@ -281,13 +291,6 @@ export const styles = StyleSheet.create({
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
   },
-  glassActionItem: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   glassCircleBtn: {
     width: 44,
     height: 44,
@@ -304,6 +307,7 @@ export const styles = StyleSheet.create({
     width: '100%',
   },
   glassMorphReplyOuter: {
+    flexShrink: 1,
     height: 44,
     borderRadius: 22,
     overflow: 'hidden',
@@ -316,6 +320,7 @@ export const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   solidMorphReplyOuter: {
+    flexShrink: 1,
     height: 40,
     borderRadius: 20,
     overflow: 'hidden',
@@ -328,7 +333,7 @@ export const styles = StyleSheet.create({
   },
   morphCollapsedIconLayer: {
     position: 'absolute',
-    left: 0,
+    right: 0,
     top: 0,
     bottom: 0,
     width: 44,
@@ -410,6 +415,6 @@ export const styles = StyleSheet.create({
     gap: 2,
   },
   replyModeNative: {
-    width: 168,
+    width: 128,
   },
 });

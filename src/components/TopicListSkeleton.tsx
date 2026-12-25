@@ -82,9 +82,16 @@ export function TopicListSkeleton({
             <Animated.View style={[styles.inner, animatedPulseStyle]}>
               {/* Header row */}
               <View style={styles.header}>
-                <View style={[styles.avatar, { backgroundColor: colors.surface2 }]} />
+                <View
+                  style={[
+                    isCard ? styles.cardAvatar : styles.avatar,
+                    { backgroundColor: colors.surface2 },
+                  ]}
+                />
                 <View style={[styles.authorBar, { backgroundColor: colors.surface2 }]} />
-                <View style={[styles.timeBar, { backgroundColor: colors.surface2 }]} />
+                {isCard ? null : (
+                  <View style={[styles.timeBar, { backgroundColor: colors.surface2 }]} />
+                )}
                 <View style={styles.spacer} />
                 <View style={[styles.nodePill, { backgroundColor: colors.surface2 }]} />
               </View>
@@ -109,6 +116,14 @@ export function TopicListSkeleton({
               <View style={styles.footer}>
                 <View style={[styles.footerBarSmall, { backgroundColor: colors.surface2 }]} />
                 <View style={[styles.footerBarMedium, { backgroundColor: colors.surface2 }]} />
+                {isCard ? (
+                  <View
+                    style={[
+                      styles.timeBar,
+                      { marginLeft: 'auto', backgroundColor: colors.surface2 },
+                    ]}
+                  />
+                ) : null}
               </View>
             </Animated.View>
           </View>
@@ -127,7 +142,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   cardContainer: {
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.sm,
     marginVertical: spacing.xs,
     padding: spacing.md,
     borderRadius: radius.card,
@@ -148,6 +163,11 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
+  },
+  cardAvatar: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
   },
   authorBar: {
     width: 68,

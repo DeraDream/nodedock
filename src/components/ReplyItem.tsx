@@ -133,6 +133,14 @@ function ReplyItemBody({
     });
   };
 
+  const opBadge = (
+    <View style={[styles.opBadge, { backgroundColor: `${colors.brand}1E` }]}>
+      <Text style={[styles.opText, { color: colors.brand }]} maxFontSizeMultiplier={1.35}>
+        楼主
+      </Text>
+    </View>
+  );
+
   // Reddit-style conversation tree layout (1:1 ported from Downloads/v2ex ReplyCell & ReplyThreading)
   if (threadRow) {
     const depth = threadRow.depth;
@@ -296,16 +304,7 @@ function ReplyItemBody({
               skipPro={Boolean(reply.member.isPro)}
             />
 
-            {isOp ? (
-              <View style={[styles.threadOpBadge, { backgroundColor: `${colors.brand}1E` }]}>
-                <Text
-                  style={[styles.threadOpText, { color: colors.brand }]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  楼主
-                </Text>
-              </View>
-            ) : null}
+            {isOp ? opBadge : null}
 
             {reply.isPinned ? (
               <View style={[styles.pinReplyBadge, { backgroundColor: `${pinColor}1A` }]}>
@@ -360,6 +359,67 @@ function ReplyItemBody({
               #{floor}
             </Text>
           </View>
+
+          {quotedReplies?.length ? (
+            <View style={styles.quotedList}>
+              {quotedReplies.map((quoted) => {
+                const previewText = getQuotedPreviewText(quoted.reply);
+                return (
+                  <Pressable
+                    key={quoted.reply.id}
+                    disabled={!onPressQuotedReply}
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      onPressQuotedReply?.(quoted);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`查看 ${quoted.reply.member.username} 在第 ${quoted.floor} 楼的回复`}
+                    style={({ pressed }) => [
+                      styles.quotedCard,
+                      { backgroundColor: colors.surface2 },
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <View style={styles.quotedHeader}>
+                      <AvatarImage
+                        uri={quoted.reply.member.avatar}
+                        style={[styles.quotedAvatar, { backgroundColor: colors.divider }]}
+                        iconSize={9}
+                        transition={100}
+                      />
+                      <Text
+                        style={[styles.quotedUsername, { color: colors.textPrimary }]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.35}
+                      >
+                        {quoted.reply.member.username}
+                      </Text>
+                      {quoted.isOp ? opBadge : null}
+                      <View style={styles.spacer} />
+                      <Text
+                        style={[styles.quotedFloor, { color: colors.textTertiary }]}
+                        maxFontSizeMultiplier={1.35}
+                      >
+                        #{quoted.floor}
+                      </Text>
+                    </View>
+                    {previewText ? (
+                      <Text
+                        style={{
+                          color: colors.textSecondary,
+                          fontSize: quoteFontSize,
+                          lineHeight: quoteLineHeight,
+                        }}
+                        numberOfLines={3}
+                      >
+                        {previewText}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
 
           <RichContent
             content={bodyData.content}
@@ -574,13 +634,7 @@ function ReplyItemBody({
             skipPro={Boolean(reply.member.isPro)}
           />
 
-          {isOp ? (
-            <View style={[styles.opBadge, { backgroundColor: colors.brand }]}>
-              <Text style={styles.opText} maxFontSizeMultiplier={1.35}>
-                OP
-              </Text>
-            </View>
-          ) : null}
+          {isOp ? opBadge : null}
 
           {reply.isPinned ? (
             <View style={[styles.pinReplyBadge, { backgroundColor: `${pinColor}1A` }]}>
@@ -636,80 +690,6 @@ function ReplyItemBody({
             #{floor}
           </Text>
         </View>
-
-        {quotedReplies && quotedReplies.length > 0 ? (
-          <View style={styles.quotedList}>
-            {quotedReplies.map((quoted) => {
-              const previewText = getQuotedPreviewText(quoted.reply);
-              return (
-                <Pressable
-                  key={quoted.reply.id}
-                  disabled={!onPressQuotedReply}
-                  onPress={() => {
-                    if (onPressQuotedReply) {
-                      void Haptics.selectionAsync();
-                      onPressQuotedReply(quoted);
-                    }
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`查看 ${quoted.reply.member.username} 在第 ${quoted.floor} 楼的回复`}
-                  style={({ pressed }) => [
-                    styles.quotedCard,
-                    { backgroundColor: colors.surface2 },
-                    pressed && onPressQuotedReply ? { opacity: 0.75 } : null,
-                  ]}
-                >
-                  <View style={styles.quotedHeader}>
-                    <AvatarImage
-                      uri={quoted.reply.member.avatar}
-                      style={[styles.quotedAvatar, { backgroundColor: colors.divider }]}
-                      iconSize={9}
-                      transition={100}
-                    />
-
-                    <Text
-                      style={[styles.quotedUsername, { color: colors.textPrimary }]}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.35}
-                    >
-                      {quoted.reply.member.username}
-                    </Text>
-
-                    {quoted.isOp ? (
-                      <View style={[styles.quotedOpBadge, { backgroundColor: colors.brand }]}>
-                        <Text style={styles.quotedOpText} maxFontSizeMultiplier={1.35}>
-                          OP
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    <View style={styles.spacer} />
-
-                    <Text
-                      style={[styles.quotedFloor, { color: colors.textTertiary }]}
-                      maxFontSizeMultiplier={1.35}
-                    >
-                      #{quoted.floor}
-                    </Text>
-                  </View>
-
-                  {previewText ? (
-                    <Text
-                      style={{
-                        color: colors.textSecondary,
-                        fontSize: quoteFontSize,
-                        lineHeight: quoteLineHeight,
-                      }}
-                      numberOfLines={4}
-                    >
-                      {previewText}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
 
         <RichContent
           content={reply.content}
@@ -861,7 +841,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.soft,
   },
   opText: {
-    color: '#FFFFFF',
     fontSize: 10,
     fontWeight: '700',
   },
@@ -931,17 +910,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     flexShrink: 1,
   },
-  quotedOpBadge: {
-    paddingHorizontal: 4,
-    paddingVertical: 0.5,
-    borderRadius: radius.soft,
-  },
-  quotedOpText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '700',
-    lineHeight: 12,
-  },
   quotedFloor: {
     fontSize: 11,
     lineHeight: 14,
@@ -963,15 +931,6 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: THREAD_GEOMETRY.TEXT_GAP,
     gap: 5,
-  },
-  threadOpBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
-    borderRadius: 4,
-  },
-  threadOpText: {
-    fontSize: 10,
-    fontWeight: '600',
   },
   threadActions: {
     flexDirection: 'row',

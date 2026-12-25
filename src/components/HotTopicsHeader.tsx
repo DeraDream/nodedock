@@ -614,7 +614,7 @@ export function HotTopicsHeader({ getBackgroundUri, onSelectTopic }: HotTopicsHe
   );
 
   return (
-    <View onLayout={handleWrapperLayout} style={[styles.wrapper, { backgroundColor: colors.card }]}>
+    <View onLayout={handleWrapperLayout} style={styles.wrapper}>
       <View style={styles.titleRow}>
         <View style={styles.titleLeft}>
           <Ionicons name="flame" size={14} color={colors.brand} />

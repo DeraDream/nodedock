@@ -60,10 +60,24 @@ export function TopicCard({
   const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
   const previewText =
     showTopicPreview && showPreview
-      ? (topic.content || stripHtml(topic.contentRendered)).slice(0, 320).replace(/\s+/g, ' ').trim()
+      ? (topic.content || stripHtml(topic.contentRendered))
+          .slice(0, 320)
+          .replace(/\s+/g, ' ')
+          .trim()
       : '';
-  // 没有时间（例如个人主页主题列表接口不返回时间）时，连同前面的「•」一起不显示
   const timeLabel = timestampLabel ?? formatRelativeTime(topic.lastTouched || topic.created);
+  const pinBadge = topic.isPinned ? (
+    <View
+      accessibilityLabel="置顶"
+      style={[styles.pinBadge, !isCard && styles.classicPin, { backgroundColor: `${pinColor}1A` }]}
+    >
+      {Platform.OS === 'ios' ? (
+        <SymbolView name="pin.fill" size={11.5} tintColor={pinColor} style={styles.pinIcon} />
+      ) : (
+        <Ionicons name="pin" size={12} color={pinColor} style={styles.pinIcon} />
+      )}
+    </View>
+  ) : null;
 
   return (
     <Pressable
@@ -93,7 +107,7 @@ export function TopicCard({
         },
       ]}
     >
-      {/* Header: Avatar + Author + Node Pill + Timestamp */}
+      {/* 卡片模式将时间放在底栏，为作者信息留出空间。 */}
       <View style={styles.header}>
         <Pressable
           hitSlop={6}
@@ -112,7 +126,10 @@ export function TopicCard({
         >
           <AvatarImage
             uri={topic.member?.avatar}
-            style={[styles.avatar, { backgroundColor: colors.surface2 }]}
+            style={[
+              isCard ? styles.cardAvatar : styles.avatar,
+              { backgroundColor: colors.surface2 },
+            ]}
             iconSize={12}
             transition={150}
           />
@@ -133,7 +150,7 @@ export function TopicCard({
           <RoleBadges badges={topic.member?.badges} skipPro={Boolean(topic.member?.isPro)} />
         </Pressable>
 
-        {timeLabel ? (
+        {!isCard && timeLabel ? (
           <>
             <Text
               style={[styles.dot, { color: colors.textSecondary }]}
@@ -154,6 +171,7 @@ export function TopicCard({
 
         <View style={styles.spacer} />
 
+        {isCard ? pinBadge : null}
         {topic.isLocked ? (
           <View style={[styles.lockPill, { backgroundColor: `${colors.alert}16` }]}>
             {Platform.OS === 'ios' ? (
@@ -195,24 +213,9 @@ export function TopicCard({
         ) : null}
       </View>
 
-      {/* Title with optional 45°-tilted Pinned Pushpin Badge */}
-      {topic.isPinned ? (
+      {!isCard && pinBadge ? (
         <View style={styles.pinnedTitleRow}>
-          <View
-            accessibilityLabel="置顶"
-            style={[styles.pinBadge, { backgroundColor: `${pinColor}1A` }]}
-          >
-            {Platform.OS === 'ios' ? (
-              <SymbolView
-                name="pin.fill"
-                size={11.5}
-                tintColor={pinColor}
-                style={styles.pinIcon}
-              />
-            ) : (
-              <Ionicons name="pin" size={12} color={pinColor} style={styles.pinIcon} />
-            )}
-          </View>
+          {pinBadge}
           <Text
             style={[typography.postTitle, styles.pinnedTitleText, { color: titleColor }]}
             numberOfLines={2}
@@ -239,30 +242,45 @@ export function TopicCard({
         </Text>
       ) : null}
 
-      {/* Footer Actions */}
-      <View style={styles.footer}>
-        {topic.repliesUnknown ? null : (
-          <View style={styles.footerItem}>
-            <Ionicons name="chatbubble-outline" size={15} color={colors.iconInactive} />
+      {!isCard || !topic.repliesUnknown || topic.lastReplyBy || timeLabel ? (
+        <View style={styles.footer}>
+          {topic.repliesUnknown ? null : (
+            <View style={styles.footerItem}>
+              <Ionicons name="chatbubble-outline" size={15} color={colors.iconInactive} />
+              <Text
+                style={[typography.metadata, { color: colors.textSecondary }]}
+                maxFontSizeMultiplier={1.35}
+              >
+                {formatCount(topic.replies)} 回复
+              </Text>
+            </View>
+          )}
+
+          {topic.lastReplyBy ? (
             <Text
-              style={[typography.metadata, { color: colors.textSecondary }]}
+              style={[
+                typography.metadata,
+                isCard ? styles.cardLastReply : styles.lastReply,
+                { color: colors.textTertiary },
+              ]}
+              numberOfLines={1}
               maxFontSizeMultiplier={1.35}
             >
-              {formatCount(topic.replies)} 回复
+              最后回复 {topic.lastReplyBy}
             </Text>
-          </View>
-        )}
+          ) : null}
 
-        {topic.lastReplyBy ? (
-          <Text
-            style={[typography.metadata, styles.lastReply, { color: colors.textTertiary }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.35}
-          >
-            最后回复 {topic.lastReplyBy}
-          </Text>
-        ) : null}
-      </View>
+          {isCard && timeLabel ? (
+            <Text
+              style={[typography.metadata, styles.cardTime, { color: colors.textSecondary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.35}
+            >
+              {timeLabel}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -272,7 +290,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   cardContainer: {
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.sm,
     marginVertical: spacing.xs,
     padding: spacing.md,
     borderRadius: radius.card,
@@ -311,9 +329,10 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 10,
   },
-  avatarPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  cardAvatar: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
   },
   dot: {
     fontSize: 12,
@@ -332,6 +351,8 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  classicPin: {
     marginTop: 2,
   },
   pinIcon: {
@@ -373,8 +394,12 @@ const styles = StyleSheet.create({
   lastReply: {
     flexShrink: 1,
   },
-  shareBtn: {
-    paddingHorizontal: 4,
-    paddingVertical: 2,
+  cardLastReply: {
+    flex: 1,
+  },
+  cardTime: {
+    marginLeft: 'auto',
+    flexShrink: 1,
+    fontVariant: ['tabular-nums'],
   },
 });

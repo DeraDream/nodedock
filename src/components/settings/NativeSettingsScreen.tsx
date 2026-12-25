@@ -113,6 +113,7 @@ import {
 import { SHORTCUT_LINKS } from '@/utils/deepLinks';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
+import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -131,12 +132,6 @@ const THEME_OPTIONS: { key: ThemeMode; label: string }[] = [
 const VIEW_MODE_OPTIONS: { key: ViewMode; label: string }[] = [
   { key: 'card', label: '卡片视图' },
   { key: 'classic', label: '经典紧凑' },
-];
-
-const REPLY_MODE_OPTIONS: { key: ReplyDisplayMode; label: string }[] = [
-  { key: 'flat', label: '平铺' },
-  { key: 'quote', label: '引用' },
-  { key: 'thread', label: '树状' },
 ];
 
 const CONTENT_IMAGE_MODE_OPTIONS: { key: ContentImageMode; label: string }[] = [

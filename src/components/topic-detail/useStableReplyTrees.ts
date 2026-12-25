@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import type { Reply } from '@/api';
 import type { DisplayRow } from '@/components/topic-detail/types';
+import { projectThreadQuotes } from '@/utils/replyQuotes';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import {
   createStableReplyTrees,
@@ -53,13 +54,14 @@ export function useStableReplyTrees({
   opUsername,
   collapsedIds,
 }: StableReplyTreesOptions) {
-  const source = useMemo(() => {
-    if (!enabled) return [];
+  const { source, quotesMap } = useMemo(() => {
+    if (!enabled) return { source: [], quotesMap: null };
     const regularIds = new Set(
       replies.filter((reply) => !reply.isPinnedCopy).map((reply) => reply.id),
     );
     const deduped = replies.filter((reply) => !reply.isPinnedCopy || !regularIds.has(reply.id));
-    return groupReplyTrees(buildReplyThreadRows(deduped, opUsername).rows);
+    const thread = buildReplyThreadRows(deduped, opUsername);
+    return { source: groupReplyTrees(thread.rows), quotesMap: thread.quotesMap };
   }, [enabled, replies, opUsername]);
   const key = `${scope}:${enabled}`;
   const [stored, setStored] = useState(() => ({ key, state: createStableReplyTrees(source) }));
@@ -107,6 +109,10 @@ export function useStableReplyTrees({
   }
   // Unaffected trees keep both their row keys and row object identities.
   const rows = presented.result.rows;
+  const quotedRepliesMap = useMemo(
+    () => (quotesMap ? projectThreadQuotes(rows, quotesMap, opUsername) : null),
+    [rows, quotesMap, opUsername],
+  );
 
   const onViewableItemsChanged = useCallback(
     (info: OnViewableItemsChangedInfo<DisplayRow>) => {
@@ -156,5 +162,5 @@ export function useStableReplyTrees({
     [key],
   );
 
-  return { rows, pending, revealTree, revealFloor, onViewableItemsChanged };
+  return { rows, quotedRepliesMap, pending, revealTree, revealFloor, onViewableItemsChanged };
 }

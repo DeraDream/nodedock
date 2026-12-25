@@ -65,7 +65,7 @@ import {
   type ReplyMentionRange,
 } from '@/utils/replyMentions';
 
-import { styles } from './styles';
+import { REPLY_ACTION_GAP, styles } from './styles';
 
 export interface TopicComposerBarHandle {
   replyToUser: (username: string, floor?: number, commentsPerPage?: number) => void;
@@ -559,10 +559,13 @@ export function TopicComposerBar({
   }, []);
 
   const collapsedSize = useLiquidGlass ? 44 : 40;
-  const rightClusterWidth = useLiquidGlass ? 90 : 84;
+  const actionGroupWidth = useLiquidGlass ? 90 : 80;
   const effectiveRowWidth =
     measuredRowWidth > 0 ? measuredRowWidth : Math.max(240, windowWidth - 24);
-  const expandedCapsuleWidth = Math.max(148, effectiveRowWidth - rightClusterWidth - 10);
+  const expandedCapsuleWidth = Math.max(
+    collapsedSize,
+    effectiveRowWidth - actionGroupWidth - REPLY_ACTION_GAP,
+  );
   const draftPreview = hasReplyDraft ? draftState.text.trim().replace(/\s+/g, ' ') : '';
 
   const capsuleWidth = useSharedValue(collapsedSize);
@@ -823,6 +826,52 @@ export function TopicComposerBar({
     </>
   );
 
+  const idleIconColor = useLiquidGlass ? colors.textPrimary : colors.textSecondary;
+  const idleActions = (
+    <>
+      <Pressable
+        hitSlop={6}
+        disabled={isTopicFullyThanked || isThankingTopic}
+        onPress={() => {
+          void Haptics.selectionAsync();
+          onThankTopic();
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isTopicFullyThanked
+            ? '已点赞并加鸡腿'
+            : isTopicThanked
+              ? '继续点赞或加鸡腿'
+              : '点赞或加鸡腿'
+        }
+        style={({ pressed }) => [
+          styles.bottomActionBtn,
+          { opacity: pressed && !isTopicFullyThanked ? 0.65 : 1 },
+        ]}
+      >
+        <DrumstickIcon
+          active={isTopicThanked}
+          size={useLiquidGlass ? 21 : 22}
+          color={isTopicThanked ? colors.brand : idleIconColor}
+        />
+      </Pressable>
+      <Pressable
+        hitSlop={6}
+        disabled={isTogglingFavorite}
+        onPress={onToggleFavorite}
+        accessibilityRole="button"
+        accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
+        style={({ pressed }) => [styles.bottomActionBtn, { opacity: pressed ? 0.65 : 1 }]}
+      >
+        <Ionicons
+          name={isCollected ? 'bookmark' : 'bookmark-outline'}
+          size={useLiquidGlass ? 20 : 21}
+          color={isCollected ? colors.brand : idleIconColor}
+        />
+      </Pressable>
+    </>
+  );
+
   if (useLiquidGlass) {
     return (
       <>
@@ -851,7 +900,15 @@ export function TopicComposerBar({
             </>
           ) : (
             <View onLayout={handleIdleRowLayout} style={styles.glassIdleRowWrap}>
-              <GlassContainer spacing={8} style={styles.glassIdleRow}>
+              <GlassContainer spacing={8} style={styles.idleRow}>
+                <GlassView
+                  glassEffectStyle="regular"
+                  isInteractive
+                  colorScheme={glassColorScheme}
+                  style={styles.glassActionsPill}
+                >
+                  {idleActions}
+                </GlassView>
                 <Animated.View style={[styles.glassMorphReplyOuter, morphCapsuleAnimatedStyle]}>
                   <GlassView
                     glassEffectStyle="regular"
@@ -901,57 +958,6 @@ export function TopicComposerBar({
                     </Pressable>
                   </GlassView>
                 </Animated.View>
-
-                <GlassView
-                  glassEffectStyle="regular"
-                  isInteractive
-                  colorScheme={glassColorScheme}
-                  style={styles.glassActionsPill}
-                >
-                  <Pressable
-                    hitSlop={6}
-                    disabled={isTogglingFavorite}
-                    onPress={onToggleFavorite}
-                    accessibilityRole="button"
-                    accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
-                    style={({ pressed }) => [
-                      styles.glassActionItem,
-                      { opacity: pressed ? 0.65 : 1 },
-                    ]}
-                  >
-                    <Ionicons
-                      name={isCollected ? 'bookmark' : 'bookmark-outline'}
-                      size={20}
-                      color={isCollected ? colors.brand : colors.textPrimary}
-                    />
-                  </Pressable>
-                  <Pressable
-                    hitSlop={6}
-                    disabled={isTopicFullyThanked || isThankingTopic}
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      onThankTopic();
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isTopicFullyThanked
-                        ? '已点赞并加鸡腿'
-                        : isTopicThanked
-                          ? '继续点赞或加鸡腿'
-                          : '点赞或加鸡腿'
-                    }
-                    style={({ pressed }) => [
-                      styles.glassActionItem,
-                      { opacity: pressed && !isTopicFullyThanked ? 0.65 : 1 },
-                    ]}
-                  >
-                    <DrumstickIcon
-                      active={isTopicThanked}
-                      size={21}
-                      color={isTopicThanked ? colors.brand : colors.textPrimary}
-                    />
-                  </Pressable>
-                </GlassView>
               </GlassContainer>
             </View>
           )}
@@ -989,7 +995,8 @@ export function TopicComposerBar({
           </>
         ) : (
           <View style={styles.composerRow}>
-            <View onLayout={handleIdleRowLayout} style={styles.solidIdleRow}>
+            <View onLayout={handleIdleRowLayout} style={styles.idleRow}>
+              <View style={styles.solidActions}>{idleActions}</View>
               <Animated.View
                 style={[
                   styles.solidMorphReplyOuter,
@@ -1043,51 +1050,6 @@ export function TopicComposerBar({
                   </Animated.View>
                 </Pressable>
               </Animated.View>
-              <View style={styles.solidIdleRight}>
-                <Pressable
-                  hitSlop={6}
-                  disabled={isTogglingFavorite}
-                  onPress={onToggleFavorite}
-                  accessibilityRole="button"
-                  accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
-                  style={({ pressed }) => [
-                    styles.bottomActionBtn,
-                    { opacity: pressed ? 0.65 : 1 },
-                  ]}
-                >
-                  <Ionicons
-                    name={isCollected ? 'bookmark' : 'bookmark-outline'}
-                    size={21}
-                    color={isCollected ? colors.brand : colors.textSecondary}
-                  />
-                </Pressable>
-                <Pressable
-                  hitSlop={6}
-                  disabled={isTopicFullyThanked || isThankingTopic}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    onThankTopic();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isTopicFullyThanked
-                      ? '已点赞并加鸡腿'
-                      : isTopicThanked
-                        ? '继续点赞或加鸡腿'
-                        : '点赞或加鸡腿'
-                  }
-                  style={({ pressed }) => [
-                    styles.bottomActionBtn,
-                    { opacity: pressed && !isTopicFullyThanked ? 0.65 : 1 },
-                  ]}
-                >
-                  <DrumstickIcon
-                    active={isTopicThanked}
-                    size={22}
-                    color={isTopicThanked ? colors.brand : colors.textSecondary}
-                  />
-                </Pressable>
-              </View>
             </View>
           </View>
         )}

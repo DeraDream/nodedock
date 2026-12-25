@@ -31,6 +31,7 @@ import {
   type AppColors,
   type AppTypography,
 } from '@/theme/tokens';
+import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
 import {
   getNativeLaunchAnimationEnabled,
   isLaunchAnimationSupported,
@@ -433,11 +434,7 @@ export function AppearanceSection({
           accessibilityLabel="回复样式"
           value={replyDisplayMode}
           onChange={(next: ReplyDisplayMode) => setReplyDisplayMode(next)}
-          options={[
-            { key: 'flat', label: '平铺' },
-            { key: 'quote', label: '引用' },
-            { key: 'thread', label: '树状' },
-          ]}
+          options={REPLY_MODE_OPTIONS}
         />
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 

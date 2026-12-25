@@ -28,10 +28,11 @@ import {
 } from '@/theme/tokens';
 
 import { setRuntimeExternalLinkMode, type ExternalLinkMode } from '@/utils/externalLink';
+import { resolveReplyDisplayMode, type ReplyDisplayMode } from '@/utils/replyDisplayMode';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ViewMode = 'card' | 'classic';
-export type ReplyDisplayMode = 'flat' | 'quote' | 'thread';
+export type { ReplyDisplayMode };
 export type ContentImageMode = 'compact' | 'full' | 'none';
 export type { AccentColorKey, AccentColorValue, ExternalLinkMode, FontSizeMode };
 
@@ -51,8 +52,6 @@ interface AppThemeContextValue {
   setShowTopicPreview: (enabled: boolean) => void;
   replyDisplayMode: ReplyDisplayMode;
   setReplyDisplayMode: (mode: ReplyDisplayMode) => void;
-  replyQuoteMode: boolean;
-  setReplyQuoteMode: (enabled: boolean) => void;
   externalLinkMode: ExternalLinkMode;
   setExternalLinkMode: (mode: ExternalLinkMode) => void;
   showHotTopics: boolean;
@@ -79,8 +78,6 @@ const AppThemeContext = createContext<AppThemeContextValue>({
   setShowTopicPreview: () => {},
   replyDisplayMode: 'flat',
   setReplyDisplayMode: () => {},
-  replyQuoteMode: false,
-  setReplyQuoteMode: () => {},
   externalLinkMode: 'in_app',
   setExternalLinkMode: () => {},
   showHotTopics: true,
@@ -139,13 +136,7 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       );
       setViewModeState(savedView === 'card' || savedView === 'classic' ? savedView : 'card');
       setShowTopicPreviewState(savedShowTopicPreview !== '0');
-      setReplyDisplayModeState(
-        savedReplyQuoteMode === 'thread'
-          ? 'thread'
-          : savedReplyQuoteMode === 'quote' || savedReplyQuoteMode === '1'
-            ? 'quote'
-            : 'flat',
-      );
+      setReplyDisplayModeState(resolveReplyDisplayMode(savedReplyQuoteMode));
       setFontSizeModeState(
         savedFontSize === 'small' ||
           savedFontSize === 'standard' ||
@@ -217,15 +208,6 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     },
     [accountKey],
   );
-
-  const setReplyQuoteMode = useCallback(
-    (enabled: boolean) => {
-      setReplyDisplayMode(enabled ? 'quote' : 'flat');
-    },
-    [setReplyDisplayMode],
-  );
-
-  const replyQuoteMode = replyDisplayMode === 'quote';
 
   const setFontSizeMode = useCallback(
     (mode: FontSizeMode) => {
@@ -331,8 +313,6 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       setShowTopicPreview,
       replyDisplayMode,
       setReplyDisplayMode,
-      replyQuoteMode,
-      setReplyQuoteMode,
       externalLinkMode,
       setExternalLinkMode,
       showHotTopics,
@@ -358,8 +338,6 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
       setShowTopicPreview,
       replyDisplayMode,
       setReplyDisplayMode,
-      replyQuoteMode,
-      setReplyQuoteMode,
       externalLinkMode,
       setExternalLinkMode,
       showHotTopics,

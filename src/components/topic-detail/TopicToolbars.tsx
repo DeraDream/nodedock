@@ -167,30 +167,6 @@ export function TopicToolbars({
           backgroundColor={colors.card}
         >
           <Stack.Toolbar.Button
-            icon={hasReplyDraft ? 'bubble.left.and.text.bubble.right' : 'bubble.left'}
-            tintColor={hasReplyDraft ? colors.brand : undefined}
-            accessibilityLabel={hasReplyDraft ? '继续回复（有草稿）' : '回复'}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onOpenComposer();
-            }}
-          >
-            {hasReplyDraft ? '继续回复' : '回复'}
-          </Stack.Toolbar.Button>
-          <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button
-            icon={isCollected ? 'bookmark.fill' : 'bookmark'}
-            tintColor={isCollected ? colors.brand : undefined}
-            disabled={isTogglingFavorite}
-            accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onToggleFavorite();
-            }}
-          >
-            {isCollected ? '已收藏' : '收藏'}
-          </Stack.Toolbar.Button>
-          <Stack.Toolbar.Button
             icon={isTopicThanked ? 'flame.fill' : 'flame'}
             tintColor={isTopicThanked ? colors.brand : undefined}
             disabled={isTopicFullyThanked || isThankingTopic}
@@ -207,6 +183,30 @@ export function TopicToolbars({
             }}
           >
             {isTopicFullyThanked ? '已赞·鸡腿' : '鸡腿'}
+          </Stack.Toolbar.Button>
+          <Stack.Toolbar.Button
+            icon={isCollected ? 'bookmark.fill' : 'bookmark'}
+            tintColor={isCollected ? colors.brand : undefined}
+            disabled={isTogglingFavorite}
+            accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onToggleFavorite();
+            }}
+          >
+            {isCollected ? '已收藏' : '收藏'}
+          </Stack.Toolbar.Button>
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Button
+            icon={hasReplyDraft ? 'bubble.left.and.text.bubble.right' : 'bubble.left'}
+            tintColor={hasReplyDraft ? colors.brand : undefined}
+            accessibilityLabel={hasReplyDraft ? '继续回复（有草稿）' : '回复'}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onOpenComposer();
+            }}
+          >
+            {hasReplyDraft ? '继续回复' : '回复'}
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}

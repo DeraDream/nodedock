@@ -40,7 +40,7 @@ function parseFloorHint(a?: string, b?: string, c?: string): number | undefined 
   const raw = a || b || c;
   if (!raw) return undefined;
   const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
 /**
@@ -111,7 +111,7 @@ export function buildReplyQuotesMap(
     const reply = replies[listIndex];
     const floor = reply.floor ?? listIndex + 1;
     const authorLower = reply.member.username.toLowerCase();
-    const isOp = Boolean(opLower && authorLower === opLower);
+    const isOp = Boolean(reply.isPoster || (opLower && authorLower === opLower));
 
     const mentions = extractReplyMentions(reply);
     if (mentions.length > 0) {
@@ -119,6 +119,7 @@ export function buildReplyQuotesMap(
       const seenIds = new Set<number>();
 
       for (const mention of mentions) {
+        if (mention.floorHint === 0) continue; // 主帖不是楼主之前的某条回复。
         const targetLower = mention.username.toLowerCase();
         let target: QuotedReply | undefined;
 
@@ -155,6 +156,42 @@ export function buildReplyQuotesMap(
   }
 
   return quotesByReplyId;
+}
+
+/** 引用按原楼层解析，跳转则必须使用树状排序、折叠和延迟插入后的实际列表位置。 */
+export function projectThreadQuotes(
+  rows: readonly { reply: Reply; floor: number; threadRow?: { parentReplyId: number | null } }[],
+  source: ReadonlyMap<number, readonly QuotedReply[]>,
+  opUsername?: string,
+): Map<number, QuotedReply[]> {
+  const visible = new Map<number, QuotedReply>();
+  const op = opUsername?.toLowerCase();
+  rows.forEach(({ reply, floor }, listIndex) => {
+    visible.set(reply.id, {
+      reply,
+      floor,
+      listIndex,
+      isOp: Boolean(reply.isPoster || (op && reply.member.username.toLowerCase() === op)),
+    });
+  });
+
+  const result = new Map<number, QuotedReply[]>();
+  rows.forEach(({ reply, threadRow }, index) => {
+    const parentId = threadRow?.parentReplyId;
+    const previews: QuotedReply[] = [];
+    // 紧挨父楼时直接阅读原文；中间隔着其他分支时补回父楼上下文。
+    if (parentId != null && parentId !== rows[index - 1]?.reply.id) {
+      const parent = visible.get(parentId);
+      if (parent) previews.push(parent);
+    }
+    for (const quote of source.get(reply.id) ?? []) {
+      if (quote.reply.id === parentId || quote.reply.id === reply.id) continue;
+      const target = visible.get(quote.reply.id);
+      if (target) previews.push(target);
+    }
+    if (previews.length) result.set(reply.id, previews);
+  });
+  return result;
 }
 
 /**
