@@ -5969,113 +5969,109 @@ private struct NSLaunchAuroraView: View {
     }
   }
 
+  // Keep the numeric work out of SwiftUI's result builder (Swift 6.2 type-check timeout).
+  private static func drawRings(
+    context: inout SwiftUI.GraphicsContext, size: CGSize, elapsed: Double,
+    orbitAngle: Double, activeHops: [NSLaunchActiveHop], isDark: Bool
+  ) {
+    let cx: CGFloat = size.width * 0.5
+    let cy: CGFloat = size.height * 0.5 - 22.0
+    for ringIdx in ringRadii.indices {
+      let ringDelay = Double(ringIdx) * 0.065
+      let bloomT: Double = min(1.0, max(0.0, (elapsed - ringDelay) / 0.68))
+      guard bloomT > 0.001 else { continue }
+      let bloomEase: Double = 1.0 - pow(1.0 - bloomT, 3.0)
+      let staggerOffset: Double = ringIdx % 2 == 1 ? 0.5 : 0.0
+      let wavePhase = elapsed * 1.45 + Double(ringIdx) * 0.55
+      let radius = ringRadii[ringIdx] * (0.74 + 0.26 * bloomEase)
+
+      for dotIdx in 0..<dotsPerRing {
+        let slotFrac = (Double(dotIdx) + staggerOffset) / Double(dotsPerRing)
+        let angle = slotFrac * 2.0 * Double.pi + orbitAngle
+        let wave = sin(angle * 3.0 - wavePhase)
+        let currentRadius = radius + wave * 1.25
+        var px = cx + CGFloat(cos(angle) * currentRadius)
+        var py = cy + CGFloat(sin(angle) * currentRadius)
+
+        // 圆章跃出时拨开邻近粒子，缩回时让粒子回拢。
+        var clearanceScale: Double = 1.0
+        for hop in activeHops {
+          let bx = cx + hop.offsetX
+          let by = cy + hop.offsetY
+          let dx = Double(px - bx)
+          let dy = Double(py - by)
+          let rawDist = hypot(dx, dy)
+          if rawDist > 0.5 && rawDist < 92.0 {
+            let pushFalloff = pow(1.0 - smoothstep(18.0, 92.0, rawDist), 1.35)
+            let pushAmount = hop.parting * pushFalloff * 17.5
+            px += CGFloat((dx / rawDist) * pushAmount)
+            py += CGFloat((dy / rawDist) * pushAmount)
+          }
+          let pushedDist = hypot(Double(px - bx), Double(py - by))
+          let moat = smoothstep(35.0, 48.5, pushedDist)
+          let factor = 1.0 - min(1.0, hop.parting) * (1.0 - moat)
+          clearanceScale = min(clearanceScale, factor)
+        }
+
+        let dotScale = bloomEase * (1.0 + 0.115 * wave) * clearanceScale
+        let diameter = CGFloat(ringDotDiameters[ringIdx] * dotScale)
+        guard diameter > 0.6 else { continue }
+        let dotRect = CGRect(x: px - diameter * 0.5, y: py - diameter * 0.5,
+                             width: diameter, height: diameter)
+        let dotColor = sampleAuroraColor(angleRad: angle, isDark: isDark)
+        context.opacity = min(1.0, bloomT * 1.35) * min(1.0, clearanceScale * 1.18)
+        context.fill(SwiftUI.Path(ellipseIn: dotRect), with: .color(dotColor))
+      }
+    }
+  }
+
+  private func medallion(_ hop: NSLaunchActiveHop) -> some View {
+    renderMedallionContent(for: hop.spec.slot, elevation: hop.elevation)
+      .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
+      .scaleEffect(CGFloat(hop.scale))
+      .opacity(hop.opacity)
+      .offset(x: hop.offsetX, y: hop.offsetY - 22.0)
+  }
+
+  private func caption(elapsed: Double) -> some View {
+    let showGreeting = elapsed >= 5.18 && state.username != nil
+    let name = state.username ?? ""
+    let text = showGreeting && !name.isEmpty ? "欢迎回来，@\(name)" : "正在载入..."
+    let weight: Font.Weight = showGreeting ? .medium : .regular
+    return Text(text)
+      .font(.system(size: 16, weight: weight))
+      .foregroundStyle(.secondary)
+      .opacity(Self.smoothstep(0.16, 0.55, elapsed))
+      .animation(.easeInOut(duration: 0.22), value: text)
+      .offset(y: 168)
+  }
+
+  private func launchFrame(elapsed: Double) -> some View {
+    let angle = elapsed * Self.ringAngularSpeed
+    let hops: [NSLaunchActiveHop] = Self.hopSpecs.compactMap {
+      Self.evaluateHop($0, elapsed: elapsed, orbitAngle: angle)
+    }
+    let isDark = colorScheme == .dark
+    let scale: CGFloat = state.isExiting ? 1.05 : 1.0
+    return ZStack {
+      Canvas { context, size in
+        Self.drawRings(context: &context, size: size, elapsed: elapsed,
+                       orbitAngle: angle, activeHops: hops, isDark: isDark)
+      }
+      ForEach(hops.indices, id: \.self) { index in
+        medallion(hops[index])
+      }
+      caption(elapsed: elapsed)
+    }
+    .scaleEffect(scale)
+  }
+
   var body: some View {
     let bgColor = Color(UIColor(named: "SplashScreenBackground") ?? .systemBackground)
-
     ZStack {
       bgColor.ignoresSafeArea()
-
-      TimelineView(.animation) { timeline in
-        let _ = timeline.date.timeIntervalSinceReferenceDate
-        let elapsed = max(0.0, CACurrentMediaTime() - state.startTime)
-        let orbitAngle = elapsed * Self.ringAngularSpeed
-        let activeHops = Self.hopSpecs.compactMap {
-          Self.evaluateHop($0, elapsed: elapsed, orbitAngle: orbitAngle)
-        }
-        let captionAlpha = Self.smoothstep(0.16, 0.55, elapsed)
-        let showAccountGreeting = (elapsed >= 5.18)
-        let captionText: String = {
-          if showAccountGreeting, let name = state.username, !name.isEmpty {
-            return "欢迎回来，@\(name)"
-          }
-          return "正在载入..."
-        }()
-
-        ZStack {
-          // 1. 120Hz 交错同心多彩点阵星环（圆章跃出时周围粒子被真实径向拨开让位，收回时粒子回拢愈合）
-          Canvas { context, size in
-            let cx = size.width * 0.5
-            let cy = size.height * 0.5 - 22.0
-            let isDark = (colorScheme == .dark)
-
-            for ringIdx in 0..<Self.ringRadii.count {
-              let ringDelay = Double(ringIdx) * 0.065
-              let bloomT = min(1.0, max(0.0, (elapsed - ringDelay) / 0.68))
-              guard bloomT > 0.001 else { continue }
-              let bloomEase = 1.0 - pow(1.0 - bloomT, 3.0)
-
-              let baseRadius = Self.ringRadii[ringIdx]
-              let baseDiameter = Self.ringDotDiameters[ringIdx]
-              let staggerOffset = (ringIdx % 2 == 1) ? 0.5 : 0.0
-
-              for dotIdx in 0..<Self.dotsPerRing {
-                let slotFrac = (Double(dotIdx) + staggerOffset) / Double(Self.dotsPerRing)
-                let worldAngle = slotFrac * 2.0 * .pi + orbitAngle
-
-                let wave = sin(worldAngle * 3.0 - elapsed * 1.45 - Double(ringIdx) * 0.55)
-                let currentRadius = baseRadius * (0.74 + 0.26 * bloomEase) + wave * 1.25
-
-                var px = cx + CGFloat(cos(worldAngle) * currentRadius)
-                var py = cy + CGFloat(sin(worldAngle) * currentRadius)
-
-                // 对正在跳出或缩回的圆章施加「径向拨开力场 + 贴边留白光晕」：
-                // 邻近粒子像水滴一样向四周弹性退让环绕在圆章外围，正下方的粒子平滑隐入圆章内
-                var clearanceScale = 1.0
-                for hop in activeHops {
-                  let bx = cx + hop.offsetX
-                  let by = cy + hop.offsetY
-                  let dx = Double(px - bx)
-                  let dy = Double(py - by)
-                  let rawDist = hypot(dx, dy)
-
-                  if rawDist > 0.5 && rawDist < 92.0 {
-                    let pushFalloff = pow(1.0 - Self.smoothstep(18.0, 92.0, rawDist), 1.35)
-                    let pushAmount = hop.parting * pushFalloff * 17.5
-                    px += CGFloat((dx / rawDist) * pushAmount)
-                    py += CGFloat((dy / rawDist) * pushAmount)
-                  }
-
-                  let pushedDist = hypot(Double(px - bx), Double(py - by))
-                  let moat = Self.smoothstep(35.0, 48.5, pushedDist)
-                  let factor = 1.0 - min(1.0, hop.parting) * (1.0 - moat)
-                  clearanceScale = min(clearanceScale, factor)
-                }
-
-                let dotScale = bloomEase * (1.0 + 0.115 * wave) * clearanceScale
-                let diameter = baseDiameter * dotScale
-                guard diameter > 0.6 else { continue }
-
-                let dotRect = CGRect(
-                  x: px - CGFloat(diameter * 0.5),
-                  y: py - CGFloat(diameter * 0.5),
-                  width: CGFloat(diameter),
-                  height: CGFloat(diameter)
-                )
-                let dotColor = Self.sampleAuroraColor(angleRad: worldAngle, isDark: isDark)
-                context.opacity = min(1.0, bloomT * 1.35) * min(1.0, clearanceScale * 1.18)
-                context.fill(Path(ellipseIn: dotRect), with: .color(dotColor))
-              }
-            }
-          }
-
-          // 2. 从拨开的粒子窝中弹性跃出的随机 3 款 VPS/AI 高清矢量圆章 + 账号头像圆章（中心留白无杂标，凸显纯净星环）
-          ForEach(Array(activeHops.enumerated()), id: \.offset) { _, hop in
-            renderMedallionContent(for: hop.spec.slot, elevation: hop.elevation)
-              .frame(width: Self.badgeDiameter, height: Self.badgeDiameter)
-              .scaleEffect(CGFloat(hop.scale))
-              .opacity(hop.opacity)
-              .offset(x: hop.offsetX, y: -22 + hop.offsetY)
-          }
-
-          // 4. 底部轻量提示文案（跳出账号头像时自然变为「欢迎回来，@用户名」）
-          Text(captionText)
-            .font(.system(size: 16, weight: showAccountGreeting && state.username != nil ? .medium : .regular))
-            .foregroundStyle(.secondary)
-            .opacity(captionAlpha)
-            .animation(.easeInOut(duration: 0.22), value: captionText)
-            .offset(y: 168)
-        }
-        .scaleEffect(state.isExiting ? 1.05 : 1.0)
+      TimelineView(.animation) { _ in
+        launchFrame(elapsed: max(0.0, CACurrentMediaTime() - state.startTime))
       }
     }
     .allowsHitTesting(false)
