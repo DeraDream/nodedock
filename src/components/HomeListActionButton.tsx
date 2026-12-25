@@ -1,14 +1,24 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { SymbolView } from 'expo-symbols';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
-import { runOnJS, useAnimatedReaction, type SharedValue } from 'react-native-reanimated';
+import Animated, {
+  runOnJS,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useDevicePrefs } from '@/store/devicePrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
+import { HOME_ACTION_MINIMIZED_SCALE, updateHomeActionMinimize } from '@/utils/homeActionMinimize';
 import { getHomeListAction, type HomeListAction } from '@/utils/homeListAction';
+import { SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 
 // The standalone iOS search circle is 62 pt across, centered 52 pt from the right edge.
 const SEARCH_DIAMETER = 62;
@@ -25,7 +35,30 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const [action, setAction] = useState<HomeListAction>('refresh');
+  const { autoMinimizeTabBar } = useDevicePrefs();
   const useGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
+  const followsMinimize = useGlass && SUPPORTS_TAB_BAR_MINIMIZE && autoMinimizeTabBar;
+  const minimizeState = useSharedValue({ anchor: 0, minimized: false });
+  const scale = useSharedValue(1);
+
+  useEffect(() => {
+    minimizeState.set({ anchor: Math.max(0, scrollY.value), minimized: false });
+    scale.set(withTiming(1, { duration: 200 }));
+  }, [followsMinimize, minimizeState, scale, scrollY]);
+
+  useAnimatedReaction(
+    () => scrollY.value,
+    (y, previous) => {
+      if (!followsMinimize || previous === null || y === previous) return;
+      const next = updateHomeActionMinimize(minimizeState.value, y);
+      if (next.minimized !== minimizeState.value.minimized) {
+        scale.set(withTiming(next.minimized ? HOME_ACTION_MINIMIZED_SCALE : 1, { duration: 200 }));
+      }
+      minimizeState.set(next);
+    },
+    [followsMinimize, scrollY],
+  );
+  const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
   const iconSize = useGlass ? 26 : 19;
   const iconColor = colors.isDark ? '#FFFFFF' : '#000000';
   const busy = action === 'refresh' && refreshing;
@@ -74,29 +107,31 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
         pressed && { opacity: 0.7 },
       ]}
     >
-      {useGlass ? (
-        <GlassView
-          glassEffectStyle="regular"
-          isInteractive
-          colorScheme={colors.isDark ? 'dark' : 'light'}
-          style={[styles.circle, styles.searchCircle]}
-        >
-          {icon}
-        </GlassView>
-      ) : (
-        <View
-          style={[
-            styles.circle,
-            {
-              backgroundColor: colors.tabBarBg,
-              borderColor: colors.divider,
-              borderWidth: StyleSheet.hairlineWidth,
-            },
-          ]}
-        >
-          {icon}
-        </View>
-      )}
+      <Animated.View style={scaleStyle}>
+        {useGlass ? (
+          <GlassView
+            glassEffectStyle="regular"
+            isInteractive
+            colorScheme={colors.isDark ? 'dark' : 'light'}
+            style={[styles.circle, styles.searchCircle]}
+          >
+            {icon}
+          </GlassView>
+        ) : (
+          <View
+            style={[
+              styles.circle,
+              {
+                backgroundColor: colors.tabBarBg,
+                borderColor: colors.divider,
+                borderWidth: StyleSheet.hairlineWidth,
+              },
+            ]}
+          >
+            {icon}
+          </View>
+        )}
+      </Animated.View>
     </Pressable>
   );
 }
