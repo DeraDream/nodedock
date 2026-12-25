@@ -291,6 +291,7 @@ function ReplyItemBody({
 
             <UserMetaBadges
               username={reply.member.username}
+              uid={reply.member.id}
               onPressTag={() => handlePressAuthorCard(true)}
             />
 
@@ -567,6 +568,7 @@ function ReplyItemBody({
 
           <UserMetaBadges
             username={reply.member.username}
+            uid={reply.member.id}
             onPressTag={() => handlePressAuthorCard(true)}
           />
 

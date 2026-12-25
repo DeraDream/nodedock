@@ -99,6 +99,7 @@ export function TopicHeader({
                 <RoleBadges badges={topic.member?.badges} skipPro={Boolean(topic.member?.isPro)} />
                 <UserMetaBadges
                   username={topic.member?.username}
+                  uid={topic.member?.id}
                   onPressTag={() => {
                     if (topic.member?.username) {
                       openMemberQuickCard({

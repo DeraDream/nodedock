@@ -1,31 +1,59 @@
 import * as Haptics from 'expo-haptics';
-import React from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { formatMemberTrustSummary, useCachedMemberMeta } from '@/store/memberMetaCache';
+import { fetchMemberProfileDetail } from '@/api/account';
+import { web } from '@/api/web';
+import {
+  formatMemberTrustSummary,
+  getCachedMemberMeta,
+  useCachedMemberMeta,
+} from '@/store/memberMetaCache';
+import { createMemberBadgeQueue } from '@/utils/memberBadgeQueue';
 import { getUserTagColorPreset, useUserTag } from '@/store/userTagsStore';
 import { useAppTheme } from '@/theme/ThemeProvider';
 
+const refreshBadge = createMemberBadgeQueue(async (username, uid) => {
+  const memberId = uid || getCachedMemberMeta(username)?.uid;
+  if (memberId && memberId > 0) {
+    await fetchMemberProfileDetail(memberId, { summaryOnly: true });
+  } else {
+    await web.members.get(username);
+  }
+});
+
 export interface UserMetaBadgesProps {
   username?: string | null;
-  /** 是否同时展示被动缓存命中的 `Lv.X · XXX天`（默认展示；首页紧凑卡片列表可按需开启或关闭） */
+  uid?: number;
+  /** 非当前板块、预览用的虚拟用户无需请求资料。 */
+  fetchEnabled?: boolean;
+  /** 是否展示等级和注册天数。 */
   showTrustMeta?: boolean;
   onPressTag?: () => void;
 }
 
 /**
  * 在用户昵称旁静默渲染：
- * 1. 已缓存命中的用户等级与注册天数（`Lv.X · XXX天`，零额外网络请求）；
+ * 1. 先展示已有等级与注册天数，每次挂载、切换用户或重新进入页面时主动更新；
  * 2. 本地自定义用户备注标签（如 `靠谱卖家` / `谨慎交易` 彩色胶囊）。
  */
 export function UserMetaBadges({
   username,
+  uid,
+  fetchEnabled = true,
   showTrustMeta = true,
   onPressTag,
 }: UserMetaBadgesProps) {
   const { colors } = useAppTheme();
   const cachedMeta = useCachedMemberMeta(username);
   const userTag = useUserTag(username);
+  useFocusEffect(
+    useCallback(() => {
+      if (!showTrustMeta || !fetchEnabled || !username?.trim()) return;
+      return refreshBadge(username, uid);
+    }, [fetchEnabled, showTrustMeta, uid, username]),
+  );
 
   const trustSummary = showTrustMeta ? formatMemberTrustSummary(cachedMeta) : null;
   if (!trustSummary && !userTag) {

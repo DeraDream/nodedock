@@ -281,9 +281,13 @@ export async function findMembers(query: string, signal?: AbortSignal): Promise<
 
 // MARK: 资料编辑
 
-export async function fetchMemberProfileDetail(uid: number): Promise<MemberProfileDetail> {
+export async function fetchMemberProfileDetail(
+  uid: number,
+  options?: { summaryOnly?: boolean },
+): Promise<MemberProfileDetail> {
+  const includeText = options?.summaryOnly ? 0 : 1;
   const raw = await requestNodeSeekJson<unknown>(
-    `/api/account/getInfo/${uid}?readme=1&signature=1`,
+    `/api/account/getInfo/${uid}?readme=${includeText}&signature=${includeText}`,
     { refererPath: `/space/${uid}` },
   );
   const detail = parseMemberProfileDetail(raw);

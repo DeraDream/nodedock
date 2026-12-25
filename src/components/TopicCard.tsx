@@ -30,6 +30,7 @@ interface TopicCardProps {
   typographyOverride?: AppTypography;
   viewModeOverride?: ViewMode;
   showTopicPreviewOverride?: boolean;
+  fetchMemberMeta?: boolean;
 }
 
 export function TopicCard({
@@ -45,6 +46,7 @@ export function TopicCard({
   typographyOverride,
   viewModeOverride,
   showTopicPreviewOverride,
+  fetchMemberMeta = true,
 }: TopicCardProps) {
   const theme = useAppTheme();
   const { colors, accentColor } = theme;
@@ -127,7 +129,11 @@ export function TopicCard({
             badges={topic.member?.badges}
             skipPro={Boolean(topic.member?.isPro)}
           />
-          <UserMetaBadges username={topic.member?.username} />
+          <UserMetaBadges
+            username={topic.member?.username}
+            uid={topic.member?.id}
+            fetchEnabled={fetchMemberMeta && topic.id > 0}
+          />
         </Pressable>
 
         {timeLabel ? (

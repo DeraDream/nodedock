@@ -210,7 +210,7 @@ export function FeedTabPanel({
       ref={listRef}
       renderScrollComponent={renderFeedScrollView}
       data={topics}
-      extraData={selectedTopicId}
+      extraData={`${selectedTopicId}:${isTabFocused}`}
       keyExtractor={(item) => String(item.id)}
       recycleItems
       estimatedItemSize={viewMode === 'card' ? 116 : 84}
@@ -228,6 +228,7 @@ export function FeedTabPanel({
       renderItem={({ item }) => (
         <SwipeableTopicCard
           topic={item}
+          fetchMemberMeta={isTabFocused}
           selected={selectedTopicId === item.id}
           onPress={handleOpenTopic}
           onPressNode={handleOpenNode}
