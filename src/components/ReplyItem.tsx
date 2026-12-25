@@ -282,17 +282,18 @@ function ReplyItemBody({
               >
                 {reply.member.username}
               </Text>
-              {reply.member.isPro ? <ProBadge /> : null}
-              <RoleBadges
-                badges={reply.member.badges ?? reply.badges}
-                skipPro={Boolean(reply.member.isPro)}
-              />
             </Pressable>
 
             <UserMetaBadges
               username={reply.member.username}
               uid={reply.member.id}
               onPressTag={() => handlePressAuthorCard(true)}
+            />
+
+            {reply.member.isPro ? <ProBadge /> : null}
+            <RoleBadges
+              badges={reply.member.badges ?? reply.badges}
+              skipPro={Boolean(reply.member.isPro)}
             />
 
             {isOp ? (
@@ -559,17 +560,18 @@ function ReplyItemBody({
             >
               {reply.member.username}
             </Text>
-            {reply.member.isPro ? <ProBadge /> : null}
-            <RoleBadges
-              badges={reply.member.badges ?? reply.badges}
-              skipPro={Boolean(reply.member.isPro)}
-            />
           </Pressable>
 
           <UserMetaBadges
             username={reply.member.username}
             uid={reply.member.id}
             onPressTag={() => handlePressAuthorCard(true)}
+          />
+
+          {reply.member.isPro ? <ProBadge /> : null}
+          <RoleBadges
+            badges={reply.member.badges ?? reply.badges}
+            skipPro={Boolean(reply.member.isPro)}
           />
 
           {isOp ? (
@@ -833,11 +835,14 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
+    columnGap: 6,
+    rowGap: 4,
   },
   authorTrigger: {
     flexDirection: 'row',
+    maxWidth: '100%',
     alignItems: 'center',
     gap: 6,
   },

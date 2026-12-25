@@ -95,8 +95,6 @@ export function TopicHeader({
                 <Text style={[typography.username, { color: colors.textPrimary }]}>
                   {topic.member?.username ?? '匿名'}
                 </Text>
-                {topic.member?.isPro ? <ProBadge /> : null}
-                <RoleBadges badges={topic.member?.badges} skipPro={Boolean(topic.member?.isPro)} />
                 <UserMetaBadges
                   username={topic.member?.username}
                   uid={topic.member?.id}
@@ -113,6 +111,8 @@ export function TopicHeader({
                     }
                   }}
                 />
+                {topic.member?.isPro ? <ProBadge /> : null}
+                <RoleBadges badges={topic.member?.badges} skipPro={Boolean(topic.member?.isPro)} />
               </View>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
                 {topic.created ? `${formatRelativeTime(topic.created)} • ` : ''}

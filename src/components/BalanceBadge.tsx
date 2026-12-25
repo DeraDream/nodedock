@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import type { BalanceInfo } from '@/api/parsers';
 import { DrumstickIcon } from '@/components/DrumstickIcon';
+import { memberLevelColors } from '@/theme/memberLevel';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 
@@ -16,6 +17,7 @@ export function BalanceBadge({ balance, compact = false, style }: BalanceBadgePr
   const { colors } = useAppTheme();
 
   const rank = balance.rank ?? balance.silver ?? 0;
+  const level = memberLevelColors(rank, colors.isDark);
   const coin = balance.coin ?? balance.bronze ?? 0;
   const stardust = balance.stardust ?? balance.gold ?? 0;
 
@@ -35,7 +37,7 @@ export function BalanceBadge({ balance, compact = false, style }: BalanceBadgePr
             style={[
               styles.rankText,
               compact ? styles.countTextCompact : null,
-              { color: colors.brand },
+              { color: level?.color ?? colors.brand },
             ]}
             numberOfLines={1}
             allowFontScaling={false}

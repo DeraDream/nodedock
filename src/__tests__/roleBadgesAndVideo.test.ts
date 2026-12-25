@@ -21,6 +21,27 @@ describe('Role badges & direct video playback helpers', () => {
     expect(badges).toEqual(['管理', 'DEV', '赞助']);
   });
 
+  it('deduplicates active and arrange role keys against their rendered Chinese titles', () => {
+    const html = `
+      <span class="nsk-badge is-poster">楼主</span>
+      <span class="role-tag">管理</span>
+      <span class="role-tag">活跃</span>
+      <span class="role-tag">公关策划</span>
+    `;
+    expect(extractAuthorBadgesFromHtml(html, ['admin', 'active', 'arrange'], true)).toEqual([
+      '管理',
+      '活跃',
+      '公关策划',
+    ]);
+    expect(extractAuthorBadgesFromHtml(null, [{ name: 'ACTIVE' }, { name: 'arrange' }])).toEqual([
+      '活跃',
+      '公关策划',
+    ]);
+    // Old snapshots may still contain the raw keys alongside their localized names.
+    expect(resolveAuthorBadgeVisual('active')).toEqual(resolveAuthorBadgeVisual('活跃'));
+    expect(resolveAuthorBadgeVisual('arrange')).toEqual(resolveAuthorBadgeVisual('公关策划'));
+  });
+
   it('maps role badge tones for staff, developer, vendor, moderation warning, and muted states', () => {
     expect(resolveAuthorBadgeVisual('管理')).toEqual({ label: '管理', tone: 'admin' });
     expect(resolveAuthorBadgeVisual('dev')).toEqual({ label: 'DEV', tone: 'dev' });

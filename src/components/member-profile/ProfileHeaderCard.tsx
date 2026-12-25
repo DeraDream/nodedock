@@ -23,6 +23,7 @@ import { formatJoinDays } from '@/store/memberMetaCache';
 import { useUserTag } from '@/store/userTagsStore';
 import { typography, type AppColors } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
+import { memberLevelColors } from '@/theme/memberLevel';
 import type { ProfileCoverPreset } from '@/utils/profileCoverTheme';
 
 import { AVATAR_SIZE, styles } from './styles';
@@ -68,6 +69,7 @@ export function ProfileHeaderCard({
 }: ProfileHeaderCardProps) {
   const selfBalanceRank = myBalance ? (myBalance.rank ?? myBalance.silver ?? 0) : 0;
   const rank = isSelf ? selfBalanceRank || (member?.rank ?? 0) : (member?.rank ?? 0);
+  const level = memberLevelColors(rank, colors.isDark);
   const joinDaysLabel = formatJoinDays(member?.created);
   const userTag = useUserTag(member?.username ?? username);
   const collapseProgress = useCollapseProgress();
@@ -150,13 +152,9 @@ export function ProfileHeaderCard({
               {member?.username ?? username ?? (isLoadingMember ? '加载中...' : 'NodeSeek 用户')}
             </Text>
             {member?.isPro ? <ProBadge /> : null}
-            <RoleBadges
-              badges={member?.badges}
-              skipPro={Boolean(member?.isPro)}
-              onCover
-            />
+            <RoleBadges badges={member?.badges} skipPro={Boolean(member?.isPro)} onCover />
             {rank > 0 ? (
-              <View style={styles.levelPill}>
+              <View style={[styles.levelPill, level?.badge]}>
                 <Text style={styles.levelPillText} allowFontScaling={false}>
                   Lv.{rank}
                 </Text>
@@ -265,7 +263,10 @@ export function ProfileHeaderCard({
                 ]}
               >
                 <Ionicons name="chatbubble-ellipses" size={14} color="#FFFFFF" />
-                <Text style={[styles.peerPillLabel, { color: '#FFFFFF' }]} maxFontSizeMultiplier={1.35}>
+                <Text
+                  style={[styles.peerPillLabel, { color: '#FFFFFF' }]}
+                  maxFontSizeMultiplier={1.35}
+                >
                   私信
                 </Text>
               </Pressable>

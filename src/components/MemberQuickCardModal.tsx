@@ -32,6 +32,7 @@ import {
   useUserTag,
   type UserTagColorKey,
 } from '@/store/userTagsStore';
+import { memberLevelColors } from '@/theme/memberLevel';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
@@ -93,6 +94,7 @@ function MemberQuickCardSheet({
   const insets = useSafeAreaInsets();
   const { isAuthenticated, webSession } = useAuth();
   const cachedMeta = useCachedMemberMeta(target.username);
+  const level = memberLevelColors(cachedMeta?.rank, colors.isDark);
   const existingTag = useUserTag(target.username);
 
   const [loadingInfo, setLoadingInfo] = useState(false);
@@ -300,7 +302,7 @@ function MemberQuickCardSheet({
               ]}
             >
               <View style={styles.statCell}>
-                <Text style={[styles.statValue, { color: colors.textPrimary }]}>
+                <Text style={[styles.statValue, { color: level?.color ?? colors.textPrimary }]}>
                   {cachedMeta?.rank !== undefined ? `Lv.${cachedMeta.rank}` : '—'}
                 </Text>
                 <Text style={[styles.statLabel, { color: colors.textTertiary }]}>等级</Text>

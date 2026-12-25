@@ -13,6 +13,18 @@ export interface ResolvedBadgeVisual {
   tone: RoleBadgeTone;
 }
 
+// The API supplies role keys while the page and older cached lists can contain both forms.
+export function localizeRoleKey(token: string): string {
+  switch (token.toLowerCase()) {
+    case 'active':
+      return '活跃';
+    case 'arrange':
+      return '公关策划';
+    default:
+      return token;
+  }
+}
+
 const CANONICAL_ROLE_MAP: Record<string, ResolvedBadgeVisual> = {
   admin: { label: '管理', tone: 'admin' },
   administrator: { label: '管理', tone: 'admin' },
@@ -63,7 +75,7 @@ const NON_ROLE_TOPIC_TAGS = new Set([
 ]);
 
 export function resolveAuthorBadgeVisual(rawBadge: string): ResolvedBadgeVisual | null {
-  const trimmed = rawBadge.replace(/\s+/g, ' ').trim();
+  const trimmed = localizeRoleKey(rawBadge.replace(/\s+/g, ' ').trim());
   if (!trimmed) return null;
   const lower = trimmed.toLowerCase();
   if (NON_ROLE_TOPIC_TAGS.has(lower)) {

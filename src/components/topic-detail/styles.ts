@@ -92,8 +92,10 @@ export const styles = StyleSheet.create({
   },
   authorNameRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
+    columnGap: 6,
+    rowGap: 4,
   },
   nodePill: {
     paddingHorizontal: 10,

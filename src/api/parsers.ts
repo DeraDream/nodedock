@@ -13,6 +13,7 @@ import type {
   TopicSummary,
 } from '@/api/types';
 import { normalizeAvatarUrl } from '@/utils/format';
+import { localizeRoleKey } from '@/utils/roleBadges';
 
 const HTML_ENTITY_MAP: Record<string, string> = {
   '&amp;': '&',
@@ -973,7 +974,7 @@ export interface ParsedNodeSeekPostPage {
 const AUTHOR_BADGE_TAG_REGEX =
   /<(?:span|a|div|em|strong)\b([^>]*\bclass=["'][^"']*\b(?:nsk-badge|role-tag)\b[^"']*["'][^>]*)>([\s\S]*?)<\/(?:span|a|div|em|strong)>/gi;
 
-const IGNORED_BADGE_CLASSES_REGEX = /\b(?:hot-badge|is-poster|pined-comment-badge)\b/i;
+const IGNORED_BADGE_CLASSES_REGEX = /\b(?:hot-badge|is-poster|pined-comment-badge|nsx-lv-badge)\b/i;
 
 const NON_AUTHOR_TOPIC_BADGES = new Set([
   '楼主',
@@ -1018,7 +1019,7 @@ function normalizeRoleBadgeToken(raw: string): string | null {
     case 'bot':
       return 'BOT';
     default:
-      return cleaned;
+      return localizeRoleKey(cleaned);
   }
 }
 

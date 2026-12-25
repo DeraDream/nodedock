@@ -10,6 +10,8 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { getHomeListAction, type HomeListAction } from '@/utils/homeListAction';
 
+const ICON_SIZE = 19;
+
 interface HomeListActionButtonProps {
   scrollY: SharedValue<number>;
   refreshing: boolean;
@@ -22,7 +24,7 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
   const insets = useSafeAreaInsets();
   const [action, setAction] = useState<HomeListAction>('refresh');
   const useGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
-  const iconColor = colors.isDark ? '#6E7176' : '#A6AAB2';
+  const iconColor = colors.isDark ? '#FFFFFF' : '#000000';
   const busy = action === 'refresh' && refreshing;
 
   // Bridge only threshold crossings, never every scroll frame.
@@ -39,14 +41,14 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
   ) : Platform.OS === 'ios' ? (
     <SymbolView
       name={action === 'scrollToTop' ? 'arrow.up' : 'arrow.clockwise'}
-      size={22}
+      size={ICON_SIZE}
       weight="regular"
       tintColor={iconColor}
     />
   ) : (
     <Ionicons
       name={action === 'scrollToTop' ? 'arrow-up-outline' : 'refresh-outline'}
-      size={22}
+      size={ICON_SIZE}
       color={iconColor}
     />
   );

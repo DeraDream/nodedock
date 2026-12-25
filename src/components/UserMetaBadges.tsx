@@ -5,13 +5,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchMemberProfileDetail } from '@/api/account';
 import { web } from '@/api/web';
-import {
-  formatMemberTrustSummary,
-  getCachedMemberMeta,
-  useCachedMemberMeta,
-} from '@/store/memberMetaCache';
+import { formatJoinDays, getCachedMemberMeta, useCachedMemberMeta } from '@/store/memberMetaCache';
 import { createMemberBadgeQueue } from '@/utils/memberBadgeQueue';
 import { getUserTagColorPreset, useUserTag } from '@/store/userTagsStore';
+import { memberLevelColors } from '@/theme/memberLevel';
 import { useAppTheme } from '@/theme/ThemeProvider';
 
 const refreshBadge = createMemberBadgeQueue(async (username, uid) => {
@@ -55,32 +52,52 @@ export function UserMetaBadges({
     }, [fetchEnabled, showTrustMeta, uid, username]),
   );
 
-  const trustSummary = showTrustMeta ? formatMemberTrustSummary(cachedMeta) : null;
-  if (!trustSummary && !userTag) {
-    return null;
-  }
+  const rank = showTrustMeta && Number.isFinite(cachedMeta?.rank) ? cachedMeta?.rank : undefined;
+  const days = showTrustMeta ? formatJoinDays(cachedMeta?.created) : null;
+  if (rank === undefined && !days && !userTag) return null;
 
+  const level = memberLevelColors(rank, colors.isDark);
   const tagPreset = userTag ? getUserTagColorPreset(userTag.color) : null;
   const tagAccent = tagPreset ? (colors.isDark ? tagPreset.darkHex : tagPreset.hex) : colors.brand;
 
   return (
     <View style={styles.row}>
-      {trustSummary ? (
+      {rank !== undefined || days ? (
         <View
-          style={[
-            styles.trustPill,
-            {
-              backgroundColor: colors.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.045)',
-            },
-          ]}
+          accessible
+          accessibilityLabel={[rank !== undefined && `等级 ${rank}`, days && `注册 ${days}`]
+            .filter(Boolean)
+            .join('，')}
+          style={[styles.trustPill, { backgroundColor: level?.backgroundColor ?? colors.surface2 }]}
         >
-          <Text
-            style={[styles.trustText, { color: colors.textSecondary }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-          >
-            {trustSummary}
-          </Text>
+          {rank !== undefined ? (
+            <View style={[styles.rank, level?.badge]}>
+              <Text
+                style={[
+                  styles.trustText,
+                  styles.rankText,
+                  { color: level ? '#FFFFFF' : colors.textSecondary },
+                ]}
+                maxFontSizeMultiplier={1.2}
+                numberOfLines={1}
+              >
+                Lv.{rank}
+              </Text>
+            </View>
+          ) : null}
+          {days ? (
+            <Text
+              style={[
+                styles.trustText,
+                styles.days,
+                { color: level?.color ?? colors.textSecondary },
+              ]}
+              maxFontSizeMultiplier={1.2}
+              numberOfLines={1}
+            >
+              {days}
+            </Text>
+          ) : null}
         </View>
       ) : null}
 
@@ -124,15 +141,30 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   trustPill: {
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-    borderCurve: 'continuous',
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 99,
+    overflow: 'hidden',
+  },
+  rank: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 99,
+    overflow: 'hidden',
   },
   trustText: {
     fontSize: 10.5,
     fontWeight: '600',
-    lineHeight: 13,
+    fontVariant: ['tabular-nums'],
+    lineHeight: 14,
+    includeFontPadding: false,
+  },
+  rankText: {
+    fontWeight: '800',
+  },
+  days: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
   tagPill: {
     paddingHorizontal: 6,

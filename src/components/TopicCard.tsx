@@ -124,16 +124,13 @@ export function TopicCard({
           >
             {topic.member?.username ?? '匿名'}
           </Text>
-          {topic.member?.isPro ? <ProBadge /> : null}
-          <RoleBadges
-            badges={topic.member?.badges}
-            skipPro={Boolean(topic.member?.isPro)}
-          />
           <UserMetaBadges
             username={topic.member?.username}
             uid={topic.member?.id}
             fetchEnabled={fetchMemberMeta && topic.id > 0}
           />
+          {topic.member?.isPro ? <ProBadge /> : null}
+          <RoleBadges badges={topic.member?.badges} skipPro={Boolean(topic.member?.isPro)} />
         </Pressable>
 
         {timeLabel ? (
@@ -300,6 +297,8 @@ const styles = StyleSheet.create({
   },
   authorTrigger: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    minWidth: 0,
     alignItems: 'center',
     gap: 6,
     flexShrink: 1,

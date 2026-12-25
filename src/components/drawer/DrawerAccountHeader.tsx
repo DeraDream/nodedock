@@ -4,6 +4,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AvatarImage } from '@/components/AvatarImage';
+import { memberLevelColors } from '@/theme/memberLevel';
 import type { AppColors } from '@/theme/tokens';
 
 import { styles } from './styles';
@@ -45,6 +46,7 @@ export function DrawerAccountHeader({
   onCheckin,
   onGuestSignin,
 }: DrawerAccountHeaderProps) {
+  const level = memberLevelColors(displayRank, colors.isDark);
   return (
     <View style={styles.accountHeader}>
       <View style={styles.headerTopRow}>
@@ -97,10 +99,7 @@ export function DrawerAccountHeader({
           <Pressable
             hitSlop={4}
             onPress={onOpenProfileOrSignin}
-            style={({ pressed }) => [
-              styles.nameAndLevelTap,
-              pressed && { opacity: 0.72 },
-            ]}
+            style={({ pressed }) => [styles.nameAndLevelTap, pressed && { opacity: 0.72 }]}
           >
             <Text
               style={[styles.screenName, { color: colors.textPrimary }]}
@@ -110,9 +109,14 @@ export function DrawerAccountHeader({
               {displayUsername}
             </Text>
             {isAuthenticated && displayRank !== undefined ? (
-              <View style={[styles.levelBadge, { backgroundColor: `${colors.brand}18` }]}>
+              <View
+                style={[
+                  styles.levelBadge,
+                  level?.badge ?? { backgroundColor: `${colors.brand}18` },
+                ]}
+              >
                 <Text
-                  style={[styles.levelBadgeText, { color: colors.brand }]}
+                  style={[styles.levelBadgeText, { color: level ? '#FFFFFF' : colors.brand }]}
                   allowFontScaling={false}
                 >
                   Lv.{displayRank}
@@ -174,10 +178,7 @@ export function DrawerAccountHeader({
           style={({ pressed }) => [pressed && { opacity: 0.75 }]}
         >
           {isAuthenticated ? (
-            <Text
-              style={[styles.bioText, { color: colors.textSecondary }]}
-              numberOfLines={2}
-            >
+            <Text style={[styles.bioText, { color: colors.textSecondary }]} numberOfLines={2}>
               {displayBio ||
                 (displayUid ? `NodeSeek 第 ${displayUid} 号会员` : '查看个人主页与发帖记录')}
             </Text>
@@ -197,10 +198,16 @@ export function DrawerAccountHeader({
             onPress={onCheckin}
             style={({ pressed }) => [styles.statItem, pressed && { opacity: 0.68 }]}
           >
-            <Text style={[styles.statNumber, { color: colors.textPrimary }]} allowFontScaling={false}>
+            <Text
+              style={[styles.statNumber, { color: colors.textPrimary }]}
+              allowFontScaling={false}
+            >
               {displayCoin ?? 0}
             </Text>
-            <Text style={[styles.statLabel, { color: colors.textSecondary }]} allowFontScaling={false}>
+            <Text
+              style={[styles.statLabel, { color: colors.textSecondary }]}
+              allowFontScaling={false}
+            >
               鸡腿
             </Text>
           </Pressable>
@@ -210,20 +217,32 @@ export function DrawerAccountHeader({
             onPress={onOpenProfileOrSignin}
             style={({ pressed }) => [styles.statItem, pressed && { opacity: 0.68 }]}
           >
-            <Text style={[styles.statNumber, { color: colors.textPrimary }]} allowFontScaling={false}>
+            <Text
+              style={[styles.statNumber, { color: level?.color ?? colors.textPrimary }]}
+              allowFontScaling={false}
+            >
               Lv.{displayRank ?? 0}
             </Text>
-            <Text style={[styles.statLabel, { color: colors.textSecondary }]} allowFontScaling={false}>
+            <Text
+              style={[styles.statLabel, { color: colors.textSecondary }]}
+              allowFontScaling={false}
+            >
               等级
             </Text>
           </Pressable>
 
           {(displayStardust ?? 0) > 0 ? (
             <View style={styles.statItem}>
-              <Text style={[styles.statNumber, { color: colors.textPrimary }]} allowFontScaling={false}>
+              <Text
+                style={[styles.statNumber, { color: colors.textPrimary }]}
+                allowFontScaling={false}
+              >
                 {displayStardust}
               </Text>
-              <Text style={[styles.statLabel, { color: colors.textSecondary }]} allowFontScaling={false}>
+              <Text
+                style={[styles.statLabel, { color: colors.textSecondary }]}
+                allowFontScaling={false}
+              >
                 星辰
               </Text>
             </View>
