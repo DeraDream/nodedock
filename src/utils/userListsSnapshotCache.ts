@@ -271,6 +271,9 @@ export function trimNotificationItemForSnapshot(raw: unknown): NotificationItem 
     ...(topicTitle ? { topicTitle } : {}),
     ...(floor !== undefined ? { floor } : {}),
     ...(isUnread !== undefined ? { isUnread } : {}),
+    ...(tab === 'message' && typeof candidate.isSentByMe === 'boolean'
+      ? { isSentByMe: candidate.isSentByMe }
+      : {}),
     ...(tab ? { tab } : {}),
     summary: candidate.summary,
     ...(payload ? { payload } : {}),

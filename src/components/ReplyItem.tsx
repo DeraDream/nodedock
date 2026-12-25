@@ -1,14 +1,14 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
-import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Reply } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { DrumstickIcon } from '@/components/DrumstickIcon';
 import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { ProBadge } from '@/components/ProBadge';
+import { ReplyBadge } from '@/components/ReplyBadge';
 import { ReplyMoreMenu } from '@/components/ReplyMoreMenu';
 import { RichContent } from '@/components/RichContent';
 import { RoleBadges } from '@/components/RoleBadges';
@@ -22,6 +22,8 @@ import {
   THREAD_GEOMETRY,
   type ReplyThreadRow,
 } from '@/utils/replyThreading';
+
+const ACTION_ROW_HEIGHT = 26; // 与 iOS 三点菜单的点击区域等高
 
 interface ReplyItemProps {
   reply: Reply;
@@ -106,9 +108,8 @@ function ReplyItemBody({
   onReportReply,
   onBlockAuthor,
 }: ReplyItemProps) {
-  const { colors, accentColor, typography, viewMode } = useAppTheme();
+  const { colors, typography, viewMode } = useAppTheme();
   const isCard = viewMode === 'card';
-  const pinColor = accentColor === 'default' ? '#FF6B2C' : colors.brand;
   const displayThanks = thanksCount ?? reply.thanks ?? 0;
   const isAnyThanked = isThanked || isUpvoted || isChickenLegged;
   const isFullyThanked = isUpvoted && isChickenLegged;
@@ -133,467 +134,139 @@ function ReplyItemBody({
     });
   };
 
-  const opBadge = (
-    <View style={[styles.opBadge, { backgroundColor: `${colors.brand}1E` }]}>
-      <Text style={[styles.opText, { color: colors.brand }]} maxFontSizeMultiplier={1.35}>
-        楼主
-      </Text>
-    </View>
+  // 平铺复用独立一级回复的布局，不添加树线、折叠按钮或子楼缩进。
+  const depth = threadRow?.depth ?? 0;
+  const isTreeEnd = threadRow?.isTreeEnd ?? true;
+  const avatarSize = THREAD_GEOMETRY.avatarSize(depth);
+  const avatarLeft = THREAD_GEOMETRY.avatarLeadingX(depth);
+  const ownSpineX = THREAD_GEOMETRY.avatarCenterX(depth);
+  const rowTopPad = depth > 0 ? spacing.xs : spacing.md;
+  const showPending = Boolean(
+    threadRow?.isTreeEnd && pendingReplyCount > 0 && onShowPendingReplies,
   );
+  // 操作文字在菜单行内居中，扣掉行内留白后与顶部用户名对齐。
+  const actionInset = Math.max(2, (ACTION_ROW_HEIGHT - typography.metadata.lineHeight) / 2);
+  const rowBottomPad = !isTreeEnd ? 3 : showPending ? spacing.lg : spacing.md - actionInset;
+  const avatarMidY = rowTopPad + avatarSize / 2;
+  const avatarBottom = rowTopPad + avatarSize;
+  const toggleCenterFromBottom = rowBottomPad + (threadRow?.isCollapsed ? 14 : 15);
+  const spineColor = colors.isDark ? 'rgba(155, 162, 175, 0.34)' : 'rgba(120, 126, 138, 0.36)';
 
-  // Reddit-style conversation tree layout (1:1 ported from Downloads/v2ex ReplyCell & ReplyThreading)
-  if (threadRow) {
-    const depth = threadRow.depth;
-    const avatarSize = THREAD_GEOMETRY.avatarSize(depth);
-    const avatarLeft = THREAD_GEOMETRY.avatarLeadingX(depth);
-    const ownSpineX = THREAD_GEOMETRY.avatarCenterX(depth);
-    const rowTopPad = depth > 0 ? 4 : 12;
-    const rowBottomPad = threadRow.isTreeEnd ? 16 : 3;
-    const avatarMidY = rowTopPad + avatarSize / 2;
-    const avatarBottom = rowTopPad + avatarSize;
-    const toggleCenterFromBottom = rowBottomPad + (threadRow.isCollapsed ? 14 : 15);
-    const spineColor = colors.isDark ? 'rgba(155, 162, 175, 0.34)' : 'rgba(120, 126, 138, 0.36)';
+  const bodyData = threadRow?.hidesQuote ? stripLeadingQuoteForNestedReply(reply) : reply;
 
-    const bodyData = threadRow.hidesQuote
-      ? stripLeadingQuoteForNestedReply(reply)
-      : { content: reply.content, contentRendered: reply.contentRendered };
+  const lastAncestorLevel = (threadRow?.ancestorContinues.length ?? 0) - 1;
+  const parentSpineX =
+    lastAncestorLevel >= 0 ? THREAD_GEOMETRY.avatarCenterX(lastAncestorLevel) : 0;
 
-    const lastAncestorLevel = threadRow.ancestorContinues.length - 1;
-    const parentSpineX =
-      lastAncestorLevel >= 0 ? THREAD_GEOMETRY.avatarCenterX(lastAncestorLevel) : 0;
+  return (
+    <View
+      style={[
+        styles.threadRowRoot,
+        {
+          paddingTop: rowTopPad,
+          paddingBottom: rowBottomPad,
+          paddingLeft: avatarLeft,
+          paddingRight: 14,
+          backgroundColor: isHighlighted ? `${colors.brand}14` : colors.card,
+          borderBottomWidth: !isCard && isTreeEnd ? StyleSheet.hairlineWidth : 0,
+          borderBottomColor: colors.divider,
+        },
+      ]}
+    >
+      {/* Continuing ancestor vertical spines */}
+      {threadRow?.ancestorContinues.map((keep, level) =>
+        keep ? (
+          <View
+            key={`spine-${level}`}
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: THREAD_GEOMETRY.avatarCenterX(level) - 0.75,
+              top: 0,
+              bottom: 0,
+              width: 1.5,
+              backgroundColor: spineColor,
+            }}
+          />
+        ) : null,
+      )}
 
-    return (
-      <View
-        style={[
-          styles.threadRowRoot,
-          {
-            paddingTop: rowTopPad,
-            paddingBottom: rowBottomPad,
-            paddingLeft: avatarLeft,
-            paddingRight: 14,
-            backgroundColor: isHighlighted ? `${colors.brand}14` : colors.card,
-            borderBottomWidth: !isCard && threadRow.isTreeEnd ? StyleSheet.hairlineWidth : 0,
-            borderBottomColor: colors.divider,
-          },
-        ]}
-      >
-        {/* Continuing ancestor vertical spines */}
-        {threadRow.ancestorContinues.map((keep, level) =>
-          keep ? (
-            <View
-              key={`spine-${level}`}
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                left: THREAD_GEOMETRY.avatarCenterX(level) - 0.75,
-                top: 0,
-                bottom: 0,
-                width: 1.5,
-                backgroundColor: spineColor,
-              }}
-            />
-          ) : null,
-        )}
+      {/* Curved Reddit elbow bending from parent spine into this avatar's left edge */}
+      {lastAncestorLevel >= 0 ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: parentSpineX - 0.75,
+            top: 0,
+            width: Math.max(THREAD_GEOMETRY.ELBOW_RADIUS, avatarLeft - parentSpineX - 1),
+            height: avatarMidY + 0.75,
+            borderLeftWidth: 1.5,
+            borderBottomWidth: 1.5,
+            borderBottomLeftRadius: THREAD_GEOMETRY.ELBOW_RADIUS,
+            borderColor: spineColor,
+          }}
+        />
+      ) : null}
 
-        {/* Curved Reddit elbow bending from parent spine into this avatar's left edge */}
-        {lastAncestorLevel >= 0 ? (
+      {/* Own vertical spine broken cleanly around the [-]/[+] collapse toggle */}
+      {threadRow?.hasChildren ? (
+        <>
           <View
             pointerEvents="none"
             style={{
               position: 'absolute',
-              left: parentSpineX - 0.75,
-              top: 0,
-              width: Math.max(THREAD_GEOMETRY.ELBOW_RADIUS, avatarLeft - parentSpineX - 1),
-              height: avatarMidY + 0.75,
-              borderLeftWidth: 1.5,
-              borderBottomWidth: 1.5,
-              borderBottomLeftRadius: THREAD_GEOMETRY.ELBOW_RADIUS,
-              borderColor: spineColor,
+              left: ownSpineX - 0.75,
+              top: avatarBottom + 4,
+              bottom: toggleCenterFromBottom + 9,
+              width: 1.5,
+              backgroundColor: spineColor,
             }}
           />
-        ) : null}
-
-        {/* Own vertical spine broken cleanly around the [-]/[+] collapse toggle */}
-        {threadRow.hasChildren ? (
-          <>
+          {threadRow.extendsOwnLine && !threadRow.isCollapsed ? (
             <View
               pointerEvents="none"
               style={{
                 position: 'absolute',
                 left: ownSpineX - 0.75,
-                top: avatarBottom + 4,
-                bottom: toggleCenterFromBottom + 9,
+                height: Math.max(0, toggleCenterFromBottom - 9),
+                bottom: 0,
                 width: 1.5,
                 backgroundColor: spineColor,
               }}
             />
-            {threadRow.extendsOwnLine && !threadRow.isCollapsed ? (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  left: ownSpineX - 0.75,
-                  height: Math.max(0, toggleCenterFromBottom - 9),
-                  bottom: 0,
-                  width: 1.5,
-                  backgroundColor: spineColor,
-                }}
-              />
-            ) : null}
-          </>
-        ) : null}
+          ) : null}
+        </>
+      ) : null}
 
-        {/* Left column: circular avatar */}
-        <Pressable
-          hitSlop={6}
-          disabled={!reply.member.username && !onPressMember}
-          onPress={() => {
-            if (reply.member.username) {
-              handlePressAuthorCard(false);
-            } else if (onPressMember) {
-              onPressMember(reply.member.username);
-            }
+      {/* Left column: circular avatar */}
+      <Pressable
+        hitSlop={6}
+        disabled={!reply.member.username && !onPressMember}
+        onPress={() => {
+          if (reply.member.username) {
+            handlePressAuthorCard(false);
+          } else if (onPressMember) {
+            onPressMember(reply.member.username);
+          }
+        }}
+        style={({ pressed }) => [pressed ? { opacity: 0.65 } : null]}
+      >
+        <AvatarImage
+          uri={reply.member.avatar}
+          style={{
+            width: avatarSize,
+            height: avatarSize,
+            borderRadius: avatarSize / 2,
+            backgroundColor: colors.surface2,
           }}
-          style={({ pressed }) => [pressed ? { opacity: 0.65 } : null]}
-        >
-          <AvatarImage
-            uri={reply.member.avatar}
-            style={{
-              width: avatarSize,
-              height: avatarSize,
-              borderRadius: avatarSize / 2,
-              backgroundColor: colors.surface2,
-            }}
-            iconSize={depth > 0 ? 12 : 15}
-            transition={120}
-          />
-        </Pressable>
+          iconSize={depth > 0 ? 12 : 15}
+          transition={120}
+        />
+      </Pressable>
 
-        {/* Right column: author header + body + Reddit action bar + collapsed summary */}
-        <View style={styles.threadBodyCol}>
-          <View style={styles.header}>
-            <Pressable
-              hitSlop={6}
-              disabled={!reply.member.username && !onPressMember}
-              onPress={() => {
-                if (reply.member.username) {
-                  handlePressAuthorCard(false);
-                } else if (onPressMember) {
-                  onPressMember(reply.member.username);
-                }
-              }}
-              style={({ pressed }) => [styles.authorTrigger, pressed ? { opacity: 0.65 } : null]}
-            >
-              <Text
-                style={[typography.username, { color: colors.textPrimary }]}
-                maxFontSizeMultiplier={1.35}
-              >
-                {reply.member.username}
-              </Text>
-            </Pressable>
-
-            <UserMetaBadges
-              username={reply.member.username}
-              uid={reply.member.id}
-              onPressTag={() => handlePressAuthorCard(true)}
-            />
-
-            {reply.member.isPro ? <ProBadge /> : null}
-            <RoleBadges
-              badges={reply.member.badges ?? reply.badges}
-              skipPro={Boolean(reply.member.isPro)}
-            />
-
-            {isOp ? opBadge : null}
-
-            {reply.isPinned ? (
-              <View style={[styles.pinReplyBadge, { backgroundColor: `${pinColor}1A` }]}>
-                {Platform.OS === 'ios' ? (
-                  <SymbolView
-                    name="pin.fill"
-                    size={9.5}
-                    tintColor={pinColor}
-                    style={styles.pinReplyIcon}
-                  />
-                ) : (
-                  <Ionicons name="pin" size={10} color={pinColor} style={styles.pinReplyIcon} />
-                )}
-                <Text
-                  style={[styles.pinReplyText, { color: pinColor }]}
-                  maxFontSizeMultiplier={1.3}
-                >
-                  置顶
-                </Text>
-              </View>
-            ) : null}
-
-            <Text
-              style={[typography.metadata, { color: colors.textSecondary }]}
-              maxFontSizeMultiplier={1.35}
-            >
-              {formatRelativeTime(reply.created) || reply.createdText || ''}
-              {reply.editedText ? ' · 已编辑' : ''}
-            </Text>
-
-            {displayThanks > 0 ? (
-              <View style={styles.thanksBadge}>
-                <DrumstickIcon colored size={13} />
-                <Text
-                  style={[
-                    typography.metadata,
-                    { color: isAnyThanked ? colors.brand : colors.textSecondary },
-                  ]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  {displayThanks}
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.spacer} />
-
-            <Text
-              style={[typography.metadata, { color: colors.textTertiary, fontSize: 11 }]}
-              maxFontSizeMultiplier={1.35}
-            >
-              #{floor}
-            </Text>
-          </View>
-
-          {quotedReplies?.length ? (
-            <View style={styles.quotedList}>
-              {quotedReplies.map((quoted) => {
-                const previewText = getQuotedPreviewText(quoted.reply);
-                return (
-                  <Pressable
-                    key={quoted.reply.id}
-                    disabled={!onPressQuotedReply}
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      onPressQuotedReply?.(quoted);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`查看 ${quoted.reply.member.username} 在第 ${quoted.floor} 楼的回复`}
-                    style={({ pressed }) => [
-                      styles.quotedCard,
-                      { backgroundColor: colors.surface2 },
-                      pressed && { opacity: 0.75 },
-                    ]}
-                  >
-                    <View style={styles.quotedHeader}>
-                      <AvatarImage
-                        uri={quoted.reply.member.avatar}
-                        style={[styles.quotedAvatar, { backgroundColor: colors.divider }]}
-                        iconSize={9}
-                        transition={100}
-                      />
-                      <Text
-                        style={[styles.quotedUsername, { color: colors.textPrimary }]}
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.35}
-                      >
-                        {quoted.reply.member.username}
-                      </Text>
-                      {quoted.isOp ? opBadge : null}
-                      <View style={styles.spacer} />
-                      <Text
-                        style={[styles.quotedFloor, { color: colors.textTertiary }]}
-                        maxFontSizeMultiplier={1.35}
-                      >
-                        #{quoted.floor}
-                      </Text>
-                    </View>
-                    {previewText ? (
-                      <Text
-                        style={{
-                          color: colors.textSecondary,
-                          fontSize: quoteFontSize,
-                          lineHeight: quoteLineHeight,
-                        }}
-                        numberOfLines={3}
-                      >
-                        {previewText}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
-
-          <RichContent
-            content={bodyData.content}
-            contentRendered={bodyData.contentRendered}
-            topicId={topicId}
-            floor={floor}
-            commentsPerPage={commentsPerPage}
-          />
-
-          <View style={styles.threadActions}>
-            {onReplyToUser ? (
-              <Pressable
-                hitSlop={12}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onReplyToUser(reply.member.username, floor);
-                }}
-                style={styles.replyAction}
-              >
-                <Ionicons name="arrow-undo-outline" size={14} color={colors.iconInactive} />
-                <Text
-                  style={[typography.metadata, { color: colors.textSecondary }]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  回复
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {onThankReply ? (
-              <Pressable
-                hitSlop={12}
-                disabled={isFullyThanked}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onThankReply(reply);
-                }}
-                style={({ pressed }) => [
-                  styles.replyAction,
-                  pressed && !isFullyThanked ? { opacity: 0.65 } : null,
-                ]}
-              >
-                <DrumstickIcon
-                  active={isAnyThanked}
-                  size={15}
-                  color={isAnyThanked ? colors.brand : colors.iconInactive}
-                />
-                <Text
-                  style={[
-                    typography.metadata,
-                    { color: isAnyThanked ? colors.brand : colors.textSecondary },
-                  ]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  {thankActionLabel}
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {canEdit && onEditReply ? (
-              <Pressable
-                hitSlop={12}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onEditReply(reply, floor);
-                }}
-                style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
-              >
-                <Ionicons name="create-outline" size={14} color={colors.iconInactive} />
-                <Text
-                  style={[typography.metadata, { color: colors.textSecondary }]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  编辑
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {onMore ? (
-              <ReplyMoreMenu
-                reply={reply}
-                floor={floor}
-                canEdit={canEdit}
-                isSelf={isSelf}
-                isThanked={isAnyThanked}
-                isUpvoted={isUpvoted}
-                isChickenLegged={isChickenLegged}
-                onMore={onMore}
-                onReplyToUser={onReplyToUser}
-                onThankReply={onThankReply}
-                onCopyReply={onCopyReply}
-                onEditReply={onEditReply}
-                onReportReply={onReportReply}
-                onBlockAuthor={onBlockAuthor}
-              />
-            ) : null}
-          </View>
-
-          {threadRow.isCollapsed ? (
-            <Pressable
-              hitSlop={6}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                onToggleThreadCollapse?.(reply.id);
-              }}
-              style={({ pressed }) => [styles.collapsedSummaryBtn, pressed && { opacity: 0.65 }]}
-            >
-              <Text style={[styles.collapsedSummaryText, { color: colors.brand }]}>
-                {`${threadRow.descendantCount} 条回复`}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {/* Use the existing tree-end bottom padding: arrivals never add layout height. */}
-        {threadRow.isTreeEnd && pendingReplyCount > 0 && onShowPendingReplies ? (
-          <Pressable
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={`展开新增的 ${pendingReplyCount} 条回复`}
-            onPress={onShowPendingReplies}
-            style={styles.pendingThreadReplies}
-          >
-            <Text style={[styles.pendingThreadRepliesText, { color: colors.brand }]}>
-              新增 {pendingReplyCount} 条回复 · 点击展开
-            </Text>
-          </Pressable>
-        ) : null}
-
-        {/* Reddit [-]/[+] collapse toggle sitting right over the spine gap */}
-        {threadRow.hasChildren ? (
-          <Pressable
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={
-              threadRow.isCollapsed ? `展开 ${threadRow.descendantCount} 条回复` : '折叠子回复'
-            }
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onToggleThreadCollapse?.(reply.id);
-            }}
-            style={({ pressed }) => [
-              styles.threadToggleHit,
-              {
-                left: ownSpineX - 13,
-                bottom: toggleCenterFromBottom - 13,
-                opacity: pressed ? 0.6 : 1,
-              },
-            ]}
-          >
-            <Ionicons
-              name={threadRow.isCollapsed ? 'add-circle-outline' : 'remove-circle-outline'}
-              size={14}
-              color={threadRow.isCollapsed ? colors.brand : colors.textTertiary}
-            />
-          </Pressable>
-        ) : null}
-      </View>
-    );
-  }
-
-  return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: isHighlighted ? `${colors.brand}14` : colors.card,
-          borderBottomColor: colors.divider,
-          borderBottomWidth: isCard ? 0 : StyleSheet.hairlineWidth,
-        },
-      ]}
-    >
-      {isOp ? <View style={[styles.indentBar, { backgroundColor: colors.brand }]} /> : null}
-      <View style={styles.content}>
+      {/* Right column: author header + body + Reddit action bar + collapsed summary */}
+      <View style={styles.threadBodyCol}>
         <View style={styles.header}>
           <Pressable
             hitSlop={6}
@@ -607,13 +280,6 @@ function ReplyItemBody({
             }}
             style={({ pressed }) => [styles.authorTrigger, pressed ? { opacity: 0.65 } : null]}
           >
-            <AvatarImage
-              uri={reply.member.avatar}
-              style={[styles.avatar, { backgroundColor: colors.surface2 }]}
-              iconSize={11}
-              transition={120}
-            />
-
             <Text
               style={[typography.username, { color: colors.textPrimary }]}
               maxFontSizeMultiplier={1.35}
@@ -634,29 +300,8 @@ function ReplyItemBody({
             skipPro={Boolean(reply.member.isPro)}
           />
 
-          {isOp ? opBadge : null}
-
-          {reply.isPinned ? (
-            <View style={[styles.pinReplyBadge, { backgroundColor: `${pinColor}1A` }]}>
-              {Platform.OS === 'ios' ? (
-                <SymbolView
-                  name="pin.fill"
-                  size={9.5}
-                  tintColor={pinColor}
-                  style={styles.pinReplyIcon}
-                />
-              ) : (
-                <Ionicons name="pin" size={10} color={pinColor} style={styles.pinReplyIcon} />
-              )}
-              <Text style={[styles.pinReplyText, { color: pinColor }]} maxFontSizeMultiplier={1.3}>
-                置顶
-              </Text>
-            </View>
-          ) : null}
-
-          <Text style={[styles.dot, { color: colors.textSecondary }]} maxFontSizeMultiplier={1.35}>
-            •
-          </Text>
+          {isOp ? <ReplyBadge label="楼主" /> : null}
+          {reply.isPinned || reply.isPinnedCopy ? <ReplyBadge label="置顶" /> : null}
 
           <Text
             style={[typography.metadata, { color: colors.textSecondary }]}
@@ -672,7 +317,7 @@ function ReplyItemBody({
               <Text
                 style={[
                   typography.metadata,
-                  { color: isThanked ? colors.brand : colors.textSecondary },
+                  { color: isAnyThanked ? colors.brand : colors.textSecondary },
                 ]}
                 maxFontSizeMultiplier={1.35}
               >
@@ -684,135 +329,234 @@ function ReplyItemBody({
           <View style={styles.spacer} />
 
           <Text
-            style={[typography.metadata, { color: colors.textTertiary }]}
+            style={[typography.metadata, { color: colors.textTertiary, fontSize: 11 }]}
             maxFontSizeMultiplier={1.35}
           >
             #{floor}
           </Text>
         </View>
 
+        {threadRow && quotedReplies?.length ? (
+          <View style={styles.quotedList}>
+            {quotedReplies.map((quoted) => {
+              const previewText = getQuotedPreviewText(quoted.reply);
+              return (
+                <Pressable
+                  key={quoted.reply.id}
+                  disabled={!onPressQuotedReply}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    onPressQuotedReply?.(quoted);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`查看 ${quoted.reply.member.username} 在第 ${quoted.floor} 楼的回复`}
+                  style={({ pressed }) => [
+                    styles.quotedCard,
+                    { backgroundColor: colors.surface2 },
+                    pressed && { opacity: 0.75 },
+                  ]}
+                >
+                  <View style={styles.quotedHeader}>
+                    <AvatarImage
+                      uri={quoted.reply.member.avatar}
+                      style={[styles.quotedAvatar, { backgroundColor: colors.divider }]}
+                      iconSize={9}
+                      transition={100}
+                    />
+                    <Text
+                      style={[styles.quotedUsername, { color: colors.textPrimary }]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.35}
+                    >
+                      {quoted.reply.member.username}
+                    </Text>
+                    {quoted.isOp ? <ReplyBadge label="楼主" /> : null}
+                    <View style={styles.spacer} />
+                    <Text
+                      style={[styles.quotedFloor, { color: colors.textTertiary }]}
+                      maxFontSizeMultiplier={1.35}
+                    >
+                      #{quoted.floor}
+                    </Text>
+                  </View>
+                  {previewText ? (
+                    <Text
+                      style={{
+                        color: colors.textSecondary,
+                        fontSize: quoteFontSize,
+                        lineHeight: quoteLineHeight,
+                      }}
+                      numberOfLines={3}
+                    >
+                      {previewText}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
         <RichContent
-          content={reply.content}
-          contentRendered={reply.contentRendered}
+          content={bodyData.content}
+          contentRendered={bodyData.contentRendered}
           topicId={topicId}
           floor={floor}
           commentsPerPage={commentsPerPage}
         />
 
-        {onReplyToUser || onThankReply || (canEdit && onEditReply) || onMore ? (
-          <View style={styles.actions}>
-            {onReplyToUser ? (
-              <Pressable
-                hitSlop={12}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onReplyToUser(reply.member.username, floor);
-                }}
-                style={styles.replyAction}
+        <View style={styles.threadActions}>
+          {onReplyToUser ? (
+            <Pressable
+              hitSlop={12}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                onReplyToUser(reply.member.username, floor);
+              }}
+              style={styles.replyAction}
+            >
+              <Ionicons name="arrow-undo-outline" size={14} color={colors.iconInactive} />
+              <Text
+                style={[typography.metadata, { color: colors.textSecondary }]}
+                maxFontSizeMultiplier={1.35}
               >
-                <Ionicons name="arrow-undo-outline" size={14} color={colors.iconInactive} />
-                <Text
-                  style={[typography.metadata, { color: colors.textSecondary }]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  回复
-                </Text>
-              </Pressable>
-            ) : null}
+                回复
+              </Text>
+            </Pressable>
+          ) : null}
 
-            {onThankReply ? (
-              <Pressable
-                hitSlop={12}
-                disabled={isFullyThanked}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onThankReply(reply);
-                }}
-                style={({ pressed }) => [
-                  styles.replyAction,
-                  pressed && !isFullyThanked ? { opacity: 0.65 } : null,
+          {onThankReply ? (
+            <Pressable
+              hitSlop={12}
+              disabled={isFullyThanked}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                onThankReply(reply);
+              }}
+              style={({ pressed }) => [
+                styles.replyAction,
+                pressed && !isFullyThanked ? { opacity: 0.65 } : null,
+              ]}
+            >
+              <DrumstickIcon
+                active={isAnyThanked}
+                size={15}
+                color={isAnyThanked ? colors.brand : colors.iconInactive}
+              />
+              <Text
+                style={[
+                  typography.metadata,
+                  { color: isAnyThanked ? colors.brand : colors.textSecondary },
                 ]}
+                maxFontSizeMultiplier={1.35}
               >
-                <DrumstickIcon
-                  active={isAnyThanked}
-                  size={15}
-                  color={isAnyThanked ? colors.brand : colors.iconInactive}
-                />
-                <Text
-                  style={[
-                    typography.metadata,
-                    { color: isAnyThanked ? colors.brand : colors.textSecondary },
-                  ]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  {thankActionLabel}
-                </Text>
-              </Pressable>
-            ) : null}
+                {thankActionLabel}
+              </Text>
+            </Pressable>
+          ) : null}
 
-            {canEdit && onEditReply ? (
-              <Pressable
-                hitSlop={12}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  onEditReply(reply, floor);
-                }}
-                style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
+          {canEdit && onEditReply ? (
+            <Pressable
+              hitSlop={12}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                onEditReply(reply, floor);
+              }}
+              style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
+            >
+              <Ionicons name="create-outline" size={14} color={colors.iconInactive} />
+              <Text
+                style={[typography.metadata, { color: colors.textSecondary }]}
+                maxFontSizeMultiplier={1.35}
               >
-                <Ionicons name="create-outline" size={14} color={colors.iconInactive} />
-                <Text
-                  style={[typography.metadata, { color: colors.textSecondary }]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  编辑
-                </Text>
-              </Pressable>
-            ) : null}
+                编辑
+              </Text>
+            </Pressable>
+          ) : null}
 
-            {onMore ? (
-              <>
-                <View style={styles.spacer} />
-                <ReplyMoreMenu
-                  reply={reply}
-                  floor={floor}
-                  canEdit={canEdit}
-                  isSelf={isSelf}
-                  isThanked={isAnyThanked}
-                  isUpvoted={isUpvoted}
-                  isChickenLegged={isChickenLegged}
-                  onMore={onMore}
-                  onReplyToUser={onReplyToUser}
-                  onThankReply={onThankReply}
-                  onCopyReply={onCopyReply}
-                  onEditReply={onEditReply}
-                  onReportReply={onReportReply}
-                  onBlockAuthor={onBlockAuthor}
-                />
-              </>
-            ) : null}
-          </View>
+          {onMore ? (
+            <ReplyMoreMenu
+              reply={reply}
+              floor={floor}
+              canEdit={canEdit}
+              isSelf={isSelf}
+              isThanked={isAnyThanked}
+              isUpvoted={isUpvoted}
+              isChickenLegged={isChickenLegged}
+              onMore={onMore}
+              onReplyToUser={onReplyToUser}
+              onThankReply={onThankReply}
+              onCopyReply={onCopyReply}
+              onEditReply={onEditReply}
+              onReportReply={onReportReply}
+              onBlockAuthor={onBlockAuthor}
+            />
+          ) : null}
+        </View>
+
+        {threadRow?.isCollapsed ? (
+          <Pressable
+            hitSlop={6}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onToggleThreadCollapse?.(reply.id);
+            }}
+            style={({ pressed }) => [styles.collapsedSummaryBtn, pressed && { opacity: 0.65 }]}
+          >
+            <Text style={[styles.collapsedSummaryText, { color: colors.brand }]}>
+              {`${threadRow.descendantCount} 条回复`}
+            </Text>
+          </Pressable>
         ) : null}
       </View>
+
+      {showPending ? (
+        <Pressable
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={`展开新增的 ${pendingReplyCount} 条回复`}
+          onPress={onShowPendingReplies}
+          style={styles.pendingThreadReplies}
+        >
+          <Text style={[styles.pendingThreadRepliesText, { color: colors.brand }]}>
+            新增 {pendingReplyCount} 条回复 · 点击展开
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {/* Reddit [-]/[+] collapse toggle sitting right over the spine gap */}
+      {threadRow?.hasChildren ? (
+        <Pressable
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={
+            threadRow.isCollapsed ? `展开 ${threadRow.descendantCount} 条回复` : '折叠子回复'
+          }
+          onPress={() => {
+            void Haptics.selectionAsync();
+            onToggleThreadCollapse?.(reply.id);
+          }}
+          style={({ pressed }) => [
+            styles.threadToggleHit,
+            {
+              left: ownSpineX - 13,
+              bottom: toggleCenterFromBottom - 13,
+              opacity: pressed ? 0.6 : 1,
+            },
+          ]}
+        >
+          <Ionicons
+            name={threadRow.isCollapsed ? 'add-circle-outline' : 'remove-circle-outline'}
+            size={14}
+            color={threadRow.isCollapsed ? colors.brand : colors.textTertiary}
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  indentBar: {
-    width: 2,
-    borderRadius: 1,
-    marginRight: 10,
-  },
-  content: {
-    flex: 1,
-    gap: 6,
-  },
   header: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -826,42 +570,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  avatar: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-  },
-  avatarPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  opBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: radius.soft,
-  },
-  opText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  pinReplyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-  },
-  pinReplyIcon: {
-    transform: [{ rotate: '45deg' }],
-  },
-  pinReplyText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  dot: {
-    fontSize: 12,
-  },
   thanksBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -870,12 +578,6 @@ const styles = StyleSheet.create({
   },
   spacer: {
     flex: 1,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
-    marginTop: 2,
   },
   replyAction: {
     flexDirection: 'row',
@@ -937,7 +639,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
     paddingTop: 3,
-    paddingBottom: 1,
+    minHeight: ACTION_ROW_HEIGHT + 3,
   },
   threadToggleHit: {
     position: 'absolute',

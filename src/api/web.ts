@@ -228,7 +228,8 @@ async function fetchParsedPostPage(
   signal?: AbortSignal,
 ): Promise<ParsedNodeSeekPostPage> {
   const normalizedPage = Math.max(1, Math.floor(page));
-  const cacheKey = `${topicId}:${normalizedPage}`;
+  // 私有帖对作者和其他账号的可见性不同，切换账号后不能复用同一页。
+  const cacheKey = `${topicId}:${normalizedPage}:${getWebSession()?.username ?? ''}`;
   const now = Date.now();
   const hit = postPageCache.get(cacheKey);
   if (hit && hit.expiresAt > now) {
@@ -1658,6 +1659,7 @@ export const web = {
           kind: 'other',
           tab: 'message',
           isUnread,
+          isSentByMe,
           actorUsername: peerName,
           actorUid: peerUid || undefined,
           actorAvatar: peerUid ? normalizeAvatarUrl(`/avatar/${peerUid}.png`) : undefined,

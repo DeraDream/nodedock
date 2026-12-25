@@ -7,8 +7,8 @@ import { projectThreadQuotes } from '@/utils/replyQuotes';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import {
   createStableReplyTrees,
-  groupReplyTrees,
   pendingReplyCounts,
+  prepareReplyTrees,
   reconcileReplyTrees,
   revealReplyFloor,
   revealReplyTree,
@@ -35,7 +35,7 @@ function projectTrees(
     const projected =
       previous.get(tree) ??
       buildReplyThreadRows(tree.replies, opUsername, collapsedIds).rows.map((row) => ({
-        rowKey: `thread-${row.reply.isPinnedCopy ? 'pin' : 'r'}-${row.reply.id}`,
+        rowKey: `thread-r-${row.reply.id}`,
         reply: row.reply,
         floor: row.floor,
         threadRow: row,
@@ -54,15 +54,13 @@ export function useStableReplyTrees({
   opUsername,
   collapsedIds,
 }: StableReplyTreesOptions) {
-  const { source, quotesMap } = useMemo(() => {
-    if (!enabled) return { source: [], quotesMap: null };
-    const regularIds = new Set(
-      replies.filter((reply) => !reply.isPinnedCopy).map((reply) => reply.id),
-    );
-    const deduped = replies.filter((reply) => !reply.isPinnedCopy || !regularIds.has(reply.id));
-    const thread = buildReplyThreadRows(deduped, opUsername);
-    return { source: groupReplyTrees(thread.rows), quotesMap: thread.quotesMap };
-  }, [enabled, replies, opUsername]);
+  const { pinnedRows, source, quotesMap } = useMemo(
+    () =>
+      enabled
+        ? prepareReplyTrees(replies, opUsername)
+        : { pinnedRows: [], source: [], quotesMap: null },
+    [enabled, replies, opUsername],
+  );
   const key = `${scope}:${enabled}`;
   const [stored, setStored] = useState(() => ({ key, state: createStableReplyTrees(source) }));
   let current = stored;
@@ -108,10 +106,15 @@ export function useStableReplyTrees({
     setProjection(presented);
   }
   // Unaffected trees keep both their row keys and row object identities.
-  const rows = presented.result.rows;
+  const treeRows = presented.result.rows;
+  const rows = useMemo(
+    () => (pinnedRows.length ? [...pinnedRows, ...treeRows] : treeRows),
+    [pinnedRows, treeRows],
+  );
   const quotedRepliesMap = useMemo(
-    () => (quotesMap ? projectThreadQuotes(rows, quotesMap, opUsername) : null),
-    [rows, quotesMap, opUsername],
+    () =>
+      quotesMap ? projectThreadQuotes(treeRows, quotesMap, opUsername, pinnedRows.length) : null,
+    [treeRows, quotesMap, opUsername, pinnedRows.length],
   );
 
   const onViewableItemsChanged = useCallback(

@@ -1,5 +1,6 @@
 import type { Reply } from '@/api';
-import type { ReplyThreadRow } from '@/utils/replyThreading';
+import type { DisplayRow } from '@/components/topic-detail/types';
+import { buildReplyThreadRows, type ReplyThreadRow } from '@/utils/replyThreading';
 
 export interface ReplyTreeSnapshot {
   rootId: number;
@@ -13,6 +14,25 @@ export interface StableReplyTreesState {
   hasViewport: boolean;
   protected: ReadonlySet<number>;
   revealFloor: number | null;
+}
+
+/** 置顶副本单独展示，不参与父子关系、折叠或引用解析，即使原楼层尚未加载。 */
+export function prepareReplyTrees(replies: readonly Reply[], opUsername?: string) {
+  const pinnedRows: DisplayRow[] = [];
+  const regular: Reply[] = [];
+  for (const reply of replies) {
+    if (reply.isPinnedCopy) {
+      pinnedRows.push({
+        rowKey: `thread-pin-${reply.id}`,
+        reply,
+        floor: reply.floor ?? pinnedRows.length + 1,
+      });
+    } else {
+      regular.push(reply);
+    }
+  }
+  const thread = buildReplyThreadRows(regular, opUsername);
+  return { pinnedRows, source: groupReplyTrees(thread.rows), quotesMap: thread.quotesMap };
 }
 
 export function groupReplyTrees(rows: readonly ReplyThreadRow[]): ReplyTreeSnapshot[] {

@@ -1,5 +1,6 @@
 import { extractCsrfTokenFromHtml, notifyAccountObserved } from '@/api/client';
 import { DEFAULT_API_HOST, getNodeSeekCategory, getNodeSeekNodesList } from '@/api/config';
+import { isPrivatePostPage, PRIVATE_POST_MESSAGE } from '@/api/privatePost';
 import type {
   Member,
   MemberRepliesResult,
@@ -663,6 +664,7 @@ export function parseProblemFromHtml(html: string): string | undefined {
 }
 
 export function parseMessageFromHtml(html: string): string | undefined {
+  if (isPrivatePostPage(html)) return PRIVATE_POST_MESSAGE;
   if (html.includes('本帖需要注册用户才能查看') || html.includes('需要注册用户才能查看')) {
     return '本帖需要登录 NodeSeek 账号后才能查看';
   }
@@ -1145,6 +1147,27 @@ export function parseNodeSeekPostPageHtml(
     extractRenderedArticlesByCommentId(html);
 
   const restrictedMessage = parseMessageFromHtml(html);
+  if (restrictedMessage === PRIVATE_POST_MESSAGE && !postData?.comments?.length) {
+    return {
+      detail: {
+        id: topicId,
+        title: '私有帖',
+        content: restrictedMessage,
+        url: `${DEFAULT_API_HOST}/post-${topicId}-1`,
+        replies: 0,
+        created: 0,
+        isRestricted: true,
+        isPrivate: true,
+      },
+      repliesPage: { items: [], page: requestedPage, hasMore: false, source: 'web' },
+      actionState: {
+        isCollected: false,
+        isThanked: false,
+        thankedReplyIds: [],
+        replyThanksMap: {},
+      },
+    };
+  }
 
   // 1. Fast & exact path via #temp-script postData
   if (postData && (postData.postId || postData.title)) {

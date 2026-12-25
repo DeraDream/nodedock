@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ProBadge } from '@/components/ProBadge';
+import { ReplyBadge } from '@/components/ReplyBadge';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { radius } from '@/theme/tokens';
 import {
   filterMentionCandidates,
   formatMentionFloors,
@@ -89,13 +89,7 @@ export function MentionCandidateBody({ item, floorSummary, snippet }: MentionCan
         >
           {item.username}
         </Text>
-        {item.isOp ? (
-          <View style={[styles.opBadge, { backgroundColor: `${colors.brand}1E` }]}>
-            <Text style={[styles.opText, { color: colors.brand }]} maxFontSizeMultiplier={1.35}>
-              楼主
-            </Text>
-          </View>
-        ) : null}
+        {item.isOp ? <ReplyBadge label="楼主" /> : null}
         {item.isPro ? <ProBadge /> : null}
         {floorSummary ? (
           <Text style={[styles.floorSummary, { color: colors.textTertiary }]} numberOfLines={1}>
@@ -130,14 +124,5 @@ const styles = StyleSheet.create({
   replySnippet: {
     fontSize: 13,
     lineHeight: 18,
-  },
-  opBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: radius.soft,
-  },
-  opText: {
-    fontSize: 10,
-    fontWeight: '700',
   },
 });

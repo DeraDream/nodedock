@@ -24,6 +24,11 @@ interface InTopicFindOptions {
   requestJumpToFloor: (floor: number, reason: JumpReason) => void;
 }
 
+/** 同一回复可能同时出现在置顶和原楼层，查找和目录只列一次。 */
+function uniqueReplies(rows: readonly DisplayRow[]) {
+  return Array.from(new Map(rows.map((row) => [row.reply.id, row])).values());
+}
+
 /** 帖内查找（只在已加载的楼层里找，按楼层跳转）和目录。 */
 export function useInTopicFind({
   topicId,
@@ -50,7 +55,7 @@ export function useInTopicFind({
         author: topic.member?.username,
       });
     }
-    for (const row of displayRows) {
+    for (const row of uniqueReplies(displayRows)) {
       floors.push({
         floor: row.floor,
         text: row.reply.rawMarkdown || row.reply.content || row.reply.contentRendered || '',
@@ -101,7 +106,7 @@ export function useInTopicFind({
     const headings = extractOutline(topic?.content, topic?.contentRendered);
     const minLevel = headings.reduce((min, h) => Math.min(min, h.level), 6);
     const opLower = opUsername?.toLowerCase();
-    const opRows = displayRows
+    const opRows = uniqueReplies(displayRows)
       .filter(
         (row) =>
           row.reply.isPoster ||

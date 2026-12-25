@@ -1,6 +1,7 @@
 import { NativeModules, Platform, TurboModuleRegistry } from 'react-native';
 
 import { DEFAULT_API_HOST, NODESEEK_RSS_URL, type ApiHost } from '@/api/config';
+import { isPrivatePostPage } from '@/api/privatePost';
 import type { RateLimitInfo, WebSession } from '@/api/types';
 import {
   clearBridgedCookies,
@@ -282,7 +283,8 @@ export function containsUsableNodeSeekHtml(html: string): boolean {
     html.includes('class="nsk-post"') ||
     html.includes('class="post-content"') ||
     html.includes('class="comments"') ||
-    html.includes('id="temp-script"')
+    html.includes('id="temp-script"') ||
+    isPrivatePostPage(html)
   );
 }
 
@@ -568,6 +570,21 @@ async function runGetWithWebViewRoute<T>(
   }
 }
 
+function isReadableWebResponse(
+  method: string,
+  path: string,
+  status: number,
+  html: string,
+): boolean {
+  if (status >= 200 && status < 300) return true;
+  return (
+    method === 'GET' &&
+    (status === 403 || status === 404) &&
+    /^(?:https?:\/\/[^/]+)?\/post-\d+-\d+(?:[?#]|$)/i.test(path) &&
+    isPrivatePostPage(html)
+  );
+}
+
 async function requestWebGetWithFallback(
   path: string,
   options: WebRequestOptions,
@@ -581,7 +598,9 @@ async function requestWebGetWithFallback(
     () => requestWebWithMetaOnce(path, options),
     async () => {
       const viaWebView = await readViaWebView(url, accept, options.timeoutMs);
-      if (!viaWebView || viaWebView.status < 200 || viaWebView.status >= 300) return null;
+      if (!viaWebView || !isReadableWebResponse('GET', path, viaWebView.status, viaWebView.text)) {
+        return null;
+      }
       const csrf = extractCsrfTokenFromHtml(viaWebView.text);
       if (csrf) setCsrfToken(csrf);
       markGuestPageIfSessionLost(viaWebView.text);
@@ -802,7 +821,7 @@ async function requestWebWithMetaOnce(
     );
   }
 
-  if (status < 200 || status >= 300) {
+  if (!isReadableWebResponse(method, path, status, responseText)) {
     if (status === 401) {
       notifyWebSessionExpired();
       throw new NodeSeekApiError('登录已失效，请重新登录 NodeSeek', 401, 'UNAUTHORIZED');

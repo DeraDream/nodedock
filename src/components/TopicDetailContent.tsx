@@ -327,13 +327,14 @@ export function TopicDetailContent({
   const isHiddenTopic = topicId > 0 && isTopicHidden(topicId);
   const isAuthorBlocked = Boolean(topic?.member?.username && isUserBlocked(topic.member.username));
   const isTopicModerated = isHiddenTopic || isAuthorBlocked;
+  const isTopicUnavailable = isTopicModerated || Boolean(topic?.isPrivate);
 
   useEffect(() => {
-    if (isTopicPreview || !topic || topic.id !== topicId || isTopicModerated) return;
+    if (isTopicPreview || !topic || topic.id !== topicId || isTopicUnavailable) return;
     if (recordedTopicIdRef.current === topic.id) return;
     recordedTopicIdRef.current = topic.id;
     recordTopicView(topic);
-  }, [topic, topicId, isTopicPreview, isTopicModerated, recordTopicView]);
+  }, [topic, topicId, isTopicPreview, isTopicUnavailable, recordTopicView]);
 
   const syncHeaderBackdropVisibility = useCallback(() => {
     const shouldShow =
@@ -776,7 +777,7 @@ export function TopicDetailContent({
 
   const { capped: opOnlyCapped, loadMore: loadMoreOpOnly } = useOpOnlyAutoLoad({
     topicId,
-    opOnly,
+    opOnly: opOnly && !isTopicUnavailable,
     rowCount: displayRows.length,
     hasNextPage: Boolean(hasNextPage),
     isFetchingNextPage,
@@ -786,7 +787,7 @@ export function TopicDetailContent({
 
   const treePrefetchProgress = useReplyTreePrefetch({
     topicId,
-    enabled: isFocused && effectiveDisplayMode === 'thread' && !activeJump,
+    enabled: isFocused && !isTopicUnavailable && effectiveDisplayMode === 'thread' && !activeJump,
     anchorPage,
     lastLoadedPage: repliesData?.pages[repliesData.pages.length - 1]?.page,
     totalPages: topic?.totalPages,
@@ -806,7 +807,7 @@ export function TopicDetailContent({
     [displayRows],
   );
   const topicReady =
-    Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicModerated;
+    Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicUnavailable;
   const headerReady = headerMeasuredTopicId === topicId;
   const {
     restoreFloor,
@@ -1154,7 +1155,7 @@ export function TopicDetailContent({
     </View>
   ) : null;
 
-  const showInlineBottomBar = !isTopicModerated && (!isDuo || embedded || composerOpen);
+  const showInlineBottomBar = !isTopicUnavailable && (!isDuo || embedded || composerOpen);
 
   const mainBody = (
     <>
@@ -1167,6 +1168,14 @@ export function TopicDetailContent({
               ? '你已屏蔽该主题作者，相关内容已从界面中隐藏。可在「设置 → 屏蔽管理」中取消屏蔽。'
               : '你已隐藏或举报该主题，相关内容已从界面中隐藏。可在「设置 → 屏蔽管理」中恢复显示。'
           }
+          actionLabel={embedded && !onEmbeddedBack ? undefined : '返回'}
+          onAction={embedded && !onEmbeddedBack ? undefined : handleLeaveTopic}
+        />
+      ) : topic?.isPrivate ? (
+        <EmptyState
+          icon="lock-closed-outline"
+          title="私有帖"
+          description={topic.content}
           actionLabel={embedded && !onEmbeddedBack ? undefined : '返回'}
           onAction={embedded && !onEmbeddedBack ? undefined : handleLeaveTopic}
         />
@@ -1375,7 +1384,7 @@ export function TopicDetailContent({
       <ReadingBanners
         colors={colors}
         bottomOffset={bottomSafeInset + 72}
-        hidden={Boolean(findState) || composerOpen}
+        hidden={isTopicUnavailable || Boolean(findState) || composerOpen}
         restoreFloor={restoreFloor}
         activeJump={activeJump}
         loadedPages={isLoadingReplies && anchorPage > 1 ? anchorPage - 1 : lastLoadedPage}
@@ -1385,7 +1394,7 @@ export function TopicDetailContent({
         onCancelJump={cancelJump}
       />
 
-      {findState && !composerOpen ? (
+      {!isTopicUnavailable && findState && !composerOpen ? (
         <TopicFindBar
           colors={colors}
           query={findState.query}
@@ -1405,7 +1414,7 @@ export function TopicDetailContent({
       ) : null}
 
       {/* Bottom action / reply bar: owns reply typing state so typing never re-renders the reply list */}
-      {!isTopicModerated ? (
+      {!isTopicUnavailable ? (
         <TopicComposerBar
           ref={composerRef}
           visible={showInlineBottomBar}
@@ -1461,7 +1470,7 @@ export function TopicDetailContent({
           title={topic?.node?.title || '主题详情'}
           colors={colors}
           typography={typography}
-          isTopicModerated={isTopicModerated}
+          isTopicModerated={isTopicUnavailable}
           onEmbeddedBack={onEmbeddedBack}
           embeddedBackLabel={embeddedBackLabel}
           onTopicMore={handleTopicMore}
@@ -1489,7 +1498,7 @@ export function TopicDetailContent({
       />
       <TopicToolbars
         colors={colors}
-        isTopicModerated={isTopicModerated}
+        isTopicModerated={isTopicUnavailable}
         isDuo={isDuo}
         composerOpen={composerOpen}
         isCollected={isCollected}

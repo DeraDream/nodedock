@@ -10,7 +10,9 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { getHomeListAction, type HomeListAction } from '@/utils/homeListAction';
 
-const ICON_SIZE = 19;
+// The standalone iOS search circle is 62 pt across, centered 52 pt from the right edge.
+const SEARCH_DIAMETER = 62;
+const SEARCH_CENTER_INSET = 52;
 
 interface HomeListActionButtonProps {
   scrollY: SharedValue<number>;
@@ -24,6 +26,7 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
   const insets = useSafeAreaInsets();
   const [action, setAction] = useState<HomeListAction>('refresh');
   const useGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
+  const iconSize = useGlass ? 26 : 19;
   const iconColor = colors.isDark ? '#FFFFFF' : '#000000';
   const busy = action === 'refresh' && refreshing;
 
@@ -41,14 +44,14 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
   ) : Platform.OS === 'ios' ? (
     <SymbolView
       name={action === 'scrollToTop' ? 'arrow.up' : 'arrow.clockwise'}
-      size={ICON_SIZE}
+      size={iconSize}
       weight="regular"
       tintColor={iconColor}
     />
   ) : (
     <Ionicons
       name={action === 'scrollToTop' ? 'arrow-up-outline' : 'refresh-outline'}
-      size={ICON_SIZE}
+      size={iconSize}
       color={iconColor}
     />
   );
@@ -63,7 +66,10 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
       style={({ pressed }) => [
         styles.position,
         // NativeTabs includes its bottom bar in this screen's safe-area inset.
-        { bottom: insets.bottom + spacing.md },
+        {
+          bottom: insets.bottom + spacing.md,
+          right: useGlass ? SEARCH_CENTER_INSET - SEARCH_DIAMETER / 2 : spacing.lg,
+        },
         !useGlass && styles.shadow,
         pressed && { opacity: 0.7 },
       ]}
@@ -73,7 +79,7 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
           glassEffectStyle="regular"
           isInteractive
           colorScheme={colors.isDark ? 'dark' : 'light'}
-          style={styles.circle}
+          style={[styles.circle, styles.searchCircle]}
         >
           {icon}
         </GlassView>
@@ -98,7 +104,6 @@ export function HomeListActionButton({ scrollY, refreshing, onPress }: HomeListA
 const styles = StyleSheet.create({
   position: {
     position: 'absolute',
-    right: spacing.lg,
     zIndex: 10,
   },
   circle: {
@@ -108,6 +113,11 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  searchCircle: {
+    width: SEARCH_DIAMETER,
+    height: SEARCH_DIAMETER,
+    borderRadius: SEARCH_DIAMETER / 2,
   },
   shadow: {
     shadowColor: '#000',

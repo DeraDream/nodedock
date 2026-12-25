@@ -1,13 +1,16 @@
-import Ionicons, { type IoniconsIconName } from '@react-native-vector-icons/ionicons';
+import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import type { NotificationItem, NotificationKind } from '@/api';
+import type { NotificationItem } from '@/api';
+import { AvatarImage } from '@/components/AvatarImage';
 import { getSelectedRowStyle } from '@/components/selectedRowStyle';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { radius, spacing, typography } from '@/theme/tokens';
-import { formatRelativeTime } from '@/utils/format';
+import { radius, spacing } from '@/theme/tokens';
+import { formatNotificationTime, getNotificationRowContent } from '@/utils/notificationRow';
 
 interface NotificationRowProps {
   item: NotificationItem;
@@ -17,219 +20,263 @@ interface NotificationRowProps {
   selected?: boolean;
 }
 
-const KIND_META: Record<
-  NotificationKind,
-  {
-    icon: IoniconsIconName;
-    label: string;
-    colorKey: 'link' | 'accentWarm' | 'warning' | 'brand' | 'iconInactive';
-  }
-> = {
-  reply: { icon: 'chatbubble-ellipses-outline', label: '回复', colorKey: 'link' },
-  mention: { icon: 'at-outline', label: '@我', colorKey: 'brand' },
-  collect: { icon: 'bookmark-outline', label: '收藏', colorKey: 'warning' },
-  thank: { icon: 'heart-outline', label: '感谢', colorKey: 'accentWarm' },
-  other: { icon: 'notifications-outline', label: '提醒', colorKey: 'iconInactive' },
-};
-
-function resolveRowMeta(item: NotificationItem) {
-  if (item.tab === 'message') {
-    return {
-      icon: 'mail-outline' as IoniconsIconName,
-      label: '私信',
-      colorKey: 'accentWarm' as const,
-    };
-  }
-  return KIND_META[item.kind];
-}
-
 export function NotificationRow({
   item,
   onPress,
   onMarkRead,
   selected = false,
 }: NotificationRowProps) {
-  const { colors, viewMode } = useAppTheme();
+  const { colors, typography, viewMode } = useAppTheme();
   const isCard = viewMode === 'card';
-  const meta = resolveRowMeta(item);
-  const badgeColor = colors[meta.colorKey];
+  const isMessage = item.tab === 'message';
   const isUnread = Boolean(item.isUnread);
+  const avatarSize = isMessage ? 42 : 36;
+  const { activity, preview } = getNotificationRowContent(item);
+  const floor = activity && item.floor ? `#${item.floor}` : '';
+  const time = formatNotificationTime(item);
+  const markRead =
+    isUnread && onMarkRead
+      ? () => {
+          void Haptics.selectionAsync();
+          onMarkRead(item);
+        }
+      : undefined;
 
-  return (
+  const row = (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[isUnread && '未读', item.actorUsername, activity, floor, preview, time]
+        .filter(Boolean)
+        .join('，')}
+      accessibilityActions={markRead ? [{ name: 'markRead', label: '标为已读' }] : undefined}
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === 'markRead') markRead?.();
+      }}
       onPress={() => onPress(item)}
+      onLongPress={markRead}
       style={({ pressed }) => [
-        styles.base,
-        isCard ? styles.cardContainer : styles.classicContainer,
+        styles.row,
+        isCard ? styles.card : styles.classic,
         {
           backgroundColor: pressed ? colors.surface2 : selected ? `${colors.brand}12` : colors.card,
-          borderBottomColor: colors.divider,
-        },
-        isCard && isUnread && {
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: `${colors.brand}45`,
         },
         selected && getSelectedRowStyle(isCard, colors.brand),
       ]}
     >
-      <View style={styles.topRow}>
-        {isUnread ? <View style={styles.unreadDot} /> : null}
-
-        <View style={[styles.kindBadge, { backgroundColor: `${badgeColor}18` }]}>
-          <Ionicons name={meta.icon} size={13} color={badgeColor} />
-          <Text style={[typography.nodePill, { color: badgeColor }]} maxFontSizeMultiplier={1.35}>
-            {meta.label}
-          </Text>
-        </View>
-
-        <Text
-          style={[typography.username, { color: colors.textPrimary, flexShrink: 1 }]}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.35}
-        >
-          {item.actorUsername}
-        </Text>
-
-        <Text style={[styles.dot, { color: colors.textSecondary }]} maxFontSizeMultiplier={1.35}>
-          •
-        </Text>
-
-        <Text
-          style={[typography.metadata, { color: colors.textSecondary }]}
-          maxFontSizeMultiplier={1.35}
-        >
-          {item.created ? formatRelativeTime(item.created) : (item.timeText ?? '')}
-        </Text>
-
-        <View style={styles.spacer} />
-
-        {isUnread && onMarkRead ? (
-          <Pressable
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="标为已读"
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onMarkRead(item);
-            }}
-            style={({ pressed }) => [
-              styles.markReadBtn,
-              {
-                backgroundColor: `${colors.brand}16`,
-                opacity: pressed ? 0.65 : 1,
-              },
-            ]}
-          >
-            <Ionicons name="checkmark" size={12} color={colors.brand} />
-            <Text style={[styles.markReadText, { color: colors.brand }]} allowFontScaling={false}>
-              已读
-            </Text>
-          </Pressable>
+      <View style={styles.avatar}>
+        <AvatarImage
+          uri={item.actorAvatar}
+          iconSize={isMessage ? 21 : 18}
+          style={{
+            width: avatarSize,
+            height: avatarSize,
+            borderRadius: avatarSize / 2,
+            backgroundColor: colors.surface2,
+          }}
+        />
+        {isUnread ? (
+          <View
+            style={[styles.unreadDot, { backgroundColor: colors.alert, borderColor: colors.card }]}
+          />
         ) : null}
       </View>
 
-      <Text
-        style={[
-          typography.body,
-          {
-            color: isUnread ? colors.textPrimary : colors.textSecondary,
-            fontWeight: isUnread ? '600' : '400',
-          },
-        ]}
-        numberOfLines={3}
-      >
-        {item.summary}
-      </Text>
-
-      {item.payload ? (
-        <View
+      <View style={styles.content}>
+        <View style={styles.header}>
+          <Text
+            style={[
+              isMessage ? typography.button : typography.username,
+              styles.name,
+              { color: colors.textPrimary },
+            ]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.35}
+          >
+            {item.actorUsername}
+          </Text>
+          {activity ? (
+            <Text
+              style={[typography.metadata, styles.activity, { color: colors.textSecondary }]}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.35}
+            >
+              {activity}
+            </Text>
+          ) : null}
+          {floor ? (
+            <Text
+              style={[typography.metadata, { color: colors.textSecondary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.35}
+            >
+              {floor}
+            </Text>
+          ) : null}
+          {time ? (
+            <Text
+              style={[typography.metadata, styles.time, { color: colors.textSecondary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.35}
+            >
+              {time}
+            </Text>
+          ) : null}
+        </View>
+        <Text
           style={[
-            styles.payloadBox,
+            typography.body,
             {
-              backgroundColor: colors.surface2,
+              fontSize: isMessage ? typography.button.fontSize : typography.body.fontSize,
+              lineHeight: typography.navTitle.lineHeight,
+              fontWeight: isUnread ? '500' : '400',
+              color: isUnread
+                ? colors.textPrimary
+                : isMessage
+                  ? colors.textSecondary
+                  : `${colors.textPrimary}BF`,
             },
           ]}
+          numberOfLines={2}
         >
-          <View style={[styles.payloadAccentBar, { backgroundColor: badgeColor }]} />
-          <Text
-            style={[typography.body, styles.payloadText, { color: colors.textSecondary }]}
-            numberOfLines={4}
-          >
-            {item.payload}
-          </Text>
-        </View>
+          {preview}
+        </Text>
+      </View>
+      {!isCard ? (
+        <View
+          style={[
+            styles.divider,
+            { left: spacing.lg + avatarSize + styles.row.gap, backgroundColor: colors.divider },
+          ]}
+        />
       ) : null}
     </Pressable>
+  );
+
+  if (!markRead) return row;
+
+  // 只从时间所在的右侧区域起滑，其他区域留给三个 Tab 的横向切换。
+  return (
+    <ReanimatedSwipeable
+      key={item.id}
+      hitSlop={{ right: 0, width: 96 }}
+      dragOffsetFromLeft={10000}
+      overshootRight={false}
+      renderRightActions={(progress, _translation, swipeable) => (
+        <MarkReadAction
+          progress={progress}
+          onPress={() => {
+            swipeable.close();
+            markRead();
+          }}
+        />
+      )}
+    >
+      {row}
+    </ReanimatedSwipeable>
+  );
+}
+
+function MarkReadAction({
+  progress,
+  onPress,
+}: {
+  progress: SharedValue<number>;
+  onPress: () => void;
+}) {
+  const { colors, typography, viewMode } = useAppTheme();
+  // 收起时完全隐藏，避免按钮从圆角卡片或双栏选中态的半透明背景透出。
+  const reveal = useAnimatedStyle(() => ({ opacity: progress.value }));
+  return (
+    <Animated.View style={reveal}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="标为已读"
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.action,
+          viewMode === 'card' && styles.cardAction,
+          { backgroundColor: pressed ? colors.brandPressed : colors.brand },
+        ]}
+      >
+        <Ionicons name="mail-open-outline" size={20} color="#FFFFFF" />
+        <Text style={[typography.nodePill, styles.actionLabel]}>标为已读</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  base: {
-    gap: spacing.sm,
-  },
-  cardContainer: {
-    marginHorizontal: spacing.lg,
-    marginVertical: spacing.xs,
-    padding: spacing.md,
-    borderRadius: radius.card,
-  },
-  classicContainer: {
-    paddingHorizontal: spacing.lg,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
     paddingVertical: spacing.md,
-    borderRadius: radius.none,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  topRow: {
+  card: {
+    marginHorizontal: spacing.sm,
+    marginVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.card,
+    borderCurve: 'continuous',
+  },
+  classic: {
+    paddingHorizontal: spacing.lg,
+  },
+  avatar: {
+    marginTop: 1,
+  },
+  unreadDot: {
+    position: 'absolute',
+    top: -2,
+    right: -3,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+  },
+  content: {
+    flex: 1,
+    gap: 6,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#FF3B30',
+  name: {
+    flexShrink: 1,
+    minWidth: 24,
   },
-  kindBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: radius.soft,
+  activity: {
+    flexShrink: 0.25,
   },
-  dot: {
-    fontSize: 12,
+  time: {
+    marginLeft: 'auto',
+    maxWidth: '38%',
   },
-  spacer: {
+  divider: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    height: StyleSheet.hairlineWidth,
+  },
+  action: {
     flex: 1,
-  },
-  markReadBtn: {
-    flexDirection: 'row',
+    minWidth: 80,
+    paddingHorizontal: spacing.sm,
     alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
+    justifyContent: 'center',
+    gap: spacing.xs,
   },
-  markReadText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  payloadBox: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
+  cardAction: {
+    marginVertical: spacing.xs,
+    marginRight: spacing.sm,
+    borderRadius: radius.card,
     borderCurve: 'continuous',
   },
-  payloadAccentBar: {
-    width: 3,
-    borderRadius: 1.5,
-  },
-  payloadText: {
-    flex: 1,
+  actionLabel: {
+    color: '#FFFFFF',
   },
 });

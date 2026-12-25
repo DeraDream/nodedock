@@ -163,6 +163,7 @@ export function projectThreadQuotes(
   rows: readonly { reply: Reply; floor: number; threadRow?: { parentReplyId: number | null } }[],
   source: ReadonlyMap<number, readonly QuotedReply[]>,
   opUsername?: string,
+  pinnedRowCount = 0,
 ): Map<number, QuotedReply[]> {
   const visible = new Map<number, QuotedReply>();
   const op = opUsername?.toLowerCase();
@@ -170,7 +171,7 @@ export function projectThreadQuotes(
     visible.set(reply.id, {
       reply,
       floor,
-      listIndex,
+      listIndex: listIndex + pinnedRowCount,
       isOp: Boolean(reply.isPoster || (op && reply.member.username.toLowerCase() === op)),
     });
   });

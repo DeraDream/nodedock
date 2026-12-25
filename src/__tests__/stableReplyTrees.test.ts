@@ -1,9 +1,11 @@
 import type { Reply } from '@/api';
+import { projectThreadQuotes } from '@/utils/replyQuotes';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import {
   createStableReplyTrees,
   groupReplyTrees,
   pendingReplyCounts,
+  prepareReplyTrees,
   reconcileReplyTrees,
   revealReplyFloor,
   revealReplyTree,
@@ -22,6 +24,34 @@ function tree(...replies: Reply[]): ReplyTreeSnapshot {
 function ids(trees: ReplyTreeSnapshot[]) {
   return trees.map((item) => item.replies.map((item) => item.id));
 }
+
+describe('树状置顶楼层', () => {
+  it('原楼层加载前后都保留楼主置顶，折叠父楼不影响顶部副本', () => {
+    const original = { ...reply(35, '@user1 #1 重要补充'), isPoster: true, isPinned: true };
+    const pin = { ...original, isPinnedCopy: true };
+    const initial = prepareReplyTrees([pin, reply(1), reply(2, '@user35 多谢')]);
+    expect(initial.pinnedRows).toEqual([{ rowKey: 'thread-pin-35', reply: pin, floor: 35 }]);
+    expect(ids(initial.source)).toEqual([[1], [2]]);
+    expect(initial.quotesMap.size).toBe(0);
+
+    const loaded = prepareReplyTrees([pin, reply(1), reply(2), original, reply(36, '@user35 #35')]);
+    expect(loaded.pinnedRows).toEqual(initial.pinnedRows);
+    expect(ids(loaded.source)).toEqual([[1, 35, 36], [2]]);
+    const collapsed = buildReplyThreadRows(loaded.source[0].replies, undefined, new Set([1]));
+    expect([...loaded.pinnedRows, ...collapsed.rows].map((row) => row.floor)).toEqual([35, 1]);
+  });
+
+  it('多条置顶保持原顺序，引用跳转使用真实楼层在完整列表中的下标', () => {
+    const regular = [reply(1), reply(2), reply(3, '另见 @user2 #2')];
+    const pins = [regular[1], regular[0]].map((item) => ({ ...item, isPinnedCopy: true }));
+    const { pinnedRows, source, quotesMap } = prepareReplyTrees([...pins, ...regular]);
+    expect(pinnedRows.map((row) => row.floor)).toEqual([2, 1]);
+    expect(ids(source)).toEqual([[1], [2], [3]]);
+    const rows = regular.map((item) => ({ reply: item, floor: item.floor! }));
+    const quotes = projectThreadQuotes(rows, quotesMap, undefined, pinnedRows.length);
+    expect(quotes.get(3)).toMatchObject([{ floor: 2, listIndex: 3 }]);
+  });
+});
 
 describe('stable reply trees', () => {
   it('freezes above/current trees while updating unread trees below the viewport', () => {

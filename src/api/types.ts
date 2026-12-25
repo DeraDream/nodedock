@@ -115,6 +115,8 @@ export interface TopicDetail extends TopicSummary {
   favoriteCount?: number;
   isCollected?: boolean;
   isRestricted?: boolean;
+  /** 站点明确提示作者已将此帖设为私有，当前账号无阅读权限。 */
+  isPrivate?: boolean;
   signature?: string;
 }
 
@@ -200,6 +202,8 @@ export interface NotificationItem {
   topicTitle?: string;
   floor?: number;
   isUnread?: boolean;
+  /** 仅私信：会话最后一条消息由当前用户发出。 */
+  isSentByMe?: boolean;
   tab?: 'atMe' | 'reply' | 'message';
   summary: string;
   payload?: string;

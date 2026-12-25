@@ -310,7 +310,7 @@ export default function NotificationsScreen() {
               data={items}
               extraData={`${tabUnread}:${selectedTopicId ?? ''}`}
               keyExtractor={(item) => String(item.id)}
-              estimatedItemSize={120}
+              estimatedItemSize={viewMode === 'card' ? 84 : 76}
               recycleItems
               style={{ backgroundColor: colors.canvas }}
               contentContainerStyle={[
@@ -452,7 +452,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   cardListContent: {
-    paddingTop: spacing.sm,
+    paddingTop: spacing.xs,
   },
   classicListContent: {
     paddingTop: 0,
@@ -461,7 +461,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.sm,
     marginTop: spacing.xs,
     marginBottom: spacing.xs,
     paddingHorizontal: spacing.md,
