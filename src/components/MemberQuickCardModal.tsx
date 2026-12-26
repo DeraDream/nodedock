@@ -17,7 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { members } from '@/api';
-import { fetchMemberProfileDetail, memberAvatarUrl } from '@/api/account';
+import { fetchMemberProfileDetail, findMembers, memberAvatarUrl } from '@/api/account';
 import { AvatarImage } from '@/components/AvatarImage';
 import { ProBadge } from '@/components/ProBadge';
 import { RoleBadges } from '@/components/RoleBadges';
@@ -46,6 +46,8 @@ export interface MemberQuickCardTarget {
   isPro?: boolean;
   /** 打开后自动展开或聚焦备注标签编辑 */
   focusTagEditor?: boolean;
+  /** Only show the profile after resolving a mention to an existing member. */
+  verifyExists?: boolean;
 }
 
 type Listener = (target: MemberQuickCardTarget | null) => void;
@@ -80,7 +82,13 @@ export function MemberQuickCardHost() {
     return null;
   }
 
-  return <MemberQuickCardSheet target={target} onClose={() => setTarget(null)} />;
+  return (
+    <MemberQuickCardSheet
+      key={`${target.username}:${Boolean(target.verifyExists)}`}
+      target={target}
+      onClose={() => setTarget(null)}
+    />
+  );
 }
 
 function MemberQuickCardSheet({
@@ -98,9 +106,10 @@ function MemberQuickCardSheet({
   const existingTag = useUserTag(target.username);
 
   const [loadingInfo, setLoadingInfo] = useState(false);
-  const [resolvedUid, setResolvedUid] = useState<number | undefined>(
-    target.uid ?? cachedMeta?.uid,
+  const [lookupStatus, setLookupStatus] = useState<'loading' | 'found' | 'missing' | 'error'>(
+    target.verifyExists && !(target.uid ?? cachedMeta?.uid) ? 'loading' : 'found',
   );
+  const [resolvedUid, setResolvedUid] = useState<number | undefined>(target.uid ?? cachedMeta?.uid);
   const [tagLabel, setTagLabel] = useState(existingTag?.label ?? '');
   const [tagNote, setTagNote] = useState(existingTag?.note ?? '');
   const [tagColor, setTagColor] = useState<UserTagColorKey>(existingTag?.color ?? 'blue');
@@ -122,23 +131,46 @@ function MemberQuickCardSheet({
     let active = true;
     const knownUid = target.uid ?? cachedMeta?.uid;
     const isFresh = cachedMeta && Date.now() - cachedMeta.updatedAt < 10 * 60 * 1000;
-    if (isFresh && cachedMeta.rank !== undefined && cachedMeta.created !== undefined) {
+    if (
+      isFresh &&
+      cachedMeta.rank !== undefined &&
+      cachedMeta.created !== undefined &&
+      (!target.verifyExists || knownUid)
+    ) {
       return;
     }
 
     setLoadingInfo(true);
     (async () => {
       try {
-        if (knownUid && knownUid > 0) {
+        if (target.verifyExists && !knownUid) {
+          const results = await findMembers(target.username);
+          const match = results.find(
+            (item) => item.username.toLowerCase() === target.username.toLowerCase(),
+          );
+          if (!active) return;
+          if (!match || !match.uid) {
+            setLookupStatus('missing');
+            return;
+          }
+          setResolvedUid(match.uid);
+          setLookupStatus('found');
+          await fetchMemberProfileDetail(match.uid).catch(() => undefined);
+        } else if (knownUid && knownUid > 0) {
           const detail = await fetchMemberProfileDetail(knownUid);
-          if (active) setResolvedUid(detail.uid);
+          if (active) {
+            setResolvedUid(detail.uid);
+            if (target.verifyExists) setLookupStatus(detail.uid > 0 ? 'found' : 'missing');
+          }
         } else {
           const member = await members.get(target.username);
-          if (active && member.id > 0) {
-            setResolvedUid(member.id);
+          if (active) {
+            if (member.id > 0) setResolvedUid(member.id);
+            if (target.verifyExists) setLookupStatus(member.id > 0 ? 'found' : 'missing');
           }
         }
       } catch {
+        if (active && target.verifyExists) setLookupStatus('error');
         // 离线或受限时静默保留已有缓存展示
       } finally {
         if (active) {
@@ -150,7 +182,7 @@ function MemberQuickCardSheet({
     return () => {
       active = false;
     };
-  }, [cachedMeta, target.uid, target.username]);
+  }, [cachedMeta, target.uid, target.username, target.verifyExists]);
 
   const effectiveUid = resolvedUid ?? target.uid ?? cachedMeta?.uid;
   const avatarUri =
@@ -234,322 +266,351 @@ function MemberQuickCardSheet({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.sheetContent}
           >
-            {/* 1. 用户头部摘要 */}
-            <View style={styles.headerRow}>
-              <AvatarImage
-                uri={avatarUri}
-                style={[styles.avatar, { backgroundColor: colors.surface2 }]}
-                iconSize={22}
-              />
-              <View style={styles.headerMeta}>
-                <View style={styles.nameRow}>
-                  <Text
-                    style={[typography.navTitle, { color: colors.textPrimary }]}
-                    numberOfLines={1}
-                  >
-                    {target.username}
+            {lookupStatus !== 'found' ? (
+              <View style={{ paddingVertical: spacing.lg, alignItems: 'center' }}>
+                {lookupStatus === 'loading' ? (
+                  <ActivityIndicator color={colors.brand} />
+                ) : (
+                  <Text style={[typography.body, { color: colors.textSecondary }]}>
+                    {lookupStatus === 'missing'
+                      ? `未找到与 ${target.username} 匹配的用户。`
+                      : '查询用户失败，请稍后重试。'}
                   </Text>
-                  {target.isPro ? <ProBadge /> : null}
-                  <RoleBadges badges={target.badges} skipPro={Boolean(target.isPro)} />
+                )}
+                <Pressable
+                  onPress={onClose}
+                  style={{ padding: spacing.md }}
+                  accessibilityRole="button"
+                >
+                  <Text style={{ color: colors.brand }}>关闭</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+                {/* 1. 用户头部摘要 */}
+                <View style={styles.headerRow}>
+                  <AvatarImage
+                    uri={avatarUri}
+                    style={[styles.avatar, { backgroundColor: colors.surface2 }]}
+                    iconSize={22}
+                  />
+                  <View style={styles.headerMeta}>
+                    <View style={styles.nameRow}>
+                      <Text
+                        style={[typography.navTitle, { color: colors.textPrimary }]}
+                        numberOfLines={1}
+                      >
+                        {target.username}
+                      </Text>
+                      {target.isPro ? <ProBadge /> : null}
+                      <RoleBadges badges={target.badges} skipPro={Boolean(target.isPro)} />
+                    </View>
+                    <View style={styles.subMetaRow}>
+                      {effectiveUid ? (
+                        <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                          {`UID #${effectiveUid}`}
+                        </Text>
+                      ) : null}
+                      {joinDateText ? (
+                        <Text style={[typography.metadata, { color: colors.textTertiary }]}>
+                          {`${effectiveUid ? ' · ' : ''}${joinDateText} 加入`}
+                        </Text>
+                      ) : null}
+                      {loadingInfo ? (
+                        <ActivityIndicator
+                          size="small"
+                          color={colors.brand}
+                          style={{ marginLeft: 6, transform: [{ scale: 0.78 }] }}
+                        />
+                      ) : null}
+                    </View>
+                  </View>
+
+                  <Pressable
+                    hitSlop={10}
+                    onPress={onClose}
+                    style={({ pressed }) => [
+                      styles.closeBtn,
+                      { backgroundColor: colors.surface2, opacity: pressed ? 0.65 : 1 },
+                    ]}
+                  >
+                    <Ionicons name="close" size={17} color={colors.textSecondary} />
+                  </Pressable>
                 </View>
-                <View style={styles.subMetaRow}>
-                  {effectiveUid ? (
-                    <Text style={[typography.metadata, { color: colors.textSecondary }]}>
-                      {`UID #${effectiveUid}`}
+
+                {cachedMeta?.bio ? (
+                  <Text
+                    style={[typography.metadata, styles.bioText, { color: colors.textSecondary }]}
+                    numberOfLines={2}
+                  >
+                    {cachedMeta.bio}
+                  </Text>
+                ) : null}
+
+                {/* 2. 可信度核心指标卡（等级 / 注册天数 / 鸡腿 / 主题与回复） */}
+                <View
+                  style={[
+                    styles.statsGrid,
+                    { backgroundColor: colors.surface2, borderColor: colors.divider },
+                  ]}
+                >
+                  <View style={styles.statCell}>
+                    <Text style={[styles.statValue, { color: level?.color ?? colors.textPrimary }]}>
+                      {cachedMeta?.rank !== undefined ? `Lv.${cachedMeta.rank}` : '—'}
                     </Text>
-                  ) : null}
-                  {joinDateText ? (
-                    <Text style={[typography.metadata, { color: colors.textTertiary }]}>
-                      {`${effectiveUid ? ' · ' : ''}${joinDateText} 加入`}
-                    </Text>
-                  ) : null}
-                  {loadingInfo ? (
-                    <ActivityIndicator
-                      size="small"
-                      color={colors.brand}
-                      style={{ marginLeft: 6, transform: [{ scale: 0.78 }] }}
-                    />
-                  ) : null}
-                </View>
-              </View>
+                    <Text style={[styles.statLabel, { color: colors.textTertiary }]}>等级</Text>
+                  </View>
 
-              <Pressable
-                hitSlop={10}
-                onPress={onClose}
-                style={({ pressed }) => [
-                  styles.closeBtn,
-                  { backgroundColor: colors.surface2, opacity: pressed ? 0.65 : 1 },
-                ]}
-              >
-                <Ionicons name="close" size={17} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            {cachedMeta?.bio ? (
-              <Text
-                style={[typography.metadata, styles.bioText, { color: colors.textSecondary }]}
-                numberOfLines={2}
-              >
-                {cachedMeta.bio}
-              </Text>
-            ) : null}
-
-            {/* 2. 可信度核心指标卡（等级 / 注册天数 / 鸡腿 / 主题与回复） */}
-            <View
-              style={[
-                styles.statsGrid,
-                { backgroundColor: colors.surface2, borderColor: colors.divider },
-              ]}
-            >
-              <View style={styles.statCell}>
-                <Text style={[styles.statValue, { color: level?.color ?? colors.textPrimary }]}>
-                  {cachedMeta?.rank !== undefined ? `Lv.${cachedMeta.rank}` : '—'}
-                </Text>
-                <Text style={[styles.statLabel, { color: colors.textTertiary }]}>等级</Text>
-              </View>
-
-              <View style={[styles.statDivider, { backgroundColor: colors.divider }]} />
-
-              <View style={styles.statCell}>
-                <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                  {joinDaysText ?? '—'}
-                </Text>
-                <Text style={[styles.statLabel, { color: colors.textTertiary }]}>注册天数</Text>
-              </View>
-
-              <View style={[styles.statDivider, { backgroundColor: colors.divider }]} />
-
-              <View style={styles.statCell}>
-                <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                  {cachedMeta?.coin !== undefined ? String(cachedMeta.coin) : '—'}
-                </Text>
-                <Text style={[styles.statLabel, { color: colors.textTertiary }]}>鸡腿</Text>
-              </View>
-
-              {cachedMeta?.nPost !== undefined || cachedMeta?.nComment !== undefined ? (
-                <>
                   <View style={[styles.statDivider, { backgroundColor: colors.divider }]} />
+
                   <View style={styles.statCell}>
                     <Text style={[styles.statValue, { color: colors.textPrimary }]}>
-                      {`${cachedMeta?.nPost ?? 0}/${cachedMeta?.nComment ?? 0}`}
+                      {joinDaysText ?? '—'}
                     </Text>
-                    <Text style={[styles.statLabel, { color: colors.textTertiary }]}>帖/评</Text>
+                    <Text style={[styles.statLabel, { color: colors.textTertiary }]}>注册天数</Text>
                   </View>
-                </>
-              ) : null}
-            </View>
 
-            {/* 3. 本地自定义标签与备注区域 */}
-            <View
-              style={[
-                styles.tagSection,
-                { backgroundColor: colors.surface2, borderColor: colors.divider },
-              ]}
-            >
-              <Pressable
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  setEditorExpanded((prev) => !prev);
-                }}
-                style={styles.tagHeaderRow}
-              >
-                <View style={styles.tagHeaderLeft}>
-                  <Ionicons name="pricetag-outline" size={15} color={activeColorHex} />
-                  <Text style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}>
-                    本地用户标签
-                  </Text>
-                  {existingTag ? (
-                    <View
-                      style={[
-                        styles.inlineTagPreview,
-                        {
-                          backgroundColor: `${activeColorHex}20`,
-                          borderColor: `${activeColorHex}50`,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.inlineTagPreviewText, { color: activeColorHex }]}>
-                        {existingTag.label}
-                      </Text>
-                    </View>
+                  <View style={[styles.statDivider, { backgroundColor: colors.divider }]} />
+
+                  <View style={styles.statCell}>
+                    <Text style={[styles.statValue, { color: colors.textPrimary }]}>
+                      {cachedMeta?.coin !== undefined ? String(cachedMeta.coin) : '—'}
+                    </Text>
+                    <Text style={[styles.statLabel, { color: colors.textTertiary }]}>鸡腿</Text>
+                  </View>
+
+                  {cachedMeta?.nPost !== undefined || cachedMeta?.nComment !== undefined ? (
+                    <>
+                      <View style={[styles.statDivider, { backgroundColor: colors.divider }]} />
+                      <View style={styles.statCell}>
+                        <Text style={[styles.statValue, { color: colors.textPrimary }]}>
+                          {`${cachedMeta?.nPost ?? 0}/${cachedMeta?.nComment ?? 0}`}
+                        </Text>
+                        <Text style={[styles.statLabel, { color: colors.textTertiary }]}>
+                          帖/评
+                        </Text>
+                      </View>
+                    </>
                   ) : null}
                 </View>
-                <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
-                  {editorExpanded ? '收起' : existingTag ? '编辑' : '添加备注'}
-                </Text>
-              </Pressable>
 
-              {!editorExpanded && existingTag?.note ? (
-                <Text
-                  style={[typography.metadata, { color: colors.textSecondary, marginTop: 4 }]}
-                  numberOfLines={3}
+                {/* 3. 本地自定义标签与备注区域 */}
+                <View
+                  style={[
+                    styles.tagSection,
+                    { backgroundColor: colors.surface2, borderColor: colors.divider },
+                  ]}
                 >
-                  {`备注：${existingTag.note}`}
-                </Text>
-              ) : null}
-
-              {editorExpanded ? (
-                <View style={styles.tagEditorBody}>
-                  {/* 快捷预设模板 */}
-                  <View style={styles.quickPresetWrap}>
-                    {USER_TAG_QUICK_TEMPLATES.map((tpl) => {
-                      const preset = getUserTagColorPreset(tpl.color);
-                      const hex = colors.isDark ? preset.darkHex : preset.hex;
-                      const selected = tagLabel.trim() === tpl.label && tagColor === tpl.color;
-                      return (
-                        <Pressable
-                          key={tpl.label}
-                          onPress={() => {
-                            void Haptics.selectionAsync();
-                            setTagLabel(tpl.label);
-                            setTagColor(tpl.color);
-                          }}
+                  <Pressable
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      setEditorExpanded((prev) => !prev);
+                    }}
+                    style={styles.tagHeaderRow}
+                  >
+                    <View style={styles.tagHeaderLeft}>
+                      <Ionicons name="pricetag-outline" size={15} color={activeColorHex} />
+                      <Text
+                        style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}
+                      >
+                        本地用户标签
+                      </Text>
+                      {existingTag ? (
+                        <View
                           style={[
-                            styles.quickPresetChip,
+                            styles.inlineTagPreview,
                             {
-                              backgroundColor: selected ? `${hex}28` : colors.card,
-                              borderColor: selected ? hex : colors.divider,
+                              backgroundColor: `${activeColorHex}20`,
+                              borderColor: `${activeColorHex}50`,
                             },
                           ]}
                         >
-                          <Text
-                            style={[
-                              styles.quickPresetText,
-                              { color: selected ? hex : colors.textSecondary },
-                            ]}
-                          >
-                            {tpl.label}
+                          <Text style={[styles.inlineTagPreviewText, { color: activeColorHex }]}>
+                            {existingTag.label}
                           </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-
-                  <TextInput
-                    value={tagLabel}
-                    onChangeText={setTagLabel}
-                    placeholder="输入简短标签（最多 16 字，显示在楼层昵称旁）"
-                    placeholderTextColor={colors.textTertiary}
-                    maxLength={16}
-                    returnKeyType="done"
-                    style={[
-                      styles.tagInput,
-                      {
-                        backgroundColor: colors.card,
-                        borderColor: colors.divider,
-                        color: colors.textPrimary,
-                      },
-                    ]}
-                  />
-
-                  <TextInput
-                    value={tagNote}
-                    onChangeText={setTagNote}
-                    placeholder="补充私密备注说明（选填，仅自己在此卡片可见）"
-                    placeholderTextColor={colors.textTertiary}
-                    maxLength={120}
-                    style={[
-                      styles.tagInput,
-                      {
-                        backgroundColor: colors.card,
-                        borderColor: colors.divider,
-                        color: colors.textPrimary,
-                      },
-                    ]}
-                  />
-
-                  {/* 6 色圆点选择器 + 保存/清除 */}
-                  <View style={styles.colorAndSaveRow}>
-                    <View style={styles.colorDotsRow}>
-                      {USER_TAG_COLOR_PRESETS.map((preset) => {
-                        const dotHex = colors.isDark ? preset.darkHex : preset.hex;
-                        const active = tagColor === preset.key;
-                        return (
-                          <Pressable
-                            key={preset.key}
-                            hitSlop={6}
-                            accessibilityLabel={preset.label}
-                            onPress={() => {
-                              void Haptics.selectionAsync();
-                              setTagColor(preset.key);
-                            }}
-                            style={[
-                              styles.colorDotOuter,
-                              active && { borderColor: dotHex, borderWidth: 2 },
-                            ]}
-                          >
-                            <View style={[styles.colorDotInner, { backgroundColor: dotHex }]} />
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-
-                    <View style={styles.saveActionsRow}>
-                      {existingTag ? (
-                        <Pressable
-                          onPress={handleRemoveTag}
-                          style={({ pressed }) => [
-                            styles.clearTagBtn,
-                            { opacity: pressed ? 0.6 : 1 },
-                          ]}
-                        >
-                          <Text style={[typography.metadata, { color: colors.alert }]}>清除</Text>
-                        </Pressable>
+                        </View>
                       ) : null}
+                    </View>
+                    <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
+                      {editorExpanded ? '收起' : existingTag ? '编辑' : '添加备注'}
+                    </Text>
+                  </Pressable>
 
-                      <Pressable
-                        onPress={handleSaveTag}
-                        style={({ pressed }) => [
-                          styles.saveTagBtn,
+                  {!editorExpanded && existingTag?.note ? (
+                    <Text
+                      style={[typography.metadata, { color: colors.textSecondary, marginTop: 4 }]}
+                      numberOfLines={3}
+                    >
+                      {`备注：${existingTag.note}`}
+                    </Text>
+                  ) : null}
+
+                  {editorExpanded ? (
+                    <View style={styles.tagEditorBody}>
+                      {/* 快捷预设模板 */}
+                      <View style={styles.quickPresetWrap}>
+                        {USER_TAG_QUICK_TEMPLATES.map((tpl) => {
+                          const preset = getUserTagColorPreset(tpl.color);
+                          const hex = colors.isDark ? preset.darkHex : preset.hex;
+                          const selected = tagLabel.trim() === tpl.label && tagColor === tpl.color;
+                          return (
+                            <Pressable
+                              key={tpl.label}
+                              onPress={() => {
+                                void Haptics.selectionAsync();
+                                setTagLabel(tpl.label);
+                                setTagColor(tpl.color);
+                              }}
+                              style={[
+                                styles.quickPresetChip,
+                                {
+                                  backgroundColor: selected ? `${hex}28` : colors.card,
+                                  borderColor: selected ? hex : colors.divider,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.quickPresetText,
+                                  { color: selected ? hex : colors.textSecondary },
+                                ]}
+                              >
+                                {tpl.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+
+                      <TextInput
+                        value={tagLabel}
+                        onChangeText={setTagLabel}
+                        placeholder="输入简短标签（最多 16 字，显示在楼层昵称旁）"
+                        placeholderTextColor={colors.textTertiary}
+                        maxLength={16}
+                        returnKeyType="done"
+                        style={[
+                          styles.tagInput,
                           {
-                            backgroundColor: colors.brand,
-                            opacity: pressed ? 0.78 : 1,
+                            backgroundColor: colors.card,
+                            borderColor: colors.divider,
+                            color: colors.textPrimary,
                           },
                         ]}
-                      >
-                        <Text style={styles.saveTagBtnText}>保存</Text>
-                      </Pressable>
+                      />
+
+                      <TextInput
+                        value={tagNote}
+                        onChangeText={setTagNote}
+                        placeholder="补充私密备注说明（选填，仅自己在此卡片可见）"
+                        placeholderTextColor={colors.textTertiary}
+                        maxLength={120}
+                        style={[
+                          styles.tagInput,
+                          {
+                            backgroundColor: colors.card,
+                            borderColor: colors.divider,
+                            color: colors.textPrimary,
+                          },
+                        ]}
+                      />
+
+                      {/* 6 色圆点选择器 + 保存/清除 */}
+                      <View style={styles.colorAndSaveRow}>
+                        <View style={styles.colorDotsRow}>
+                          {USER_TAG_COLOR_PRESETS.map((preset) => {
+                            const dotHex = colors.isDark ? preset.darkHex : preset.hex;
+                            const active = tagColor === preset.key;
+                            return (
+                              <Pressable
+                                key={preset.key}
+                                hitSlop={6}
+                                accessibilityLabel={preset.label}
+                                onPress={() => {
+                                  void Haptics.selectionAsync();
+                                  setTagColor(preset.key);
+                                }}
+                                style={[
+                                  styles.colorDotOuter,
+                                  active && { borderColor: dotHex, borderWidth: 2 },
+                                ]}
+                              >
+                                <View style={[styles.colorDotInner, { backgroundColor: dotHex }]} />
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+
+                        <View style={styles.saveActionsRow}>
+                          {existingTag ? (
+                            <Pressable
+                              onPress={handleRemoveTag}
+                              style={({ pressed }) => [
+                                styles.clearTagBtn,
+                                { opacity: pressed ? 0.6 : 1 },
+                              ]}
+                            >
+                              <Text style={[typography.metadata, { color: colors.alert }]}>
+                                清除
+                              </Text>
+                            </Pressable>
+                          ) : null}
+
+                          <Pressable
+                            onPress={handleSaveTag}
+                            style={({ pressed }) => [
+                              styles.saveTagBtn,
+                              {
+                                backgroundColor: colors.brand,
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            <Text style={styles.saveTagBtnText}>保存</Text>
+                          </Pressable>
+                        </View>
+                      </View>
                     </View>
-                  </View>
+                  ) : null}
                 </View>
-              ) : null}
-            </View>
 
-            {/* 4. 底部跳转操作栏 */}
-            <View style={styles.bottomActionsRow}>
-              <Pressable
-                onPress={handleOpenFullProfile}
-                style={({ pressed }) => [
-                  styles.primaryActionBtn,
-                  {
-                    backgroundColor: colors.brand,
-                    opacity: pressed ? 0.82 : 1,
-                  },
-                ]}
-              >
-                <Ionicons name="person-outline" size={16} color="#FFFFFF" />
-                <Text style={styles.primaryActionText}>查看完整个人主页</Text>
-              </Pressable>
+                {/* 4. 底部跳转操作栏 */}
+                <View style={styles.bottomActionsRow}>
+                  <Pressable
+                    onPress={handleOpenFullProfile}
+                    style={({ pressed }) => [
+                      styles.primaryActionBtn,
+                      {
+                        backgroundColor: colors.brand,
+                        opacity: pressed ? 0.82 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="person-outline" size={16} color="#FFFFFF" />
+                    <Text style={styles.primaryActionText}>查看完整个人主页</Text>
+                  </Pressable>
 
-              {isAuthenticated && effectiveUid && !isSelf ? (
-                <Pressable
-                  onPress={handleOpenDirectMessage}
-                  style={({ pressed }) => [
-                    styles.secondaryActionBtn,
-                    {
-                      backgroundColor: colors.surface2,
-                      borderColor: colors.divider,
-                      opacity: pressed ? 0.72 : 1,
-                    },
-                  ]}
-                >
-                  <Ionicons name="paper-plane-outline" size={16} color={colors.textPrimary} />
-                  <Text style={[styles.secondaryActionText, { color: colors.textPrimary }]}>
-                    私信
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+                  {isAuthenticated && effectiveUid && !isSelf ? (
+                    <Pressable
+                      onPress={handleOpenDirectMessage}
+                      style={({ pressed }) => [
+                        styles.secondaryActionBtn,
+                        {
+                          backgroundColor: colors.surface2,
+                          borderColor: colors.divider,
+                          opacity: pressed ? 0.72 : 1,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="paper-plane-outline" size={16} color={colors.textPrimary} />
+                      <Text style={[styles.secondaryActionText, { color: colors.textPrimary }]}>
+                        私信
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </>
+            )}
           </ScrollView>
         </View>
       </KeyboardAvoidingView>

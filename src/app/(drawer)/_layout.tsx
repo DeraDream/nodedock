@@ -7,6 +7,7 @@ import { AppDrawerContent } from '@/components/AppDrawerContent';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { configureDrawerGesture, DrawerPanContext, type DrawerPanRef } from '@/utils/drawerGesture';
 import { onDrawerGestureEnd, onDrawerGestureStart } from '@/utils/drawerGestureGuard';
+import { notifyDrawerClosed } from '@/utils/drawerTransition';
 import { SWIPE_EDGE_WIDTH, SWIPE_MIN_DISTANCE, type SwipeStart } from '@/utils/drawerSwipe';
 
 const TOP_LEVEL_TAB_PATHS = new Set(['/', '/nodes', '/notifications', '/me', '/search']);
@@ -27,7 +28,10 @@ export default function DrawerLayout() {
           gestureEnd: () => onDrawerGestureEnd(),
           gestureCancel: () => onDrawerGestureEnd(),
           transitionStart: () => onDrawerGestureStart(),
-          transitionEnd: () => onDrawerGestureEnd(),
+          transitionEnd: (event) => {
+            onDrawerGestureEnd();
+            if (event.data.closing) notifyDrawerClosed();
+          },
         }}
         screenOptions={{
           headerShown: false,

@@ -31,6 +31,13 @@ import {
 import { ImageGalleryModal } from '@/components/rich-content/ImageGalleryModal';
 import { openRichContentLink } from '@/components/rich-content/linkHandler';
 import { NativeMediaContextMenu } from '@/components/rich-content/NativeMediaContextMenu';
+import {
+  linkifyMentions,
+  mentionFromUrl,
+  openMention,
+  showMentionActions,
+  showRegularLinkActions,
+} from '@/components/rich-content/mentions';
 import { StardustCard } from '@/components/rich-content/StardustCard';
 import { VoteCard } from '@/components/rich-content/VoteCard';
 import {
@@ -436,7 +443,10 @@ function resolveVideoCandidate(raw: string): string {
   return trimmed;
 }
 
-function extractDirectVideoUris(content?: string | null, contentRendered?: string | null): string[] {
+function extractDirectVideoUris(
+  content?: string | null,
+  contentRendered?: string | null,
+): string[] {
   const combined = `${content ?? ''}\n${contentRendered ?? ''}`;
   if (!combined.trim()) return [];
   const out: string[] = [];
@@ -467,8 +477,7 @@ function extractDirectVideoUris(content?: string | null, contentRendered?: strin
     while ((sm = HTML_VIDEO_SOURCE_SRC_REGEX.exec(inner)) !== null) {
       if (sm[1]) sources.push(sm[1]);
     }
-    const preferred =
-      sources.find((u) => /\.(?:mp4|mov|m4v)(?:[?#]|$)/i.test(u)) ?? sources[0];
+    const preferred = sources.find((u) => /\.(?:mp4|mov|m4v)(?:[?#]|$)/i.test(u)) ?? sources[0];
     if (preferred) {
       pushUri(preferred);
     }
@@ -526,7 +535,10 @@ function InlineVideoAttachmentCard({ uri }: { uri: string }) {
           <Ionicons name="play" size={16} color="#FFFFFF" />
         </View>
         <View style={styles.videoMeta}>
-          <Text style={[typography.body, styles.videoTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+          <Text
+            style={[typography.body, styles.videoTitle, { color: colors.textPrimary }]}
+            numberOfLines={1}
+          >
             {fileName}
           </Text>
           <Text style={[typography.metadata, { color: colors.textSecondary }]} numberOfLines={1}>
@@ -707,7 +719,7 @@ function MarkdownSegment({
   return (
     <EnrichedMarkdownText
       flavor="github"
-      markdown={markdown}
+      markdown={linkifyMentions(markdown)}
       markdownStyle={markdownStyle}
       imageRequestHeaders={inlineImageHeaders}
       selectable
@@ -715,7 +727,16 @@ function MarkdownSegment({
       selectionMenuConfig={RICH_SELECTION_MENU_CONFIG}
       allowTrailingMargin={false}
       md4cFlags={MD4C_FLAGS}
-      onLinkPress={({ url }) => openRichContentLink(url)}
+      onLinkPress={({ url }) => {
+        const mention = mentionFromUrl(url);
+        if (mention) openMention(mention);
+        else openRichContentLink(url);
+      }}
+      onLinkLongPress={({ url }) => {
+        const mention = mentionFromUrl(url);
+        if (mention) showMentionActions(mention);
+        else showRegularLinkActions(url);
+      }}
       onImagePress={({ url }) => onImagePress(url)}
       renderers={hasImages ? renderers : undefined}
     />
@@ -1174,7 +1195,10 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
           );
         }
         return (
-          <View key={block.id} style={preparedBlocks.length > 1 ? styles.markdownBlockWrap : undefined}>
+          <View
+            key={block.id}
+            style={preparedBlocks.length > 1 ? styles.markdownBlockWrap : undefined}
+          >
             <MarkdownSegment
               markdown={block.markdown}
               hasImages={block.hasImages}

@@ -5,7 +5,7 @@ import {
   getDrawerStatusFromState,
   type DrawerContentComponentProps,
 } from 'expo-router/drawer';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -31,6 +31,7 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { toastError, toastSuccess } from '@/utils/toast';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
+import { onDrawerClosed } from '@/utils/drawerTransition';
 import { syncDailyCheckinWidget } from '@/widgets';
 
 export function AppDrawerContent(props: DrawerContentComponentProps) {
@@ -56,6 +57,9 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
 
   const [showAccountSheet, setShowAccountSheet] = useState(false);
   const [showAppearanceSheet, setShowAppearanceSheet] = useState(false);
+  const pendingDrawerAction = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => pendingDrawerAction.current?.(), []);
 
   const insets = useSafeAreaInsets();
 
@@ -86,8 +90,29 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
   }, [hasWebSession, checkinStatus, myBalance, webSession?.username, displayAvatar]);
 
   const closeAndRun = (action: () => void) => {
+    // A second tap must not queue another navigation while the drawer is closing.
+    if (pendingDrawerAction.current) return;
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const cleanup = () => {
+      unsubscribe();
+      clearTimeout(timer);
+      pendingDrawerAction.current = null;
+    };
+    const run = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      action();
+    };
+    const unsubscribe = onDrawerClosed(run);
+    pendingDrawerAction.current = () => {
+      finished = true;
+      cleanup();
+    };
+    // Fallback for platforms or interrupted transitions that do not emit transitionEnd.
+    timer = setTimeout(run, 1200);
     props.navigation.closeDrawer();
-    setTimeout(action, 90);
   };
 
   const performCheckin = async () => {

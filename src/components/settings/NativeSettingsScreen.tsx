@@ -115,7 +115,6 @@ import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
 import { TELEGRAM_CLIENTS } from '@/utils/telegramLinks';
-import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -223,7 +222,6 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     setRandomMode: setAutoCheckinRandomMode,
   } = useAutoCheckinPreference();
 
-  const [cacheSizeLabel, setCacheSizeLabel] = useState('计算中...');
   const [currentAppIcon, setCurrentAppIcon] = useState(() => getCurrentAppIconAsset());
   const [bgNotifyEnabled, setBgNotifyEnabled] = useState(false);
   const keywordAlerts = useKeywordAlertSettings();
@@ -242,7 +240,6 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
 
   useFocusEffect(
     useCallback(() => {
-      setCacheSizeLabel(formatBytes(inspectAppStorage(queryClient).clearableBytes));
       setCurrentAppIcon(getCurrentAppIconAsset());
       void getBackgroundNotificationsEnabled().then(setBgNotifyEnabled);
       if (launchAnimSupported) {
@@ -251,7 +248,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
       if (seekMail.supported) {
         void refreshSeekMailEntryState();
       }
-    }, [launchAnimSupported, queryClient, seekMail.supported]),
+    }, [launchAnimSupported, seekMail.supported]),
   );
 
   useFocusEffect(
@@ -1176,7 +1173,6 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
               title="清理缓存"
               systemName="internaldrive.fill"
               color="gray"
-              value={cacheSizeLabel}
               onPress={() => router.push('/storage')}
             />
           </Section>
