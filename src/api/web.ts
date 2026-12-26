@@ -39,6 +39,7 @@ import {
   type ParsedNodeSeekPostPage,
 } from '@/api/parsers';
 import { parseMemberProfileDetail } from '@/utils/accountParsers';
+import { summarizeMessageImages } from '@/utils/messageImages';
 import { recordCachedMemberMeta } from '@/store/memberMetaCache';
 import type {
   EditReplyParams,
@@ -1652,7 +1653,9 @@ export const web = {
         const created = parseIsoOrDateToUnixSeconds(m.created_at);
         // 自己发出的最后一条私信在对方未读时 viewed 也是 0，只有对方发给我的才算我的未读私信
         const isUnread = !isSentByMe && Number(m.viewed) === 0;
-        const cleanPreview = stripHtml(m.content ?? '').replace(/\s+/g, ' ').trim();
+        const cleanPreview = stripHtml(summarizeMessageImages(m.content ?? ''))
+          .replace(/\s+/g, ' ')
+          .trim();
 
         items.push({
           id: Number(m.max_id) + 200_000_000,

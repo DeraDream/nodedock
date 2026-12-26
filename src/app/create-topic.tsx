@@ -1,11 +1,12 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -32,6 +33,7 @@ import type { MarkdownFormatAction } from '@/components/MarkdownToolbar.types';
 import { NodePickerSheet } from '@/components/NodePickerSheet';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { SafeScreen } from '@/components/SafeScreen';
+import { TopicDraftPreview } from '@/components/TopicDraftPreview';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
 import { prewarmNodeSeekActionPage } from '@/services/nodeseekWebActionBridge';
 import { useAuth } from '@/store/AuthProvider';
@@ -109,6 +111,7 @@ export default function CreateTopicScreen() {
   const [linkInitialLabel, setLinkInitialLabel] = useState('');
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [historyFlags, setHistoryFlags] = useState({ canUndo: false, canRedo: false });
 
   const { data: allNodes = [] } = useAllNodes();
@@ -391,7 +394,30 @@ export default function CreateTopicScreen() {
   const hasUnsavedDraft = title.trim().length > 0 || content.trim().length > 0;
 
   const canSubmit =
-    hasWebSession && title.trim().length > 0 && Boolean(selectedNode?.name) && !isPublishing;
+    hasWebSession &&
+    title.trim().length > 0 &&
+    Boolean(selectedNode?.name) &&
+    !isUploadingImage &&
+    !isPublishing;
+
+  const canPreview = hasUnsavedDraft && !isPublishing && !isUploadingImage;
+  const openPreview = () => {
+    if (!canPreview) return;
+    Keyboard.dismiss();
+    setStickerPanelOpen(false);
+    setPreviewing(true);
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!previewing || Platform.OS !== 'android') return;
+      const back = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!submittingRef.current) setPreviewing(false);
+        return true;
+      });
+      return () => back.remove();
+    }, [previewing]),
+  );
 
   const handleClose = () => {
     if (submittingRef.current || isPublishing) return;
@@ -462,7 +488,7 @@ export default function CreateTopicScreen() {
   };
 
   const handleSubmit = async () => {
-    if (submittingRef.current || isPublishing) return;
+    if (submittingRef.current || isPublishing || isUploadingImage) return;
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
       Alert.alert('提示', '请输入主题标题');
@@ -526,27 +552,82 @@ export default function CreateTopicScreen() {
   return (
     <SafeScreen>
       <Stack.Screen
-        options={{ title: '发布新主题', gestureEnabled: !hasUnsavedDraft && !isPublishing }}
+        options={{
+          title: previewing ? '主题预览' : '发布新主题',
+          gestureEnabled: !previewing && !hasUnsavedDraft && !isPublishing,
+          ...(Platform.OS !== 'ios' && {
+            headerBackVisible: !previewing,
+            headerLeft: previewing
+              ? () => (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="返回编辑"
+                    disabled={isPublishing}
+                    onPress={() => setPreviewing(false)}
+                    style={styles.headerButton}
+                  >
+                    <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
+                  </Pressable>
+                )
+              : undefined,
+            headerRight: () => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={previewing ? '发布主题' : '预览主题'}
+                disabled={previewing ? !canSubmit : !canPreview}
+                onPress={previewing ? handleSubmit : openPreview}
+                style={styles.headerButton}
+              >
+                <Ionicons
+                  name={previewing ? 'paper-plane' : 'eye-outline'}
+                  size={22}
+                  color={(previewing ? canSubmit : canPreview) ? colors.brand : colors.textTertiary}
+                />
+              </Pressable>
+            ),
+          }),
+        }}
       />
       {Platform.OS === 'ios' ? (
         <Stack.Toolbar placement="left">
-          <Stack.Toolbar.Button icon="xmark" disabled={isPublishing} onPress={handleClose}>
-            取消
+          <Stack.Toolbar.Button
+            icon={previewing ? 'chevron.left' : 'xmark'}
+            accessibilityLabel={previewing ? '返回编辑' : '取消'}
+            disabled={isPublishing}
+            onPress={previewing ? () => setPreviewing(false) : handleClose}
+          >
+            {previewing ? '返回编辑' : '取消'}
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon="paperplane.fill"
-          disabled={!canSubmit}
-          onPress={() => void handleSubmit()}
-        >
-          {isPublishing ? '发布中' : '发布'}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      {Platform.OS === 'ios' ? (
+        <Stack.Toolbar placement="right">
+          {!previewing ? (
+            <Stack.Toolbar.Button
+              icon="eye"
+              accessibilityLabel="预览主题"
+              disabled={!canPreview}
+              onPress={openPreview}
+            >
+              预览
+            </Stack.Toolbar.Button>
+          ) : null}
+          <Stack.Toolbar.Button
+            icon="paperplane.fill"
+            disabled={!canSubmit}
+            onPress={() => void handleSubmit()}
+          >
+            {isPublishing ? '发布中' : '发布'}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
 
+      {/* 保留编辑器实例，避免切换预览时丢失选区、滚动位置和撤销历史。 */}
       <KeyboardAvoidingView
         style={styles.flex}
+        pointerEvents={previewing ? 'none' : 'auto'}
+        accessibilityElementsHidden={previewing}
+        importantForAccessibility={previewing ? 'no-hide-descendants' : 'auto'}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 92 : 0}
       >
@@ -822,7 +903,7 @@ export default function CreateTopicScreen() {
             onClose={() => setStickerPanelOpen(false)}
             bottomInset={Math.max(insets.bottom, 8)}
           />
-        ) : Platform.OS !== 'ios' && syntax === 'markdown' ? (
+        ) : !previewing && Platform.OS !== 'ios' && syntax === 'markdown' ? (
           <MarkdownToolbar
             onAction={handleMarkdownAction}
             onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUploadImage() : undefined}
@@ -859,7 +940,16 @@ export default function CreateTopicScreen() {
         />
       </KeyboardAvoidingView>
 
-      {Platform.OS === 'ios' && syntax === 'markdown' && !stickerPanelOpen ? (
+      {previewing ? (
+        <TopicDraftPreview
+          title={title}
+          content={content}
+          nodeTitle={selectedNode.title}
+          syntax={syntax}
+        />
+      ) : null}
+
+      {!previewing && Platform.OS === 'ios' && syntax === 'markdown' && !stickerPanelOpen ? (
         <MarkdownToolbar
           onAction={handleMarkdownAction}
           onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUploadImage() : undefined}
@@ -931,6 +1021,12 @@ export default function CreateTopicScreen() {
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
+  },
+  headerButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scrollContent: {
     padding: spacing.lg,

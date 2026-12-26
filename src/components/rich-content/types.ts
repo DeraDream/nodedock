@@ -1,6 +1,8 @@
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 
 export interface RichContentProps {
+  /** 草稿预览不挂载需要真实帖子上下文的投票、收款卡片。 */
+  preview?: boolean;
   content?: string | null;
   contentRendered?: string | null;
   style?: StyleProp<ViewStyle>;

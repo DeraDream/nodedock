@@ -214,20 +214,35 @@ export function RichContent(props: RichContentProps) {
           contentRendered={strippedContentRendered}
         />
       ) : null}
-      {stardustReceipts.map((receipt, index) => (
-        <StardustCard
-          key={receipt.key}
-          receipt={receipt}
-          topicId={props.topicId}
-          floor={props.floor}
-          commentsPerPage={props.commentsPerPage}
-          compactTop={!hasRemainingBody && index === 0}
-        />
-      ))}
-      {voteIds.map((id) => (
-        <VoteCard key={id} voteId={id} topicId={props.topicId} />
-      ))}
+      {props.preview ? (
+        <DraftCardHint vote={voteIds.length > 0} stardust={stardustReceipts.length > 0} />
+      ) : (
+        <>
+          {stardustReceipts.map((receipt, index) => (
+            <StardustCard
+              key={receipt.key}
+              receipt={receipt}
+              topicId={props.topicId}
+              floor={props.floor}
+              commentsPerPage={props.commentsPerPage}
+              compactTop={!hasRemainingBody && index === 0}
+            />
+          ))}
+          {voteIds.map((id) => (
+            <VoteCard key={id} voteId={id} topicId={props.topicId} />
+          ))}
+        </>
+      )}
     </View>
+  );
+}
+
+function DraftCardHint({ vote, stardust }: { vote: boolean; stardust: boolean }) {
+  const { colors, typography } = useAppTheme();
+  return (
+    <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+      {[vote && '投票', stardust && '星辰收款'].filter(Boolean).join('、')}卡片以发布后显示为准
+    </Text>
   );
 }
 

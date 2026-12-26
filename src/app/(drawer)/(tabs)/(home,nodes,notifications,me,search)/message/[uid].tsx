@@ -1,9 +1,11 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
+import type { ImagePickerAsset } from 'expo-image-picker';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Keyboard,
   Pressable,
@@ -15,18 +17,28 @@ import {
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useMessageThread, useSendMessage, NodeSeekApiError, type PrivateMessage } from '@/api';
+import {
+  ENABLE_IMAGE_UPLOAD,
+  useMessageThread,
+  useSendMessage,
+  NodeSeekApiError,
+  type PrivateMessage,
+} from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { EmptyState } from '@/components/EmptyState';
+import { MessageImageTray } from '@/components/MessageImageTray';
 import {
   NODESEEK_STICKER_PANEL_BODY_HEIGHT,
   NodeSeekStickerPanel,
 } from '@/components/NodeSeekStickerPanel';
 import { RichContent } from '@/components/RichContent';
 import { SafeScreen } from '@/components/SafeScreen';
+import { pickImages, uploadImageToNodeImage } from '@/services/nodeImageUpload';
 import { useAuth } from '@/store/AuthProvider';
+import { useNodeImageConfig } from '@/store/NodeImageProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
+import { MESSAGE_IMAGE_LIMIT, prepareImageMessage } from '@/utils/messageImages';
 import {
   insertNodeSeekStickerToken,
   type NodeSeekStickerItem,
@@ -77,6 +89,7 @@ function MessageBubble({
     <View
       style={[
         styles.bubble,
+        /<img\b|!\[[^\]\n]*\]\(/i.test(message.content) && styles.imageBubble,
         message.isMine
           ? [styles.bubbleMine, { backgroundColor: `${colors.brand}24` }]
           : [styles.bubbleTheirs, { backgroundColor: colors.card }],
@@ -94,7 +107,11 @@ function MessageBubble({
     return (
       <View style={[styles.messageRow, styles.messageRowMine]}>
         {message.pending ? (
-          <ActivityIndicator size="small" color={colors.textTertiary} style={styles.pendingSpinner} />
+          <ActivityIndicator
+            size="small"
+            color={colors.textTertiary}
+            style={styles.pendingSpinner}
+          />
         ) : null}
         {bubble}
       </View>
@@ -116,11 +133,29 @@ function MessageBubble({
 }
 
 export default function MessageThreadScreen() {
-  const { colors } = useAppTheme();
-  const { hasWebSession } = useAuth();
-  const insets = useSafeAreaInsets();
+  const { accountKey } = useAuth();
   const params = useLocalSearchParams<{ uid?: string; name?: string }>();
   const peerUid = Number(params.uid) || 0;
+  return <MessageThread key={`${accountKey}:${peerUid}`} peerUid={peerUid} name={params.name} />;
+}
+
+function MessageThread({ peerUid, name }: { peerUid: number; name?: string }) {
+  const { colors } = useAppTheme();
+  const { hasWebSession } = useAuth();
+  const { apiKey, isConfigured } = useNodeImageConfig();
+  const insets = useSafeAreaInsets();
+  const [assets, setAssets] = useState<ImagePickerAsset[]>([]);
+  const [sending, setSending] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const uploaded = useRef(new Map<ImagePickerAsset, string>());
+  const locked = useRef(false);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = hasWebSession;
+    return () => {
+      active.current = false;
+    };
+  }, [hasWebSession]);
 
   const { data, isLoading, error, refetch, isRefetching } = useMessageThread(peerUid);
   const sendMutation = useSendMessage(peerUid);
@@ -130,7 +165,7 @@ export default function MessageThreadScreen() {
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const selectionRef = useRef<TextSelectionRange | null>(null);
 
-  const peerName = data?.peer.username || params.name || `用户 ${peerUid}`;
+  const peerName = data?.peer.username || name || `用户 ${peerUid}`;
   const peerAvatar = data?.peer.avatar;
 
   // 倒序 FlatList：最新消息贴底，键盘弹出 / 新消息无需手动滚动
@@ -162,16 +197,58 @@ export default function MessageThreadScreen() {
     router.push({ pathname: '/member/[username]', params: { username: peerName } });
   }, [peerName]);
 
-  const handleSend = useCallback(async () => {
-    const content = draft.trim();
-    if (!content || sendMutation.isPending) return;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setDraft('');
-    selectionRef.current = null;
+  const checkImageConfig = () => {
+    if (isConfigured) return true;
+    Alert.alert('未配置 NodeImage 图床', '请先授权 NodeImage，图片会在点击发送后上传。', [
+      { text: '取消', style: 'cancel' },
+      { text: '去授权', onPress: () => router.push('/nodeimage-config') },
+    ]);
+    return false;
+  };
+
+  const handlePickImages = async () => {
+    if (locked.current || assets.length >= MESSAGE_IMAGE_LIMIT || !checkImageConfig()) return;
+    locked.current = true;
+    Keyboard.dismiss();
+    setStickerPanelOpen(false);
     try {
-      await sendMutation.mutateAsync(content);
+      const picked = await pickImages(MESSAGE_IMAGE_LIMIT - assets.length, '选择私信图片');
+      if (active.current && picked.length) setAssets((prev) => [...prev, ...picked]);
     } catch (err) {
-      setDraft(content);
+      if (active.current) toastError('选择图片失败', err instanceof Error ? err.message : '请重试');
+    } finally {
+      locked.current = false;
+    }
+  };
+
+  const canSend = peerUid > 0 && Boolean(draft.trim() || assets.length) && !sending;
+  const handleSend = async () => {
+    if (!canSend || locked.current || (assets.length && !checkImageConfig())) return;
+    locked.current = true;
+    setSending(true);
+    setStickerPanelOpen(false);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    try {
+      const content = await prepareImageMessage(
+        assets,
+        draft,
+        uploaded.current,
+        async (asset, index) => {
+          if (!active.current) throw new Error('会话已关闭');
+          setProgress(index + 1);
+          const result = await uploadImageToNodeImage(asset, apiKey);
+          return result.markdownText;
+        },
+      );
+      if (!active.current) return;
+      setProgress(0);
+      await sendMutation.mutateAsync(content);
+      uploaded.current.clear();
+      setAssets([]);
+      setDraft('');
+      selectionRef.current = null;
+    } catch (err) {
+      if (!active.current) return;
       if (
         err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
@@ -179,8 +256,12 @@ export default function MessageThreadScreen() {
         router.push('/web-signin');
       }
       toastError('私信发送失败', err instanceof Error ? err.message : '请稍后重试');
+    } finally {
+      locked.current = false;
+      setSending(false);
+      setProgress(0);
     }
-  }, [draft, sendMutation]);
+  };
 
   const handleSelectSticker = useCallback((item: NodeSeekStickerItem) => {
     setDraft((prev) => {
@@ -214,8 +295,6 @@ export default function MessageThreadScreen() {
       </SafeScreen>
     );
   }
-
-  const canSend = draft.trim().length > 0 && !sendMutation.isPending;
 
   return (
     <SafeScreen>
@@ -295,9 +374,42 @@ export default function MessageThreadScreen() {
             composerStyle,
           ]}
         >
+          {assets.length > 0 ? (
+            <MessageImageTray
+              assets={assets}
+              busy={sending}
+              progress={progress}
+              onAdd={handlePickImages}
+              onRemove={(asset) => {
+                uploaded.current.delete(asset);
+                setAssets((prev) => prev.filter((entry) => entry !== asset));
+              }}
+            />
+          ) : null}
           <View style={styles.composerRow}>
+            {ENABLE_IMAGE_UPLOAD ? (
+              <Pressable
+                hitSlop={2}
+                accessibilityRole="button"
+                accessibilityLabel="选择私信图片"
+                disabled={sending || assets.length >= MESSAGE_IMAGE_LIMIT}
+                onPress={handlePickImages}
+                style={({ pressed }) => [styles.iconBtn, pressed && { opacity: 0.6 }]}
+              >
+                <Ionicons
+                  name="image-outline"
+                  size={24}
+                  color={
+                    sending || assets.length >= MESSAGE_IMAGE_LIMIT
+                      ? colors.textTertiary
+                      : colors.textSecondary
+                  }
+                />
+              </Pressable>
+            ) : null}
             <Pressable
-              hitSlop={6}
+              hitSlop={2}
+              disabled={sending}
               onPress={handleToggleSticker}
               accessibilityRole="button"
               accessibilityLabel={stickerPanelOpen ? '切换键盘' : '插入表情'}
@@ -317,7 +429,8 @@ export default function MessageThreadScreen() {
               onSelectionChange={(e) => {
                 selectionRef.current = e.nativeEvent.selection;
               }}
-              placeholder="发私信..."
+              editable={!sending}
+              placeholder={assets.length ? '配上文字…' : '发私信...'}
               placeholderTextColor={colors.textTertiary}
               multiline
               style={[
@@ -341,7 +454,7 @@ export default function MessageThreadScreen() {
                 },
               ]}
             >
-              {sendMutation.isPending ? (
+              {sending ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <Ionicons
@@ -417,6 +530,9 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderCurve: 'continuous',
   },
+  imageBubble: {
+    width: '78%',
+  },
   bubbleMine: {
     borderBottomRightRadius: 6,
   },
@@ -464,4 +580,3 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
 });
-

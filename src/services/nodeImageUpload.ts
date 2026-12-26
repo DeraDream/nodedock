@@ -125,17 +125,19 @@ function extractNodeImageErrorMessage(payload: unknown, status: number): string 
   return `NodeImage 上传失败（HTTP ${status}）`;
 }
 
-async function launchLibrary(): Promise<ImagePicker.ImagePickerAsset | null> {
+async function launchLibrary(limit: number): Promise<ImagePicker.ImagePickerAsset[]> {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
+    allowsMultipleSelection: limit > 1,
+    orderedSelection: limit > 1,
+    selectionLimit: limit,
     allowsEditing: false,
     // Compress large camera photos cleanly near NodeImage's 1MB optimal threshold
     quality: 0.78,
     preferredAssetRepresentationMode:
       ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
   });
-  if (result.canceled || !result.assets?.length) return null;
-  return result.assets[0];
+  return result.assets?.slice(0, limit) ?? [];
 }
 
 async function launchCamera(): Promise<ImagePicker.ImagePickerAsset | null> {
@@ -154,15 +156,22 @@ async function launchCamera(): Promise<ImagePicker.ImagePickerAsset | null> {
 }
 
 export async function pickImageForUpload(): Promise<ImagePicker.ImagePickerAsset | null> {
-  if (Platform.OS === 'web') {
-    return launchLibrary();
-  }
+  const assets = await pickImages(1, '上传图片到 NodeImage');
+  return assets[0] ?? null;
+}
+
+export async function pickImages(
+  limit: number,
+  title: string,
+): Promise<ImagePicker.ImagePickerAsset[]> {
+  if (limit < 1) return [];
+  if (Platform.OS === 'web') return launchLibrary(limit);
 
   const sourceChoice = await new Promise<'library' | 'camera' | null>((resolve) => {
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         {
-          title: '上传图片到 NodeImage',
+          title,
           options: ['从相册选择', '拍照', '取消'],
           cancelButtonIndex: 2,
         },
@@ -173,21 +182,24 @@ export async function pickImageForUpload(): Promise<ImagePicker.ImagePickerAsset
         },
       );
     } else {
-      Alert.alert('上传图片到 NodeImage', '请选择图片来源', [
-        { text: '取消', style: 'cancel', onPress: () => resolve(null) },
-        { text: '拍照', onPress: () => resolve('camera') },
-        { text: '从相册选择', onPress: () => resolve('library') },
-      ]);
+      Alert.alert(
+        title,
+        '请选择图片来源',
+        [
+          { text: '取消', style: 'cancel', onPress: () => resolve(null) },
+          { text: '拍照', onPress: () => resolve('camera') },
+          { text: '从相册选择', onPress: () => resolve('library') },
+        ],
+        { onDismiss: () => resolve(null) },
+      );
     }
   });
 
   if (sourceChoice === 'camera') {
-    return launchCamera();
+    const asset = await launchCamera();
+    return asset ? [asset] : [];
   }
-  if (sourceChoice === 'library') {
-    return launchLibrary();
-  }
-  return null;
+  return sourceChoice === 'library' ? launchLibrary(limit) : [];
 }
 
 function parseJsonSafely(rawText: string): unknown {
