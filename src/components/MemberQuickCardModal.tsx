@@ -1,4 +1,5 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -35,7 +36,9 @@ import {
 import { memberLevelColors } from '@/theme/memberLevel';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
+import { openExternalUrl } from '@/utils/externalLink';
 import { formatDate } from '@/utils/format';
+import { memberLookupErrorStatus, type MemberLookupErrorStatus } from '@/utils/memberLookupStatus';
 import { toastSuccess } from '@/utils/toast';
 
 export interface MemberQuickCardTarget {
@@ -100,15 +103,16 @@ function MemberQuickCardSheet({
 }) {
   const { colors, typography } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const { isAuthenticated, webSession } = useAuth();
+  const { isAuthenticated, hasWebSession, webSessionExpired, webSession } = useAuth();
   const cachedMeta = useCachedMemberMeta(target.username);
   const level = memberLevelColors(cachedMeta?.rank, colors.isDark);
   const existingTag = useUserTag(target.username);
 
   const [loadingInfo, setLoadingInfo] = useState(false);
-  const [lookupStatus, setLookupStatus] = useState<'loading' | 'found' | 'missing' | 'error'>(
-    target.verifyExists && !(target.uid ?? cachedMeta?.uid) ? 'loading' : 'found',
-  );
+  const [lookupStatus, setLookupStatus] = useState<
+    'loading' | 'found' | 'missing' | MemberLookupErrorStatus
+  >(target.verifyExists && !(target.uid ?? cachedMeta?.uid) ? 'loading' : 'found');
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [resolvedUid, setResolvedUid] = useState<number | undefined>(target.uid ?? cachedMeta?.uid);
   const [tagLabel, setTagLabel] = useState(existingTag?.label ?? '');
   const [tagNote, setTagNote] = useState(existingTag?.note ?? '');
@@ -129,7 +133,15 @@ function MemberQuickCardSheet({
   // 单次按需拉取当前点击的单个用户资料并写入 7 天被动缓存（绝不批量并发，避免 429）
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const knownUid = target.uid ?? cachedMeta?.uid;
+    if (target.verifyExists && !knownUid && (!hasWebSession || webSessionExpired)) {
+      setLookupStatus('login');
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
     const isFresh = cachedMeta && Date.now() - cachedMeta.updatedAt < 10 * 60 * 1000;
     if (
       isFresh &&
@@ -144,7 +156,7 @@ function MemberQuickCardSheet({
     (async () => {
       try {
         if (target.verifyExists && !knownUid) {
-          const results = await findMembers(target.username);
+          const results = await findMembers(target.username, controller.signal);
           const match = results.find(
             (item) => item.username.toLowerCase() === target.username.toLowerCase(),
           );
@@ -169,8 +181,8 @@ function MemberQuickCardSheet({
             if (target.verifyExists) setLookupStatus(member.id > 0 ? 'found' : 'missing');
           }
         }
-      } catch {
-        if (active && target.verifyExists) setLookupStatus('error');
+      } catch (error) {
+        if (active && target.verifyExists) setLookupStatus(memberLookupErrorStatus(error));
         // 离线或受限时静默保留已有缓存展示
       } finally {
         if (active) {
@@ -181,8 +193,17 @@ function MemberQuickCardSheet({
 
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [cachedMeta, target.uid, target.username, target.verifyExists]);
+  }, [
+    cachedMeta,
+    hasWebSession,
+    lookupAttempt,
+    target.uid,
+    target.username,
+    target.verifyExists,
+    webSessionExpired,
+  ]);
 
   const effectiveUid = resolvedUid ?? target.uid ?? cachedMeta?.uid;
   const avatarUri =
@@ -269,12 +290,30 @@ function MemberQuickCardSheet({
             {lookupStatus !== 'found' ? (
               <View style={{ paddingVertical: spacing.lg, alignItems: 'center' }}>
                 {lookupStatus === 'loading' ? (
-                  <ActivityIndicator color={colors.brand} />
+                  <>
+                    <ActivityIndicator color={colors.brand} />
+                    <Text
+                      style={[
+                        typography.body,
+                        { color: colors.textSecondary, marginTop: spacing.sm },
+                      ]}
+                    >
+                      正在查找用户…
+                    </Text>
+                  </>
                 ) : (
-                  <Text style={[typography.body, { color: colors.textSecondary }]}>
+                  <Text
+                    style={[typography.body, { color: colors.textSecondary, textAlign: 'center' }]}
+                  >
                     {lookupStatus === 'missing'
                       ? `未找到与 ${target.username} 匹配的用户。`
-                      : '查询用户失败，请稍后重试。'}
+                      : lookupStatus === 'login'
+                        ? '登录 NodeSeek 后可搜索论坛用户。'
+                        : lookupStatus === 'rateLimit'
+                          ? '搜索过于频繁，请稍后重试。'
+                          : lookupStatus === 'network'
+                            ? '网络连接失败，请检查网络后重试。'
+                            : '查询用户失败，请稍后重试。'}
                   </Text>
                 )}
               </View>
@@ -607,6 +646,79 @@ function MemberQuickCardSheet({
           </ScrollView>
           {lookupStatus !== 'found' ? (
             <View style={styles.lookupActions}>
+              {lookupStatus === 'missing' ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      void Clipboard.setStringAsync(`@${target.username}`).then(() =>
+                        toastSuccess('已复制用户名'),
+                      )
+                    }
+                    style={({ pressed }) => [
+                      styles.lookupCloseButton,
+                      { backgroundColor: colors.surface2, opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <Text style={[typography.body, { color: colors.textPrimary }]}>复制用户名</Text>
+                  </Pressable>
+                  {/^[A-Za-z0-9_]{5,32}$/.test(target.username) ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        onClose();
+                        void openExternalUrl(`https://t.me/${target.username}`);
+                      }}
+                      style={({ pressed }) => [
+                        styles.lookupCloseButton,
+                        { backgroundColor: colors.surface2, opacity: pressed ? 0.7 : 1 },
+                      ]}
+                    >
+                      <Text style={[typography.body, { color: colors.textPrimary }]}>
+                        在 Telegram 打开
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {/^[A-Za-z0-9_]{5,32}$/.test(target.username) ? (
+                    <Text
+                      style={[
+                        typography.metadata,
+                        { color: colors.textTertiary, textAlign: 'center' },
+                      ]}
+                    >
+                      Telegram 用户名未经验证，请注意核对。
+                    </Text>
+                  ) : null}
+                </>
+              ) : lookupStatus === 'login' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    onClose();
+                    router.push('/web-signin');
+                  }}
+                  style={({ pressed }) => [
+                    styles.lookupCloseButton,
+                    { backgroundColor: colors.surface2, opacity: pressed ? 0.7 : 1 },
+                  ]}
+                >
+                  <Text style={[typography.body, { color: colors.textPrimary }]}>前往登录</Text>
+                </Pressable>
+              ) : lookupStatus !== 'loading' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setLookupStatus('loading');
+                    setLookupAttempt((value) => value + 1);
+                  }}
+                  style={({ pressed }) => [
+                    styles.lookupCloseButton,
+                    { backgroundColor: colors.surface2, opacity: pressed ? 0.7 : 1 },
+                  ]}
+                >
+                  <Text style={[typography.body, { color: colors.textPrimary }]}>重试</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={onClose}
                 accessibilityRole="button"
@@ -654,6 +766,7 @@ const styles = StyleSheet.create({
   lookupActions: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
+    gap: spacing.sm,
   },
   lookupCloseButton: {
     minHeight: 48,

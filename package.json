@@ -1,6 +1,6 @@
 {
   "name": "nodedock",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.1.0",
@@ -86,7 +86,8 @@
   "private": true,
   "pnpm": {
     "patchedDependencies": {
-      "expo-modules-jsi@58.0.24": "patches/expo-modules-jsi@58.0.24.patch"
+      "expo-modules-jsi@58.0.24": "patches/expo-modules-jsi@58.0.24.patch",
+      "react-native-enriched-markdown@1.2.0": "patches/react-native-enriched-markdown@1.2.0.patch"
     }
   },
   "jest": {

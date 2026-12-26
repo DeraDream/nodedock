@@ -9,18 +9,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  useCurrentMember,
-  useDailyCheckin,
-  useDailyCheckinStatus,
-  useMyBalance,
-} from '@/api';
+import { useCurrentMember, useDailyCheckin, useDailyCheckinStatus, useMyBalance } from '@/api';
 import { DrawerAccountHeader } from '@/components/drawer/DrawerAccountHeader';
 import { DrawerBottomBar } from '@/components/drawer/DrawerBottomBar';
-import {
-  DrawerAccountSheet,
-  DrawerAppearanceSheet,
-} from '@/components/drawer/DrawerSheets';
+import { DrawerAccountSheet, DrawerAppearanceSheet } from '@/components/drawer/DrawerSheets';
 import { QingboMenuRow } from '@/components/drawer/QingboMenuRow';
 import { styles } from '@/components/drawer/styles';
 import { openNativeSeekMailModal, useSeekMailEntry } from '@/hooks/useSeekMailEntry';
@@ -35,15 +27,8 @@ import { onDrawerClosed } from '@/utils/drawerTransition';
 import { syncDailyCheckinWidget } from '@/widgets';
 
 export function AppDrawerContent(props: DrawerContentComponentProps) {
-  const {
-    colors,
-    themeMode,
-    setThemeMode,
-    viewMode,
-    setViewMode,
-    accentColor,
-    setAccentColor,
-  } = useAppTheme();
+  const { colors, themeMode, setThemeMode, viewMode, setViewMode, accentColor, setAccentColor } =
+    useAppTheme();
   const { isAuthenticated, hasWebSession, webSessionExpired, webSession, accountKey, logout } =
     useAuth();
   const isDrawerOpen = getDrawerStatusFromState(props.state, 'closed') === 'open';
@@ -57,6 +42,7 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
 
   const [showAccountSheet, setShowAccountSheet] = useState(false);
   const [showAppearanceSheet, setShowAppearanceSheet] = useState(false);
+  const [pendingDestination, setPendingDestination] = useState<string | null>(null);
   const pendingDrawerAction = useRef<(() => void) | null>(null);
 
   useEffect(() => () => pendingDrawerAction.current?.(), []);
@@ -89,9 +75,10 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
     });
   }, [hasWebSession, checkinStatus, myBalance, webSession?.username, displayAvatar]);
 
-  const closeAndRun = (action: () => void) => {
+  const closeAndRun = (action: () => void, destination?: string) => {
     // A second tap must not queue another navigation while the drawer is closing.
     if (pendingDrawerAction.current) return;
+    if (destination) setPendingDestination(destination);
     let finished = false;
     let timer: ReturnType<typeof setTimeout>;
     const cleanup = () => {
@@ -103,6 +90,7 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
       if (finished) return;
       finished = true;
       cleanup();
+      setPendingDestination(null);
       action();
     };
     const unsubscribe = onDrawerClosed(run);
@@ -291,7 +279,13 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
           <QingboMenuRow
             icon="notifications-outline"
             title="消息提醒"
-            badge={unreadNotifications > 0 ? (unreadNotifications > 99 ? '99+' : String(unreadNotifications)) : undefined}
+            badge={
+              unreadNotifications > 0
+                ? unreadNotifications > 99
+                  ? '99+'
+                  : String(unreadNotifications)
+                : undefined
+            }
             onPress={() => closeAndRun(() => router.navigate('/notifications'))}
           />
           <QingboMenuRow
@@ -302,7 +296,8 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
           <QingboMenuRow
             icon="time-outline"
             title="浏览历史"
-            onPress={() => closeAndRun(() => router.push('/history'))}
+            pending={pendingDestination === 'history'}
+            onPress={() => closeAndRun(() => router.push('/history'), 'history')}
           />
           <QingboMenuRow
             icon="bookmark-outline"
@@ -331,7 +326,8 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
           <QingboMenuRow
             icon="settings-outline"
             title="设置"
-            onPress={() => closeAndRun(() => router.navigate('/me'))}
+            pending={pendingDestination === 'settings'}
+            onPress={() => closeAndRun(() => router.navigate('/me'), 'settings')}
           />
         </View>
       </DrawerContentScrollView>

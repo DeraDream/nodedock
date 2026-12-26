@@ -87,6 +87,7 @@ import { promptEulaConsent } from '@/utils/moderationActions';
 import { getReplyCardEdges } from '@/utils/replyCardLayout';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { toastError, toastSuccess } from '@/utils/toast';
+import { orderReplyRows } from '@/utils/replyOrder';
 
 const HEADER_HIDE_OFFSET = 36;
 const HEADER_SHOW_TOP_OFFSET = 24;
@@ -168,6 +169,7 @@ export function TopicDetailContent({
 
   const [prevTopicId, setPrevTopicId] = useState(topicId);
   const [anchorPage, setAnchorPage] = useState(() => computeInitialAnchorPage(initialFloor));
+  const [reverseReplies, setReverseReplies] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [hasReplyDraft, setHasReplyDraft] = useState(false);
   const [replyBarExpanded, setReplyBarExpanded] = useState(false);
@@ -176,6 +178,9 @@ export function TopicDetailContent({
   const [editTarget, setEditTarget] = useState<EditContentModalTarget | null>(null);
   const [collapsedThreadIds, setCollapsedThreadIds] = useState<Set<number>>(() => new Set());
   const [replyJumpTick, setReplyJumpTick] = useState(0);
+  const [retryJump, setRetryJump] = useState<{ floor: number; seq: number } | null>(null);
+  const [dismissedJumpError, setDismissedJumpError] = useState<number | null>(null);
+  const [retryingJump, setRetryingJump] = useState(false);
   const pendingReplyJumpRef = useRef<{ topicId: number; floor: number } | null>(null);
   const activeTopicIdRef = useRef(topicId);
   const { promptFloor, promptText, floorPromptElement } = useFloorPrompt();
@@ -189,11 +194,15 @@ export function TopicDetailContent({
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
     setAnchorPage(computeInitialAnchorPage(initialFloor));
+    setReverseReplies(false);
     setComposerOpen(false);
     setHasReplyDraft(false);
     setReplyBarExpanded(false);
     setEditTarget(null);
     setCollapsedThreadIds(new Set());
+    setRetryJump(null);
+    setDismissedJumpError(null);
+    setRetryingJump(false);
   }
   const composerRef = useRef<TopicComposerBarHandle>(null);
   const listRef = useRef<LegendListRef>(null);
@@ -271,13 +280,13 @@ export function TopicDetailContent({
       // 已向下加载多页时，下拉刷新裁剪回当前起始页单页请求，避免一次刷新连续串行拉取十几页
       if ((repliesData?.pages.length ?? 0) > 2) {
         const currentRepliesKey = queryKeys.topicReplies(topicId, isAuthenticated, anchorPage);
-        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(currentRepliesKey, (prev) =>
-          prev && prev.pages.length > 1
-            ? {
-                pages: [prev.pages[0]],
-                pageParams: [prev.pageParams[0]],
-              }
-            : prev,
+        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(
+          currentRepliesKey,
+          (prev) => {
+            if (!prev || prev.pages.length <= 1) return prev;
+            const index = reverseReplies ? prev.pages.length - 1 : 0;
+            return { pages: [prev.pages[index]], pageParams: [prev.pageParams[index]] };
+          },
         );
       }
       const tasks: Promise<unknown>[] = [refetchTopic(), refetchReplies()];
@@ -630,7 +639,8 @@ export function TopicDetailContent({
 
   const opUsername = topic?.member?.username;
   // 只看楼主时保留楼层顺序，不构建缺少其他作者的对话树。
-  const effectiveDisplayMode: ReplyDisplayMode = opOnly ? 'flat' : replyDisplayMode;
+  const effectiveDisplayMode: ReplyDisplayMode =
+    opOnly || reverseReplies ? 'flat' : replyDisplayMode;
 
   const visibleReplies = useMemo<Reply[]>(() => {
     if (!opOnly) return replies;
@@ -670,7 +680,7 @@ export function TopicDetailContent({
       return key;
     };
     if (effectiveDisplayMode === 'thread') return stableTrees.rows;
-    return visibleReplies.map((r, idx) => {
+    const rows = visibleReplies.map((r, idx) => {
       const floor = r.floor ?? idx + 1;
       return {
         rowKey: makeUniqueKey(r, floor, idx),
@@ -678,7 +688,8 @@ export function TopicDetailContent({
         floor,
       };
     });
-  }, [visibleReplies, effectiveDisplayMode, stableTrees.rows]);
+    return orderReplyRows(rows, reverseReplies);
+  }, [visibleReplies, effectiveDisplayMode, stableTrees.rows, reverseReplies]);
 
   const handleToggleThreadCollapse = useCallback((replyId: number) => {
     setCollapsedThreadIds((prev) => {
@@ -717,10 +728,14 @@ export function TopicDetailContent({
 
   const handleSelectReplyMode = useCallback(
     (nextMode: ReplyDisplayMode) => {
+      if (reverseReplies && nextMode === 'thread') {
+        setReverseReplies(false);
+        setAnchorPage(1);
+      }
       if (nextMode === replyDisplayMode) return;
       setReplyDisplayMode(nextMode);
     },
-    [replyDisplayMode, setReplyDisplayMode],
+    [replyDisplayMode, reverseReplies, setReplyDisplayMode],
   );
 
   // MARK: 跳到楼层 / 恢复阅读位置 / 只看楼主 / 帖内查找（逻辑在 topic-detail/ 下的 hooks 中）
@@ -732,11 +747,12 @@ export function TopicDetailContent({
   }, []);
 
   const handleToggleOpOnly = useCallback(() => {
+    if (reverseReplies) setReverseReplies(false);
     if (!opOnly && anchorPage !== 1) {
       setAnchorPage(1);
     }
     toggleOpOnly();
-  }, [anchorPage, opOnly, toggleOpOnly]);
+  }, [anchorPage, opOnly, reverseReplies, toggleOpOnly]);
 
   const jumpTopOffset = embedded ? 12 : 8;
   const {
@@ -770,6 +786,46 @@ export function TopicDetailContent({
     promptFloor,
     onPrepareJump: revealThreadFloor,
   });
+
+  useEffect(() => {
+    if (!retryJump || repliesError || isFetchingReplies) return;
+    setDismissedJumpError(retryJump.seq);
+    setRetryJump(null);
+    requestJumpToFloor(retryJump.floor, 'user');
+  }, [retryJump, repliesError, isFetchingReplies, requestJumpToFloor]);
+
+  const handleRetryJump = useCallback(async () => {
+    if (!settled || settled.outcome !== 'error' || retryingJump) return;
+    const target = { floor: settled.floor, seq: settled.seq };
+    setRetryingJump(true);
+    try {
+      const result = await refetchReplies();
+      if (activeTopicIdRef.current !== topicId) return;
+      if (result.isError) toastError('重试失败', '请检查网络或完成安全验证后重试');
+      else setRetryJump(target);
+    } finally {
+      if (activeTopicIdRef.current === topicId) setRetryingJump(false);
+    }
+  }, [refetchReplies, retryingJump, settled, topicId]);
+
+  const handleToggleReverseReplies = useCallback(() => {
+    if (reverseReplies) {
+      cancelJump();
+      setReverseReplies(false);
+      setAnchorPage(1);
+    } else {
+      const lastPage = topic?.totalPages;
+      if (isTopicPreview || !lastPage || !Number.isFinite(lastPage)) {
+        toastError('回复页数尚未加载', '请稍后再试');
+        return;
+      }
+      cancelJump();
+      if (opOnly) toggleOpOnly();
+      setReverseReplies(true);
+      setAnchorPage(Math.max(1, Math.floor(lastPage)));
+    }
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [cancelJump, isTopicPreview, opOnly, reverseReplies, toggleOpOnly, topic?.totalPages]);
 
   useEffect(() => {
     if (!activeJump) revealThreadFloor(null);
@@ -834,14 +890,14 @@ export function TopicDetailContent({
   });
 
   useEffect(() => {
-    recordReadingAtYRef.current = recordAtScrolledY;
+    recordReadingAtYRef.current = reverseReplies ? null : recordAtScrolledY;
     cancelJumpSnapRef.current = clearSnapTimers;
-  }, [clearSnapTimers, recordAtScrolledY]);
+  }, [clearSnapTimers, recordAtScrolledY, reverseReplies]);
 
   useInitialFloorJump({
     topicId,
     initialFloor,
-    ready: topicReady && replies.length > 0 && headerReady,
+    ready: topicReady && !reverseReplies && replies.length > 0 && headerReady,
     requestJumpToFloor,
   });
 
@@ -850,11 +906,11 @@ export function TopicDetailContent({
     accountKey,
     topicId,
     ready: topicReady,
-    opOnly,
+    opOnly: opOnly || reverseReplies,
     totalReplies: topic?.replies ?? 0,
     floors: regularDisplayFloors,
     requestJumpToFloor,
-    onViewableItemsChanged: handleViewableItemsChanged,
+    onViewableItemsChanged: reverseReplies ? () => {} : handleViewableItemsChanged,
   });
   const trackReadingVisibility = reading.onViewableItemsChanged;
   const trackTreeVisibility = stableTrees.onViewableItemsChanged;
@@ -883,7 +939,7 @@ export function TopicDetailContent({
     topicId,
     topic,
     displayRows,
-    hasNextPage: Boolean(hasNextPage),
+    hasNextPage: Boolean(reverseReplies ? hasPreviousPage : hasNextPage),
     promptText,
     requestJumpToFloor,
   });
@@ -894,8 +950,17 @@ export function TopicDetailContent({
       { label: '帖内查找…', onPress: handleOpenFind },
       { label: '目录', onPress: handleShowOutline },
       { label: opOnly ? '显示全部回复' : '只看楼主', onPress: handleToggleOpOnly },
+      { label: reverseReplies ? '按楼层正序' : '按楼层倒序', onPress: handleToggleReverseReplies },
     ],
-    [handleOpenFind, handlePromptJumpToFloor, handleShowOutline, handleToggleOpOnly, opOnly],
+    [
+      handleOpenFind,
+      handlePromptJumpToFloor,
+      handleShowOutline,
+      handleToggleOpOnly,
+      handleToggleReverseReplies,
+      opOnly,
+      reverseReplies,
+    ],
   );
 
   const hasBody = Boolean(topic?.content?.trim() || topic?.contentRendered?.trim());
@@ -1094,14 +1159,16 @@ export function TopicDetailContent({
         isTopicPreview={isTopicPreview}
         isTopicPaused={isTopicPaused}
         useFrostedIosHeader={useFrostedIosHeader}
-        replyDisplayMode={replyDisplayMode}
+        replyDisplayMode={effectiveDisplayMode}
+        reverseReplies={reverseReplies}
+        onToggleReverseReplies={handleToggleReverseReplies}
         treePrefetchProgress={treePrefetchProgress}
         onTitleLayout={embedded ? undefined : handleTopicTitleLayout}
         onOpenMember={handleOpenMember}
         onOpenEditTopic={handleOpenEditTopic}
         onSelectReplyMode={handleSelectReplyMode}
       />
-      {Boolean(hasPreviousPage) && firstLoadedPage > 1 && displayRows.length > 0 ? (
+      {Boolean(reverseReplies ? hasNextPage : hasPreviousPage) && displayRows.length > 0 ? (
         <View
           style={[
             styles.prevPageBar,
@@ -1109,27 +1176,34 @@ export function TopicDetailContent({
           ]}
         >
           <Pressable
-            disabled={isFetchingPreviousPage}
+            disabled={reverseReplies ? isFetchingNextPage : isFetchingPreviousPage}
             onPress={() => {
               void Haptics.selectionAsync();
-              void fetchPreviousPage({ cancelRefetch: false });
+              if (reverseReplies) void fetchNextPage({ cancelRefetch: false });
+              else void fetchPreviousPage({ cancelRefetch: false });
             }}
             accessibilityRole="button"
-            accessibilityLabel={`加载第 ${firstLoadedPage - 1} 页前序回复`}
+            accessibilityLabel={
+              reverseReplies
+                ? `加载第 ${lastLoadedPage + 1} 页较新回复`
+                : `加载第 ${firstLoadedPage - 1} 页前序回复`
+            }
             style={({ pressed }) => [styles.prevPageMainBtn, pressed && { opacity: 0.72 }]}
           >
-            {isFetchingPreviousPage ? (
+            {(reverseReplies ? isFetchingNextPage : isFetchingPreviousPage) ? (
               <ActivityIndicator size="small" color={colors.brand} />
             ) : (
               <Ionicons name="arrow-up-circle-outline" size={17} color={colors.brand} />
             )}
             <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
-              {isFetchingPreviousPage
-                ? `正在加载第 ${firstLoadedPage - 1} 页...`
-                : `加载上一页（第 ${firstLoadedPage - 1} 页）`}
+              {(reverseReplies ? isFetchingNextPage : isFetchingPreviousPage)
+                ? `正在加载第 ${reverseReplies ? lastLoadedPage + 1 : firstLoadedPage - 1} 页...`
+                : reverseReplies
+                  ? `加载较新回复（第 ${lastLoadedPage + 1} 页）`
+                  : `加载上一页（第 ${firstLoadedPage - 1} 页）`}
             </Text>
           </Pressable>
-          {firstLoadedPage > 2 ? (
+          {!reverseReplies && firstLoadedPage > 2 ? (
             <Pressable
               onPress={() => {
                 void Haptics.selectionAsync();
@@ -1301,8 +1375,11 @@ export function TopicDetailContent({
             );
           }}
           onEndReached={() => {
-            if (opOnlyCapped) return; // 只看楼主：自动加载额度用完，等用户点「继续加载楼主回复」
-            if (hasNextPage && !isFetchingNextPage && !isRefetchingReplies && !repliesError) {
+            if (opOnlyCapped || isRefetchingReplies || repliesError) return;
+            if (reverseReplies) {
+              if (hasPreviousPage && !isFetchingPreviousPage)
+                void fetchPreviousPage({ cancelRefetch: false });
+            } else if (hasNextPage && !isFetchingNextPage) {
               void fetchNextPage({ cancelRefetch: false });
             }
           }}
@@ -1329,6 +1406,15 @@ export function TopicDetailContent({
                   isChallengeRequiredError(repliesError) ? () => void refetchReplies() : undefined
                 }
               />
+            ) : reverseReplies && hasPreviousPage ? (
+              <EmptyState
+                icon="chatbubble-outline"
+                title="这一页暂无可显示的回复"
+                description="可以继续查看更早的回复。"
+                loading={isFetchingPreviousPage}
+                actionLabel={isFetchingPreviousPage ? undefined : '加载更早回复'}
+                onAction={() => void fetchPreviousPage({ cancelRefetch: false })}
+              />
             ) : opOnly && replies.length > 0 ? (
               opOnlyCapped ? (
                 <EmptyState
@@ -1354,10 +1440,16 @@ export function TopicDetailContent({
           }
           ListFooterComponent={
             <ListFooter
-              isLoadingMore={isFetchingNextPage}
-              hasMore={Boolean(hasNextPage)}
+              isLoadingMore={reverseReplies ? isFetchingPreviousPage : isFetchingNextPage}
+              hasMore={Boolean(reverseReplies ? hasPreviousPage : hasNextPage)}
               hasItems={displayRows.length > 0}
-              endLabel={opOnly ? '已加载楼主的全部回复' : '已加载全部回复'}
+              endLabel={
+                opOnly
+                  ? '已加载楼主的全部回复'
+                  : reverseReplies
+                    ? '已加载到最早回复'
+                    : '已加载全部回复'
+              }
               actionLabel={
                 repliesError && displayRows.length > 0
                   ? isChallengeRequiredError(repliesError)
@@ -1370,8 +1462,14 @@ export function TopicDetailContent({
               onAction={
                 repliesError && displayRows.length > 0
                   ? isChallengeRequiredError(repliesError)
-                    ? () => openChallengeVerificationPage(`/post-${topicId}-${lastLoadedPage + 1}`)
-                    : () => void fetchNextPage({ cancelRefetch: false })
+                    ? () =>
+                        openChallengeVerificationPage(
+                          `/post-${topicId}-${reverseReplies ? firstLoadedPage - 1 : lastLoadedPage + 1}`,
+                        )
+                    : () => {
+                        if (reverseReplies) void fetchPreviousPage({ cancelRefetch: false });
+                        else void fetchNextPage({ cancelRefetch: false });
+                      }
                   : opOnlyCapped
                     ? loadMoreOpOnly
                     : undefined
@@ -1384,7 +1482,13 @@ export function TopicDetailContent({
       <ReadingBanners
         colors={colors}
         bottomOffset={bottomSafeInset + 72}
-        hidden={isTopicUnavailable || Boolean(findState) || composerOpen}
+        hidden={
+          isTopicUnavailable ||
+          reverseReplies ||
+          Boolean(findState) ||
+          composerOpen ||
+          (settled?.outcome === 'error' && settled.seq !== dismissedJumpError)
+        }
         restoreFloor={restoreFloor}
         activeJump={activeJump}
         loadedPages={isLoadingReplies && anchorPage > 1 ? anchorPage - 1 : lastLoadedPage}
@@ -1394,6 +1498,51 @@ export function TopicDetailContent({
         onCancelJump={cancelJump}
       />
 
+      {!isTopicUnavailable &&
+      !findState &&
+      !composerOpen &&
+      !activeJump &&
+      !retryJump &&
+      settled?.outcome === 'error' &&
+      settled.seq !== dismissedJumpError ? (
+        <View
+          style={{
+            position: 'absolute',
+            bottom: bottomSafeInset + 72,
+            left: spacing.lg,
+            right: spacing.lg,
+            backgroundColor: colors.surface2,
+            borderRadius: 14,
+            padding: spacing.md,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+          }}
+        >
+          <Text
+            style={[typography.metadata, { color: colors.textPrimary, flex: 1 }]}
+          >{`跳转 #${settled.floor} 失败`}</Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={retryingJump}
+            onPress={() => void handleRetryJump()}
+            hitSlop={8}
+          >
+            <Text style={[typography.metadata, { color: colors.brand }]}>
+              {retryingJump ? '重试中…' : '重试'}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="关闭跳转失败提示"
+            onPress={() => setDismissedJumpError(settled.seq)}
+            hitSlop={8}
+          >
+            <Ionicons name="close" size={18} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+      ) : null}
+
       {!isTopicUnavailable && findState && !composerOpen ? (
         <TopicFindBar
           colors={colors}
@@ -1402,13 +1551,16 @@ export function TopicDetailContent({
           total={findMatches.length}
           floor={activeFindMatch?.floor}
           excerpt={activeFindMatch?.excerpt}
-          hasMorePages={Boolean(hasNextPage)}
-          isLoadingMore={isFetchingNextPage}
+          hasMorePages={Boolean(reverseReplies ? hasPreviousPage : hasNextPage)}
+          isLoadingMore={reverseReplies ? isFetchingPreviousPage : isFetchingNextPage}
           bottomOffset={bottomSafeInset + 72}
           onPrev={() => goToFindMatch(findState.index - 1)}
           onNext={() => goToFindMatch(findState.index + 1)}
           onEdit={handleOpenFind}
-          onLoadMore={() => void fetchNextPage({ cancelRefetch: false })}
+          onLoadMore={() => {
+            if (reverseReplies) void fetchPreviousPage({ cancelRefetch: false });
+            else void fetchNextPage({ cancelRefetch: false });
+          }}
           onClose={closeFind}
         />
       ) : null}
@@ -1427,9 +1579,12 @@ export function TopicDetailContent({
           replyBarExpanded={replyBarExpanded}
           replies={replies}
           opUsername={opUsername}
-          hasMoreReplies={Boolean(hasNextPage)}
-          isLoadingMoreReplies={isFetchingNextPage}
-          onLoadMoreReplies={() => void fetchNextPage({ cancelRefetch: false })}
+          hasMoreReplies={Boolean(reverseReplies ? hasPreviousPage : hasNextPage)}
+          isLoadingMoreReplies={reverseReplies ? isFetchingPreviousPage : isFetchingNextPage}
+          onLoadMoreReplies={() => {
+            if (reverseReplies) void fetchPreviousPage({ cancelRefetch: false });
+            else void fetchNextPage({ cancelRefetch: false });
+          }}
           isSubmittingReply={createReplyMutation.isPending}
           isCollected={isCollected}
           isTogglingFavorite={toggleFavoriteMutation.isPending}
@@ -1523,7 +1678,9 @@ export function TopicDetailContent({
         isOpOnly={opOnly}
         hasReplyDraft={hasReplyDraft}
         onJumpToFloor={handlePromptJumpToFloor}
-        onToggleOpOnly={toggleOpOnly}
+        onToggleOpOnly={handleToggleOpOnly}
+        isReverseReplies={reverseReplies}
+        onToggleReverseReplies={handleToggleReverseReplies}
         onFind={handleOpenFind}
         onShowOutline={handleShowOutline}
       />

@@ -62,6 +62,13 @@ export function MemberSearchResults({
             actionLabel="登录 NodeSeek"
             onAction={() => router.push('/web-signin')}
           />
+        ) : !query.trim() ? (
+          <EmptyState
+            align="top"
+            icon="search-outline"
+            title="搜索论坛用户"
+            description="输入用户名开始搜索"
+          />
         ) : pending ? (
           <EmptyState loading align="top" title="正在搜索用户…" />
         ) : error ? (

@@ -80,6 +80,7 @@ export function useFloorJump({
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
     setActiveJump(null);
+    setSettled(null);
   }
 
   const clearSnapTimers = useCallback(() => {

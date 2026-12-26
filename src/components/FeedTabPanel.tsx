@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { router, useIsFocused } from 'expo-router';
 import type { LegendListRef } from '@legendapp/list/react-native';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { useCurrentTabScrollY, useIsTabFocused } from 'react-native-collapsible-tab';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,10 +31,12 @@ import { subscribeHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { performHomeListAction } from '@/utils/homeListAction';
 import { countFeedUpdates } from '@/utils/feedUpdates';
 import { ensureTabBarScrollViewBound } from '@/utils/tabBarScrollSync';
-import { toastInfo, toastSuccess } from '@/utils/toast';
+import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
+import { shouldRecoverRefreshOverscroll } from '@/utils/refreshRecovery';
 
 /** 非热门 Tab 下拉刷新时，联动刷新顶部「今日热议」的最小冷却间隔，避免连续下拉触发限流 */
 const HOT_PULL_REFRESH_COOLDOWN_MS = 30 * 1000;
+const FEED_REFRESH_UI_TIMEOUT_MS = 18_000;
 
 interface FeedTabPanelProps {
   feedKey: string;
@@ -84,9 +86,13 @@ export function FeedTabPanel({
   );
   const topics = useMemo(() => visibleTopics(data), [data, visibleTopics]);
   const updatedCount = useRef(0);
+  const refreshSequence = useRef(0);
+  const isDraggingRef = useRef(false);
+  const pendingBounceRecovery = useRef(false);
 
   const handleRefresh = useCallback(async () => {
     // Keep the active query's sort preset; today's trending list is not part of the count.
+    const sequence = ++refreshSequence.current;
     const feedRequest = refetch();
 
     const trendingKey = queryKeys.trending(10);
@@ -96,13 +102,16 @@ export function FeedTabPanel({
       trendingState?.status === 'success' &&
       Date.now() - trendingState.dataUpdatedAt < HOT_PULL_REFRESH_COOLDOWN_MS;
 
-    const [feedResult] = await Promise.allSettled([
-      feedRequest,
-      !isFetching && !isCoolingDown
-        ? queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' })
-        : undefined,
-    ]);
-    if (feedResult.status === 'fulfilled' && feedResult.value.isSuccess) {
+    if (!isFetching && !isCoolingDown) {
+      // A slow hot-topics request must not hold the feed's refresh control open.
+      void queryClient.refetchQueries({ queryKey: trendingKey, type: 'active' }).catch(() => {});
+    }
+    const [feedResult] = await Promise.allSettled([feedRequest]);
+    if (
+      sequence === refreshSequence.current &&
+      feedResult.status === 'fulfilled' &&
+      feedResult.value.isSuccess
+    ) {
       updatedCount.current = countFeedUpdates(topics, visibleTopics(feedResult.value.data)).total;
     }
     return feedResult;
@@ -118,7 +127,45 @@ export function FeedTabPanel({
     onRefresh: handleRefresh,
     // Button refresh must expose the actual native pull-to-refresh animation too.
     hideIosNativeSpinner: false,
+    maxDurationMs: FEED_REFRESH_UI_TIMEOUT_MS,
+    onTimeout: () => {
+      if (isTabFocused && isScreenFocused) {
+        toastError('刷新耗时较长', '网络请求仍在后台进行，可稍后再试');
+      }
+    },
   });
+
+  useEffect(() => {
+    if (!isTabFocused || !isScreenFocused) isDraggingRef.current = false;
+    if (refreshing) {
+      pendingBounceRecovery.current = true;
+      return;
+    }
+    if (!pendingBounceRecovery.current || !isTabFocused || !isScreenFocused) return;
+    const repair = () => {
+      if (!pendingBounceRecovery.current) return;
+      if (
+        shouldRecoverRefreshOverscroll({
+          platform: Platform.OS,
+          isFocused: isTabFocused && isScreenFocused,
+          isDragging: isDraggingRef.current,
+          offset: currentTabScrollY.value,
+        })
+      ) {
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      }
+    };
+    // Let UIKit finish its normal rebound first. Recheck once if its refresh inset lingers.
+    const first = setTimeout(repair, 650);
+    const last = setTimeout(() => {
+      repair();
+      pendingBounceRecovery.current = false;
+    }, 1400);
+    return () => {
+      clearTimeout(first);
+      clearTimeout(last);
+    };
+  }, [currentTabScrollY, isScreenFocused, isTabFocused, refreshing]);
 
   useEffect(() => {
     if (!feedback) return;
@@ -191,7 +238,7 @@ export function FeedTabPanel({
   useHomeListActionController({
     enabled: isTabFocused,
     scrollY: currentTabScrollY,
-    refreshing: refreshing || isRefetching || isLoading,
+    refreshing: refreshing || isLoading,
     onPress: handleHomeListAction,
   });
 
@@ -221,9 +268,14 @@ export function FeedTabPanel({
       ]}
       refreshControl={refreshControl}
       onScrollBeginDrag={() => {
+        isDraggingRef.current = true;
+        if (!refreshing) pendingBounceRecovery.current = false;
         if (autoMinimizeTabBar) {
           ensureTabBarScrollViewBound();
         }
+      }}
+      onScrollEndDrag={() => {
+        isDraggingRef.current = false;
       }}
       renderItem={({ item }) => (
         <SwipeableTopicCard

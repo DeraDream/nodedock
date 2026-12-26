@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactEle
 import { Platform, RefreshControl, type RefreshControlProps } from 'react-native';
 
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { waitForRefresh } from '@/utils/refreshRecovery';
 import {
   buildRefreshFeedback,
   didRefreshSucceed,
@@ -30,6 +31,9 @@ export interface UsePullToRefreshOptions {
   getItemIds?: () => readonly RefreshItemKey[] | null | undefined;
   enabled?: boolean;
   minDurationMs?: number;
+  /** Release the refresh UI if the request does not settle; the underlying query keeps running. */
+  maxDurationMs?: number;
+  onTimeout?: () => void;
   progressViewOffset?: number;
   successMessage?: string | false;
   /** Hide UIKit's default 8-spoke wheel on iOS when `RefreshFeedbackPill` renders the floating Qingbo dual-ring spinner. */
@@ -50,6 +54,8 @@ export function usePullToRefresh({
   getItemIds,
   enabled = true,
   minDurationMs = DEFAULT_MIN_REFRESH_DURATION_MS,
+  maxDurationMs,
+  onTimeout,
   progressViewOffset,
   successMessage = '已更新',
   hideIosNativeSpinner,
@@ -60,6 +66,7 @@ export function usePullToRefresh({
 
   const onRefreshRef = useRef(onRefresh);
   const getItemIdsRef = useRef(getItemIds);
+  const onTimeoutRef = useRef(onTimeout);
   const mountedRef = useRef(true);
   const refreshingRef = useRef(false);
   const feedbackIdRef = useRef(0);
@@ -72,6 +79,10 @@ export function usePullToRefresh({
   useEffect(() => {
     getItemIdsRef.current = getItemIds;
   }, [getItemIds]);
+
+  useEffect(() => {
+    onTimeoutRef.current = onTimeout;
+  }, [onTimeout]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -102,7 +113,16 @@ export function usePullToRefresh({
 
       void (async () => {
         try {
-          const result = await onRefreshRef.current();
+          const work = Promise.resolve().then(() => onRefreshRef.current());
+          const outcome =
+            maxDurationMs && maxDurationMs > 0
+              ? await waitForRefresh(work, maxDurationMs)
+              : { timedOut: false as const, value: await work };
+          if (outcome.timedOut) {
+            if (mountedRef.current) onTimeoutRef.current?.();
+            return;
+          }
+          const result = outcome.value;
           succeeded = didRefreshSucceed(result);
           if (succeeded && successMessage !== false) {
             const afterIds = extractRefreshItemIds(result);
@@ -137,7 +157,7 @@ export function usePullToRefresh({
         }
       })();
     },
-    [enabled, minDurationMs, successMessage],
+    [enabled, maxDurationMs, minDurationMs, successMessage],
   );
 
   const clearFeedback = useCallback((id?: number) => {
@@ -152,8 +172,7 @@ export function usePullToRefresh({
     runRefresh(false);
   }, [runRefresh]);
 
-  const shouldHideIosWheel =
-    Platform.OS === 'ios' && (hideIosNativeSpinner ?? Boolean(getItemIds));
+  const shouldHideIosWheel = Platform.OS === 'ios' && (hideIosNativeSpinner ?? Boolean(getItemIds));
 
   const refreshControl = useMemo<ReactElement<RefreshControlProps> | undefined>(() => {
     if (!enabled) return undefined;

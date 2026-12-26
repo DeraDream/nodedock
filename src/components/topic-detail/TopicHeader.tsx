@@ -31,6 +31,8 @@ export interface TopicHeaderProps {
   isTopicPaused?: boolean;
   useFrostedIosHeader?: boolean;
   replyDisplayMode: ReplyDisplayMode;
+  reverseReplies: boolean;
+  onToggleReverseReplies: () => void;
   treePrefetchProgress?: ReplyTreePrefetchProgress | null;
   onTitleLayout?: (event: LayoutChangeEvent) => void;
   onOpenMember: (username?: string) => void;
@@ -49,6 +51,8 @@ export function TopicHeader({
   isTopicPaused = false,
   useFrostedIosHeader = false,
   replyDisplayMode,
+  reverseReplies,
+  onToggleReverseReplies,
   treePrefetchProgress,
   onTitleLayout,
   onOpenMember,
@@ -244,6 +248,28 @@ export function TopicHeader({
             <Text style={[typography.sectionHeader, { color: colors.textSecondary }]}>
               全部回复 ({topic.replies})
             </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={reverseReplies ? '当前倒序，切换为正序' : '当前正序，切换为倒序'}
+              onPress={onToggleReverseReplies}
+              hitSlop={8}
+              style={({ pressed }) => ({
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
+                alignItems: 'center',
+                marginTop: 4,
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <Ionicons
+                name={reverseReplies ? 'arrow-down' : 'arrow-up'}
+                size={13}
+                color={colors.brand}
+              />
+              <Text style={[typography.metadata, { color: colors.brand, marginLeft: 3 }]}>
+                {reverseReplies ? '倒序' : '正序'}
+              </Text>
+            </Pressable>
             {treePrefetchProgress ? (
               <View
                 style={styles.replyTreeProgress}

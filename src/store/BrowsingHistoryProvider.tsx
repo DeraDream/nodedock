@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { TopicSummary } from '@/api';
 import { useAuth } from '@/store/AuthProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
+import { restoreHistoryEntry } from '@/utils/historyView';
 
 export interface BrowsingHistoryItem extends TopicSummary {
   /** Unix timestamp in milliseconds when the user last viewed this topic. */
@@ -14,6 +15,7 @@ interface BrowsingHistoryContextValue {
   isLoaded: boolean;
   recordTopicView: (topic: TopicSummary) => void;
   removeHistoryItem: (topicId: number) => void;
+  restoreHistoryItem: (item: BrowsingHistoryItem) => void;
   clearHistory: () => Promise<void>;
 }
 
@@ -29,6 +31,7 @@ const BrowsingHistoryContext = createContext<BrowsingHistoryContextValue>({
   isLoaded: false,
   recordTopicView: () => {},
   removeHistoryItem: () => {},
+  restoreHistoryItem: () => {},
   clearHistory: async () => {},
 });
 
@@ -205,6 +208,18 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
     [accountKey],
   );
 
+  const restoreHistoryItem = useCallback(
+    (item: BrowsingHistoryItem) => {
+      setItems((prev) => {
+        if (prev.some((entry) => entry.id === item.id)) return prev;
+        const limited = restoreHistoryEntry(prev, item, MAX_HISTORY_ITEMS);
+        void setScopedPrefItem(STORAGE_KEYS.BROWSING_HISTORY, accountKey, JSON.stringify(limited));
+        return limited;
+      });
+    },
+    [accountKey],
+  );
+
   const clearHistory = useCallback(async () => {
     setItems([]);
     await setScopedPrefItem(STORAGE_KEYS.BROWSING_HISTORY, accountKey, JSON.stringify([]));
@@ -230,9 +245,10 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
       isLoaded,
       recordTopicView,
       removeHistoryItem,
+      restoreHistoryItem,
       clearHistory,
     }),
-    [items, isLoaded, recordTopicView, removeHistoryItem, clearHistory],
+    [items, isLoaded, recordTopicView, removeHistoryItem, restoreHistoryItem, clearHistory],
   );
 
   return (

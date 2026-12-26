@@ -38,6 +38,8 @@ export interface TopicToolbarsProps {
   onToggleOpOnly?: () => void;
   onFind?: () => void;
   onShowOutline?: () => void;
+  isReverseReplies?: boolean;
+  onToggleReverseReplies?: () => void;
 }
 
 export function TopicToolbars({
@@ -70,10 +72,14 @@ export function TopicToolbars({
   onToggleOpOnly,
   onFind,
   onShowOutline,
+  isReverseReplies = false,
+  onToggleReverseReplies,
 }: TopicToolbarsProps) {
   const useNativeIosMenu =
     Platform.OS === 'ios' &&
-    Boolean(onShareTopic && onCopyTopicLink && onOpenTopicInBrowser && onHideTopic && onReportTopic);
+    Boolean(
+      onShareTopic && onCopyTopicLink && onOpenTopicInBrowser && onHideTopic && onReportTopic,
+    );
 
   return (
     <>
@@ -98,6 +104,15 @@ export function TopicToolbars({
                       目录
                     </Stack.Toolbar.MenuAction>
                   ) : null}
+                  {onToggleReverseReplies ? (
+                    <Stack.Toolbar.MenuAction
+                      icon="arrow.up.arrow.down"
+                      isOn={isReverseReplies}
+                      onPress={onToggleReverseReplies}
+                    >
+                      楼层倒序
+                    </Stack.Toolbar.MenuAction>
+                  ) : null}
                   {onToggleOpOnly ? (
                     <Stack.Toolbar.MenuAction
                       icon="person.crop.circle"
@@ -114,37 +129,38 @@ export function TopicToolbars({
                   编辑此主题
                 </Stack.Toolbar.MenuAction>
               ) : null}
-              <Stack.Toolbar.MenuAction icon="square.and.arrow.up" onPress={onShareTopic}>
-                分享
-              </Stack.Toolbar.MenuAction>
-              <Stack.Toolbar.MenuAction icon="link" onPress={onCopyTopicLink}>
-                复制链接
-              </Stack.Toolbar.MenuAction>
-              <Stack.Toolbar.MenuAction icon="safari" onPress={onOpenTopicInBrowser}>
-                在浏览器中打开
-              </Stack.Toolbar.MenuAction>
-              <Stack.Toolbar.MenuAction icon="eye.slash" onPress={onHideTopic}>
-                隐藏此主题
-              </Stack.Toolbar.MenuAction>
-              <Stack.Toolbar.Menu icon="exclamationmark.bubble" title="举报此主题">
-                {REPORT_REASONS.map((reason) => (
-                  <Stack.Toolbar.MenuAction
-                    key={reason}
-                    onPress={() => onReportTopic?.(reason)}
-                  >
-                    {reason}
-                  </Stack.Toolbar.MenuAction>
-                ))}
-              </Stack.Toolbar.Menu>
-              {topicAuthorName && !isSelfTopicAuthor && onBlockTopicAuthor ? (
-                <Stack.Toolbar.MenuAction
-                  icon="hand.raised"
-                  destructive
-                  onPress={onBlockTopicAuthor}
-                >
-                  {`屏蔽作者 @${topicAuthorName}`}
+              <Stack.Toolbar.Menu inline title="分享">
+                <Stack.Toolbar.MenuAction icon="square.and.arrow.up" onPress={onShareTopic}>
+                  分享
                 </Stack.Toolbar.MenuAction>
-              ) : null}
+                <Stack.Toolbar.MenuAction icon="link" onPress={onCopyTopicLink}>
+                  复制链接
+                </Stack.Toolbar.MenuAction>
+                <Stack.Toolbar.MenuAction icon="safari" onPress={onOpenTopicInBrowser}>
+                  在浏览器中打开
+                </Stack.Toolbar.MenuAction>
+              </Stack.Toolbar.Menu>
+              <Stack.Toolbar.Menu inline title="管理">
+                <Stack.Toolbar.MenuAction icon="eye.slash" onPress={onHideTopic}>
+                  隐藏此主题
+                </Stack.Toolbar.MenuAction>
+                <Stack.Toolbar.Menu icon="exclamationmark.bubble" title="举报此主题">
+                  {REPORT_REASONS.map((reason) => (
+                    <Stack.Toolbar.MenuAction key={reason} onPress={() => onReportTopic?.(reason)}>
+                      {reason}
+                    </Stack.Toolbar.MenuAction>
+                  ))}
+                </Stack.Toolbar.Menu>
+                {topicAuthorName && !isSelfTopicAuthor && onBlockTopicAuthor ? (
+                  <Stack.Toolbar.MenuAction
+                    icon="hand.raised"
+                    destructive
+                    onPress={onBlockTopicAuthor}
+                  >
+                    {`屏蔽作者 @${topicAuthorName}`}
+                  </Stack.Toolbar.MenuAction>
+                ) : null}
+              </Stack.Toolbar.Menu>
             </Stack.Toolbar.Menu>
           ) : (
             <Stack.Toolbar.Button

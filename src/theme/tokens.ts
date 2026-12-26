@@ -20,8 +20,8 @@ export const palette = {
   surface2Light: '#F2F3F5',
   dividerLight: '#EDEFF1',
   textPrimaryLight: '#1A1A1B',
-  textSecondaryLight: '#7C7C7C',
-  textTertiaryLight: '#AFAFAF',
+  textSecondaryLight: '#626262',
+  textTertiaryLight: '#6D6D6D',
   iconInactiveLight: '#878A8C',
 
   // Dark
@@ -30,8 +30,8 @@ export const palette = {
   surface2Dark: '#343536',
   dividerDark: '#343536',
   textPrimaryDark: '#D7DADC',
-  textSecondaryDark: '#818384',
-  textTertiaryDark: '#57595B',
+  textSecondaryDark: '#B0B2B3',
+  textTertiaryDark: '#A2A4A5',
   iconInactiveDark: '#818384',
 } as const;
 

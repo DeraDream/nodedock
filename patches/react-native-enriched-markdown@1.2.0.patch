@@ -1,0 +1,90 @@
+diff --git a/ios/views/ENRMMarkdownTextView.m b/ios/views/ENRMMarkdownTextView.m
+index c790eb1896c04ee40456649a8b375558ad7a09f3..180050c9b2dfdfc720703dd019e3347a2a67dec3 100644
+--- a/ios/views/ENRMMarkdownTextView.m
++++ b/ios/views/ENRMMarkdownTextView.m
+@@ -15,6 +15,7 @@
+   // stands in for it: it would show through that image.
+   ENRMLinkPillAttachment *_liftedPill;
+   NSUInteger _pillMenuIndex;
++  CGRect _mentionMenuAnchor;
+ }
+ 
+ - (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer
+@@ -104,16 +105,18 @@
+                     size.width, size.height);
+ }
+ 
+-/// Whether the character at `index` is a pill whose link has a menu.
++/// Mentions use our own menu interaction so UIKit never creates a web preview.
+ - (BOOL)presentsLinkMenuAtIndex:(NSUInteger)index
+ {
+   ENRMLinkContextMenus *menus = [self linkContextMenus];
+   NSTextStorage *storage = self.textStorage;
+   if (menus.entries.count == 0 || index >= storage.length)
+     return NO;
++  NSString *url = linkURLAtRange(self, NSMakeRange(index, 1));
+   id attachment = [storage attribute:NSAttachmentAttributeName atIndex:index effectiveRange:NULL];
+-  return [attachment isKindOfClass:ENRMLinkPillAttachment.class] &&
+-         [menus hasMenuForURL:linkURLAtRange(self, NSMakeRange(index, 1))];
++  BOOL isMention = [url hasPrefix:@"https://mention.nodedock.invalid/"];
++  return (isMention || [attachment isKindOfClass:ENRMLinkPillAttachment.class]) &&
++         [menus hasMenuForURL:url];
+ }
+ 
+ /// The character index of the pill under `point` when its link has a menu, else NSNotFound.
+@@ -122,9 +125,21 @@
+   if ([self linkContextMenus].entries.count == 0)
+     return NSNotFound;
+   NSUInteger index = ENRMCharacterIndexAtPoint(self, point);
+-  if (index == NSNotFound || ![self presentsLinkMenuAtIndex:index] ||
+-      !CGRectContainsPoint([self pillFrameAtIndex:index], point))
++  if (index == NSNotFound || ![self presentsLinkMenuAtIndex:index])
+     return NSNotFound;
++  id attachment = [self.textStorage attribute:NSAttachmentAttributeName atIndex:index effectiveRange:NULL];
++  CGRect frame;
++  if ([attachment isKindOfClass:ENRMLinkPillAttachment.class]) {
++    frame = [self pillFrameAtIndex:index];
++  } else {
++    NSUInteger glyph = [self.layoutManager glyphIndexForCharacterAtIndex:index];
++    frame = [self.layoutManager boundingRectForGlyphRange:NSMakeRange(glyph, 1)
++                                          inTextContainer:self.textContainer];
++    frame = CGRectOffset(frame, self.textContainerInset.left, self.textContainerInset.top);
++  }
++  if (!CGRectContainsPoint(CGRectInset(frame, -2, -2), point))
++    return NSNotFound;
++  _mentionMenuAnchor = frame;
+   return index;
+ }
+ 
+@@ -175,8 +190,20 @@
+     if (self.window == nil || _pillMenuIndex >= storage.length)
+       return nil;
+     id attachment = [storage attribute:NSAttachmentAttributeName atIndex:_pillMenuIndex effectiveRange:NULL];
++    if (![attachment isKindOfClass:ENRMLinkPillAttachment.class]) {
++      // Anchor the menu to the pressed character without showing a web or text preview.
++      CGRect frame = _mentionMenuAnchor;
++      if (CGRectIsEmpty(frame) || CGRectIsNull(frame))
++        return nil;
++      UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:frame.size];
++      UIImage *transparent = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
++        (void)context;
++      }];
++      [_pillLift layImage:transparent atFrame:frame overView:self];
++      return [_pillLift previewWithCornerRadius:0 backgroundColor:UIColor.clearColor];
++    }
+     CGRect frame = [self pillFrameAtIndex:_pillMenuIndex];
+-    if (![attachment isKindOfClass:ENRMLinkPillAttachment.class] || CGRectIsNull(frame))
++    if (CGRectIsNull(frame))
+       return nil;
+     UIImage *image = [(ENRMLinkPillAttachment *)attachment imageForBounds:(CGRect){CGPointZero, frame.size}
+                                                             textContainer:self.textContainer
+@@ -185,7 +212,8 @@
+     _liftedPill = attachment;
+     [self setPill:_liftedPill lifted:YES];
+   }
+-  return [_pillLift previewWithCornerRadius:_liftedPill.cornerRadius backgroundColor:UIColor.clearColor];
++  return [_pillLift previewWithCornerRadius:_liftedPill ? _liftedPill.cornerRadius : 0
++                           backgroundColor:UIColor.clearColor];
+ }
+ 
+ - (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
