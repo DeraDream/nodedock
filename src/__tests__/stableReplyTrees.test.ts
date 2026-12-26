@@ -1,5 +1,4 @@
 import type { Reply } from '@/api';
-import { projectThreadQuotes } from '@/utils/replyQuotes';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import {
   createStableReplyTrees,
@@ -32,7 +31,6 @@ describe('树状置顶楼层', () => {
     const initial = prepareReplyTrees([pin, reply(1), reply(2, '@user35 多谢')]);
     expect(initial.pinnedRows).toEqual([{ rowKey: 'thread-pin-35', reply: pin, floor: 35 }]);
     expect(ids(initial.source)).toEqual([[1], [2]]);
-    expect(initial.quotesMap.size).toBe(0);
 
     const loaded = prepareReplyTrees([pin, reply(1), reply(2), original, reply(36, '@user35 #35')]);
     expect(loaded.pinnedRows).toEqual(initial.pinnedRows);
@@ -41,15 +39,16 @@ describe('树状置顶楼层', () => {
     expect([...loaded.pinnedRows, ...collapsed.rows].map((row) => row.floor)).toEqual([35, 1]);
   });
 
-  it('多条置顶保持原顺序，引用跳转使用真实楼层在完整列表中的下标', () => {
+  it('多条置顶保持原顺序，真实楼层仍独立构造对话树', () => {
     const regular = [reply(1), reply(2), reply(3, '另见 @user2 #2')];
     const pins = [regular[1], regular[0]].map((item) => ({ ...item, isPinnedCopy: true }));
-    const { pinnedRows, source, quotesMap } = prepareReplyTrees([...pins, ...regular]);
+    const { pinnedRows, source } = prepareReplyTrees([...pins, ...regular]);
     expect(pinnedRows.map((row) => row.floor)).toEqual([2, 1]);
     expect(ids(source)).toEqual([[1], [2], [3]]);
-    const rows = regular.map((item) => ({ reply: item, floor: item.floor! }));
-    const quotes = projectThreadQuotes(rows, quotesMap, undefined, pinnedRows.length);
-    expect(quotes.get(3)).toMatchObject([{ floor: 2, listIndex: 3 }]);
+    const rows = source.flatMap((tree) => buildReplyThreadRows(tree.replies).rows);
+    expect([...pinnedRows.map((row) => row.floor), ...rows.map((row) => row.floor)]).toEqual([
+      2, 1, 1, 2, 3,
+    ]);
   });
 });
 

@@ -14,16 +14,11 @@ import { RichContent } from '@/components/RichContent';
 import { RoleBadges } from '@/components/RoleBadges';
 import { UserMetaBadges } from '@/components/UserMetaBadges';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { radius, spacing } from '@/theme/tokens';
+import { spacing } from '@/theme/tokens';
 import { chickenLegDisplay } from '@/utils/chickenLegDisplay';
 import { formatRelativeTime } from '@/utils/format';
-import { getQuotedPreviewText, type QuotedReply } from '@/utils/replyQuotes';
 import { toastError } from '@/utils/toast';
-import {
-  stripLeadingQuoteForNestedReply,
-  THREAD_GEOMETRY,
-  type ReplyThreadRow,
-} from '@/utils/replyThreading';
+import { THREAD_GEOMETRY, type ReplyThreadRow } from '@/utils/replyThreading';
 
 const ACTION_ROW_HEIGHT = 26; // 与 iOS 三点菜单的点击区域等高
 
@@ -36,13 +31,11 @@ interface ReplyItemProps {
   isThanked?: boolean;
   isUpvoted?: boolean;
   isChickenLegged?: boolean;
-  quotedReplies?: QuotedReply[];
   threadRow?: ReplyThreadRow;
   pendingReplyCount?: number;
   onShowPendingReplies?: () => void;
   onToggleThreadCollapse?: (replyId: number) => void;
   isHighlighted?: boolean;
-  onPressQuotedReply?: (quoted: QuotedReply) => void;
   onReplyToUser?: (username: string, floor?: number) => void;
   onThankReply?: (reply: Reply) => void;
   onChickenLegReply?: (reply: Reply) => Promise<void>;
@@ -91,13 +84,11 @@ function ReplyItemBody({
   isThanked = false,
   isUpvoted = false,
   isChickenLegged = false,
-  quotedReplies,
   threadRow,
   pendingReplyCount = 0,
   onShowPendingReplies,
   onToggleThreadCollapse,
   isHighlighted = false,
-  onPressQuotedReply,
   onReplyToUser,
   onThankReply,
   onChickenLegReply,
@@ -116,8 +107,6 @@ function ReplyItemBody({
   const chickenLeg = chickenLegDisplay(reply.chickenLegCount, isChickenLegged);
   const [pendingChickenReplyId, setPendingChickenReplyId] = useState<number | null>(null);
   const isChickenPending = pendingChickenReplyId === reply.id;
-  const quoteFontSize = Math.max(12, (typography.body.fontSize ?? 16) - 2);
-  const quoteLineHeight = Math.round(quoteFontSize * 1.45);
   const handlePressAuthorCard = (focusTagEditor = false) => {
     if (!reply.member.username) return;
     openMemberQuickCard({
@@ -147,8 +136,6 @@ function ReplyItemBody({
   const avatarBottom = rowTopPad + avatarSize;
   const toggleCenterFromBottom = rowBottomPad + (threadRow?.isCollapsed ? 14 : 15);
   const spineColor = colors.isDark ? 'rgba(155, 162, 175, 0.34)' : 'rgba(120, 126, 138, 0.36)';
-
-  const bodyData = threadRow?.hidesQuote ? stripLeadingQuoteForNestedReply(reply) : reply;
 
   const lastAncestorLevel = (threadRow?.ancestorContinues.length ?? 0) - 1;
   const parentSpineX =
@@ -318,70 +305,9 @@ function ReplyItemBody({
           </Text>
         </View>
 
-        {threadRow && quotedReplies?.length ? (
-          <View style={styles.quotedList}>
-            {quotedReplies.map((quoted) => {
-              const previewText = getQuotedPreviewText(quoted.reply);
-              return (
-                <Pressable
-                  key={quoted.reply.id}
-                  disabled={!onPressQuotedReply}
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    onPressQuotedReply?.(quoted);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`查看 ${quoted.reply.member.username} 在第 ${quoted.floor} 楼的回复`}
-                  style={({ pressed }) => [
-                    styles.quotedCard,
-                    { backgroundColor: colors.surface2 },
-                    pressed && { opacity: 0.75 },
-                  ]}
-                >
-                  <View style={styles.quotedHeader}>
-                    <AvatarImage
-                      uri={quoted.reply.member.avatar}
-                      style={[styles.quotedAvatar, { backgroundColor: colors.divider }]}
-                      iconSize={9}
-                      transition={100}
-                    />
-                    <Text
-                      style={[styles.quotedUsername, { color: colors.textPrimary }]}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.35}
-                    >
-                      {quoted.reply.member.username}
-                    </Text>
-                    {quoted.isOp ? <ReplyBadge label="楼主" /> : null}
-                    <View style={styles.spacer} />
-                    <Text
-                      style={[styles.quotedFloor, { color: colors.textTertiary }]}
-                      maxFontSizeMultiplier={1.35}
-                    >
-                      #{quoted.floor}
-                    </Text>
-                  </View>
-                  {previewText ? (
-                    <Text
-                      style={{
-                        color: colors.textSecondary,
-                        fontSize: quoteFontSize,
-                        lineHeight: quoteLineHeight,
-                      }}
-                      numberOfLines={3}
-                    >
-                      {previewText}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
-
         <RichContent
-          content={bodyData.content}
-          contentRendered={bodyData.contentRendered}
+          content={reply.content}
+          contentRendered={reply.contentRendered}
           topicId={topicId}
           floor={floor}
           commentsPerPage={commentsPerPage}
@@ -573,37 +499,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingVertical: 2,
-  },
-  quotedList: {
-    gap: 6,
-    marginTop: 2,
-    marginBottom: 2,
-  },
-  quotedCard: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: radius.md,
-    gap: 3,
-  },
-  quotedHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  quotedAvatar: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-  },
-  quotedUsername: {
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
-    flexShrink: 1,
-  },
-  quotedFloor: {
-    fontSize: 11,
-    lineHeight: 14,
   },
   pendingThreadReplies: {
     position: 'absolute',

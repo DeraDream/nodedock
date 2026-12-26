@@ -48,7 +48,7 @@ export function prepareReplyTrees(replies: readonly Reply[], opUsername?: string
     )
     .map(({ reply }) => reply);
   const thread = buildReplyThreadRows(inFloorOrder, opUsername);
-  return { pinnedRows, source: groupReplyTrees(thread.rows), quotesMap: thread.quotesMap };
+  return { pinnedRows, source: groupReplyTrees(thread.rows) };
 }
 
 export function groupReplyTrees(rows: readonly ReplyThreadRow[]): ReplyTreeSnapshot[] {

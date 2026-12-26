@@ -1,6 +1,5 @@
 import { stripHtml } from '@/api/parsers';
 import type { Reply } from '@/api/types';
-import { buildReplyQuotesMap, type QuotedReply } from '@/utils/replyQuotes';
 
 const MD_LEADING_QUOTE_MENTION =
   /^\s*>\s*@([^\s@[\]()<>#，。：；！？]{1,32})(?:[ \t]*(?:\[#(\d{1,5})\]\([^)]*\)|#(\d{1,5})))?/;
@@ -57,8 +56,6 @@ export interface ReplyThreadRow {
   depth: number;
   parentReplyId: number | null;
   parentFloor: number | null;
-  /** 父楼层已直接绘制在上方，隐藏重复引用框并剥离句首冗余 @提及 / 引用块 */
-  hidesQuote: boolean;
   /**
    * 长度为 `depth` 的布尔数组（索引 `k` 对应 `depth = k` 祖先的竖向脊线）：
    * `true` 表示该祖先在后续行仍有未结束的兄弟子树，脊线需贯穿整行高度。
@@ -103,14 +100,12 @@ export function buildReplyThreadRows(
 ): {
   rows: ReplyThreadRow[];
   parentByReplyId: Map<number, number>;
-  quotesMap: Map<number, QuotedReply[]>;
 } {
-  const quotesMap = buildReplyQuotesMap(replies, opUsername);
   const count = replies.length;
   const parentByReplyId = new Map<number, number>();
 
   if (count === 0) {
-    return { rows: [], parentByReplyId, quotesMap };
+    return { rows: [], parentByReplyId };
   }
 
   const parentIdx = new Array<number>(count).fill(-1);
@@ -230,7 +225,6 @@ export function buildReplyThreadRows(
     const pIdx = parentIdx[item.index];
     const parentReply = pIdx >= 0 ? replies[pIdx] : null;
     const parentFloor = parentReply ? (parentReply.floor ?? pIdx + 1) : null;
-    const linked = pIdx >= 0;
     const extendsOwnLine = offset + 1 < order.length && order[offset + 1].depth > item.depth;
     const hasChildren = childrenIdx[item.index].length > 0;
     const isCollapsed = hasChildren && collapsedReplyIds.has(reply.id);
@@ -243,7 +237,6 @@ export function buildReplyThreadRows(
       depth: item.depth,
       parentReplyId: parentReply ? parentReply.id : null,
       parentFloor,
-      hidesQuote: linked,
       ancestorContinues: continuesByOffset[offset],
       extendsOwnLine,
       hasChildren,
@@ -253,47 +246,5 @@ export function buildReplyThreadRows(
     };
   });
 
-  return { rows, parentByReplyId, quotesMap };
-}
-
-const LEADING_MD_BLOCKQUOTE_REGEX = /^(?:\s*>[^\n]*(?:\n|$))+\s*/;
-const LEADING_MD_MENTION_REGEX =
-  /^\s*@([^\s@[\]()<>#，。：；！？]{1,32})(?:[ \t]*(?:\[#\d{1,5}\]\([^)]*\)|#\d{1,5}|\d{1,5}\s*楼))?[ \t,:：，]*/;
-
-const LEADING_HTML_BLOCKQUOTE_REGEX = /^\s*<blockquote\b[^>]*>[\s\S]*?<\/blockquote>\s*/i;
-const LEADING_HTML_P_MENTION_REGEX =
-  /^(\s*<p\b[^>]*>)\s*@?(?:[ \t]|&nbsp;)*<a\b[^>]+href=["'][^"']*\/(?:space|member)\/[^"'#?]+["'][^>]*>[\s\S]*?<\/a>(?:(?:[ \t]|&nbsp;)*(?:<a\b[^>]*href=["'][^"']*#\d{1,5}["'][^>]*>[\s\S]*?<\/a>|#\d{1,5}|\d{1,5}(?:[ \t]|&nbsp;)*楼))?(?:[ \t,:：，]|&nbsp;)*/i;
-
-/**
- * 在树状嵌套模式下，子回复已紧贴父回复下方显示，剥离句首重复的引用块或 `@父楼层` 前缀（若剥离后为空则保留原文）。
- */
-export function stripLeadingQuoteForNestedReply(
-  reply: Pick<Reply, 'content' | 'contentRendered'>,
-): { content: string; contentRendered?: string } {
-  let nextContent = reply.content ?? '';
-  if (nextContent) {
-    let candidate = nextContent.replace(LEADING_MD_BLOCKQUOTE_REGEX, '');
-    candidate = candidate.replace(LEADING_MD_MENTION_REGEX, '').trim();
-    if (candidate.length > 0) {
-      nextContent = candidate;
-    }
-  }
-
-  let nextHtml = reply.contentRendered;
-  if (nextHtml) {
-    let htmlCandidate = nextHtml.replace(LEADING_HTML_BLOCKQUOTE_REGEX, '');
-    htmlCandidate = htmlCandidate.replace(LEADING_HTML_P_MENTION_REGEX, '$1');
-    // Remove empty leading <p></p> if paragraph only held the mention
-    htmlCandidate = htmlCandidate
-      .replace(/^\s*<p\b[^>]*>\s*(?:<br\s*\/?>\s*)*<\/p>\s*/i, '')
-      .trim();
-    if (stripHtml(htmlCandidate).trim().length > 0 || /<img\b/i.test(htmlCandidate)) {
-      nextHtml = htmlCandidate;
-    }
-  }
-
-  return {
-    content: nextContent,
-    contentRendered: nextHtml,
-  };
+  return { rows, parentByReplyId };
 }

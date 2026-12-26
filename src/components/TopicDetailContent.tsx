@@ -220,10 +220,7 @@ export function TopicDetailContent({
     replyScrollAnchorYRef.current = null;
   }, [topicId]);
   const { opOnly, toggleOpOnly } = useOpOnlyFilter(topicId, listRef);
-  const { highlightedReplyId, flashHighlightReply, handlePressQuotedReply } = useReplyHighlight(
-    topicId,
-    listRef,
-  );
+  const { highlightedReplyId, flashHighlightReply } = useReplyHighlight(topicId);
   const submittingReplyRef = useRef(false);
   const recordedTopicIdRef = useRef<number | null>(null);
 
@@ -649,7 +646,6 @@ export function TopicDetailContent({
     collapsedIds: collapsedThreadIds,
   });
 
-  const { quotedRepliesMap } = stableTrees;
   const revealPendingTree = stableTrees.revealTree;
   const revealThreadFloor = stableTrees.revealFloor;
   const handleShowPendingThread = useCallback(
@@ -698,7 +694,6 @@ export function TopicDetailContent({
       replyDisplayMode: effectiveDisplayMode,
       viewMode,
       highlightedReplyId,
-      quotedRepliesMap,
       collapsedThreadIds,
       pendingTrees: stableTrees.pending,
       currentUsername: webSession?.username,
@@ -708,7 +703,6 @@ export function TopicDetailContent({
       effectiveDisplayMode,
       viewMode,
       highlightedReplyId,
-      quotedRepliesMap,
       collapsedThreadIds,
       stableTrees.pending,
       webSession?.username,
@@ -1330,7 +1324,6 @@ export function TopicDetailContent({
                   isChickenLegged={
                     Boolean(item.reply.isChickenLegged) || chickenLeggedReplySet.has(item.reply.id)
                   }
-                  quotedReplies={quotedRepliesMap?.get(item.reply.id)}
                   threadRow={item.threadRow}
                   pendingReplyCount={
                     item.threadRow?.isTreeEnd && item.threadRootId !== undefined
@@ -1344,7 +1337,6 @@ export function TopicDetailContent({
                   }
                   onToggleThreadCollapse={handleToggleThreadCollapse}
                   isHighlighted={highlightedReplyId === item.reply.id}
-                  onPressQuotedReply={handlePressQuotedReply}
                   onReplyToUser={handleReplyToUser}
                   onThankReply={handleThankReply}
                   onChickenLegReply={handleChickenLegReply}

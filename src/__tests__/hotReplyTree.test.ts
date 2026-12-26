@@ -2,7 +2,6 @@ import type { Reply } from '@/api';
 import { parseNodeSeekPostPageHtml } from '@/api/parsers';
 import { mergeReplyPages } from '@/utils/mergeReplyPages';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
-import { buildReplyQuotesMap } from '@/utils/replyQuotes';
 import {
   createStableReplyTrees,
   pendingReplyCounts,
@@ -129,7 +128,6 @@ test('an explicit missing or mismatched floor never falls back to another reply 
     null,
     null,
   ]);
-  expect(buildReplyQuotesMap(replies).size).toBe(0);
 });
 
 test('a visible orphan remains stable if its parent arrives in a new tree', () => {

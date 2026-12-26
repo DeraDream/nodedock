@@ -3,7 +3,6 @@ import { useCallback, useMemo, useState } from 'react';
 
 import type { Reply } from '@/api';
 import type { DisplayRow } from '@/components/topic-detail/types';
-import { projectThreadQuotes } from '@/utils/replyQuotes';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import {
   createStableReplyTrees,
@@ -54,11 +53,8 @@ export function useStableReplyTrees({
   opUsername,
   collapsedIds,
 }: StableReplyTreesOptions) {
-  const { pinnedRows, source, quotesMap } = useMemo(
-    () =>
-      enabled
-        ? prepareReplyTrees(replies, opUsername)
-        : { pinnedRows: [], source: [], quotesMap: null },
+  const { pinnedRows, source } = useMemo(
+    () => (enabled ? prepareReplyTrees(replies, opUsername) : { pinnedRows: [], source: [] }),
     [enabled, replies, opUsername],
   );
   const key = `${scope}:${enabled}`;
@@ -111,11 +107,6 @@ export function useStableReplyTrees({
     () => (pinnedRows.length ? [...pinnedRows, ...treeRows] : treeRows),
     [pinnedRows, treeRows],
   );
-  const quotedRepliesMap = useMemo(
-    () =>
-      quotesMap ? projectThreadQuotes(treeRows, quotesMap, opUsername, pinnedRows.length) : null,
-    [treeRows, quotesMap, opUsername, pinnedRows.length],
-  );
 
   const onViewableItemsChanged = useCallback(
     (info: OnViewableItemsChangedInfo<DisplayRow>) => {
@@ -165,5 +156,5 @@ export function useStableReplyTrees({
     [key],
   );
 
-  return { rows, quotedRepliesMap, pending, revealTree, revealFloor, onViewableItemsChanged };
+  return { rows, pending, revealTree, revealFloor, onViewableItemsChanged };
 }

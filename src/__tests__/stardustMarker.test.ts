@@ -4,7 +4,6 @@ import {
   parseStardustReceiptUrl,
   stripStardustMarkers,
 } from '@/utils/stardustMarker';
-import { getQuotedPreviewText } from '@/utils/replyQuotes';
 
 describe('stardustMarker', () => {
   it('parses NodeSeek HTML data-href stardust-receive anchors and decodes + spaces & %2B pluses', () => {
@@ -76,23 +75,12 @@ describe('stardustMarker', () => {
 
   it('computes post pagination URL accurately for OP and reply floors', () => {
     expect(buildStardustTopicPostUrl(1142882, 0)).toBe('https://www.nodeseek.com/post-1142882-1');
-    expect(buildStardustTopicPostUrl(1142882, 1)).toBe(
-      'https://www.nodeseek.com/post-1142882-1#1',
-    );
+    expect(buildStardustTopicPostUrl(1142882, 1)).toBe('https://www.nodeseek.com/post-1142882-1#1');
     expect(buildStardustTopicPostUrl(1142882, 10)).toBe(
       'https://www.nodeseek.com/post-1142882-1#10',
     );
     expect(buildStardustTopicPostUrl(1142882, 11)).toBe(
       'https://www.nodeseek.com/post-1142882-2#11',
     );
-  });
-
-  it('formats quoted reply preview cleanly when a reply contains a stardust card', () => {
-    const preview = getQuotedPreviewText({
-      content:
-        'nsapp://stardust-receive?member_id=12&ref_id=34&description=Pay+with+Stardust&diff=5&onetime=true',
-      contentRendered: undefined,
-    });
-    expect(preview).toBe('[星辰收款]');
   });
 });
