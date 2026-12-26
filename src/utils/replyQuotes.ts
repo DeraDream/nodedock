@@ -121,6 +121,7 @@ export function buildReplyQuotesMap(
       for (const mention of mentions) {
         if (mention.floorHint === 0) continue; // 主帖不是楼主之前的某条回复。
         const targetLower = mention.username.toLowerCase();
+        if (mention.floorHint === undefined && targetLower === opLower) continue;
         let target: QuotedReply | undefined;
 
         if (mention.floorHint !== undefined) {
@@ -130,7 +131,7 @@ export function buildReplyQuotesMap(
           }
         }
 
-        if (!target) {
+        if (!target && mention.floorHint === undefined) {
           target = latestByUsername.get(targetLower);
         }
 

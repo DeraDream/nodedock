@@ -88,6 +88,7 @@ import { getReplyCardEdges } from '@/utils/replyCardLayout';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { toastError, toastSuccess } from '@/utils/toast';
 import { orderReplyRows } from '@/utils/replyOrder';
+import { mergeReplyPages } from '@/utils/mergeReplyPages';
 
 const HEADER_HIDE_OFFSET = 36;
 const HEADER_SHOW_TOP_OFFSET = 24;
@@ -618,23 +619,11 @@ export function TopicDetailContent({
   const replies = useMemo<Reply[]>(() => {
     const rawPages = repliesData?.pages ?? [];
     if (rawPages.length === 0) return [];
-    const out: Reply[] = [];
-    const seenPinnedIds = new Set<number>();
-    const seenRegularIds = new Set<number>();
-    for (const page of rawPages) {
-      for (const item of page.items) {
-        if (isReplyHidden(item.id) || isUserBlocked(item.member.username)) continue;
-        if (item.isPinnedCopy) {
-          if (seenPinnedIds.has(item.id)) continue;
-          seenPinnedIds.add(item.id);
-        } else {
-          if (seenRegularIds.has(item.id)) continue;
-          seenRegularIds.add(item.id);
-        }
-        out.push(item);
-      }
-    }
-    return out;
+    return mergeReplyPages(
+      rawPages
+        .flatMap((page) => page.items)
+        .filter((item) => !isReplyHidden(item.id) && !isUserBlocked(item.member.username)),
+    );
   }, [repliesData, isReplyHidden, isUserBlocked]);
 
   const opUsername = topic?.member?.username;
@@ -1010,6 +999,7 @@ export function TopicDetailContent({
     handleToggleFavorite,
     handleThankTopic,
     handleThankReply,
+    handleChickenLegReply,
   } = useTopicActions({
     topicId,
     topic,
@@ -1340,10 +1330,6 @@ export function TopicDetailContent({
                   isChickenLegged={
                     Boolean(item.reply.isChickenLegged) || chickenLeggedReplySet.has(item.reply.id)
                   }
-                  thanksCount={Math.max(
-                    item.reply.thanks ?? 0,
-                    actionState?.replyThanksMap?.[item.reply.id] ?? 0,
-                  )}
                   quotedReplies={quotedRepliesMap?.get(item.reply.id)}
                   threadRow={item.threadRow}
                   pendingReplyCount={
@@ -1361,6 +1347,7 @@ export function TopicDetailContent({
                   onPressQuotedReply={handlePressQuotedReply}
                   onReplyToUser={handleReplyToUser}
                   onThankReply={handleThankReply}
+                  onChickenLegReply={handleChickenLegReply}
                   canEdit={isSelfReply(item.reply) && !topic?.isLocked}
                   isSelf={isSelfReply(item.reply)}
                   onEditReply={handleOpenEditReply}

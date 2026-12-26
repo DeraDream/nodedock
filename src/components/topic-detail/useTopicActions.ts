@@ -1,11 +1,14 @@
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { Alert, Keyboard, Platform, Share } from 'react-native';
 
 import {
   NodeSeekApiError,
+  queryKeys,
+  type PaginatedResult,
   type EditReplyParams,
   type EditTopicParams,
   type Reply,
@@ -24,7 +27,8 @@ import {
   showReportReasonSheet,
   type ActionOption,
 } from '@/utils/moderationActions';
-import { toastError, toastSuccess } from '@/utils/toast';
+import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
+import { runExclusiveReplyReaction } from '@/utils/replyReaction';
 
 export interface UseTopicActionsParams {
   topicId: number;
@@ -121,6 +125,8 @@ export function useTopicActions({
   readingMenuOptions,
 }: UseTopicActionsParams) {
   const { showTopicMenu, topicMenu } = useTopicMenu();
+  const queryClient = useQueryClient();
+  const pendingChickenLegs = useRef(new Set<number>());
 
   const handleOpenEditReply = useCallback(
     (reply: Reply, floor: number) => {
@@ -213,9 +219,9 @@ export function useTopicActions({
   const topicAuthorName = topic?.member?.username;
   const isSelfTopicAuthor = Boolean(
     topic?.isMe ||
-      (topicAuthorName &&
-        webSession?.username &&
-        topicAuthorName.toLowerCase() === webSession.username.toLowerCase()),
+    (topicAuthorName &&
+      webSession?.username &&
+      topicAuthorName.toLowerCase() === webSession.username.toLowerCase()),
   );
 
   const handleShareTopic = () => {
@@ -476,9 +482,7 @@ export function useTopicActions({
   };
 
   const handleThankTopic = () => {
-    const alreadyUpvoted = Boolean(
-      isTopicUpvoted ?? actionState?.isUpvoted ?? topic?.isLiked,
-    );
+    const alreadyUpvoted = Boolean(isTopicUpvoted ?? actionState?.isUpvoted ?? topic?.isLiked);
     const alreadyChickenLegged = Boolean(
       isTopicChickenLegged ?? actionState?.isChickenLegged ?? topic?.isChickenLegged,
     );
@@ -543,9 +547,50 @@ export function useTopicActions({
     Alert.alert('互动支持楼主', message, buttons);
   };
 
+  const handleChickenLegReply = async (reply: Reply): Promise<void> => {
+    if (pendingChickenLegs.current.has(reply.id)) return;
+    const cachedAction = queryClient.getQueryData<TopicActionState>(
+      queryKeys.topicActionState(topicId),
+    );
+    const cachedReplies = queryClient.getQueriesData<InfiniteData<PaginatedResult<Reply>>>({
+      queryKey: queryKeys.topicReplies(topicId, true),
+    });
+    const alreadyGiven = Boolean(
+      reply.isChickenLegged ||
+      chickenLeggedReplySet?.has(reply.id) ||
+      cachedAction?.chickenLeggedReplyIds?.includes(reply.id) ||
+      cachedReplies.some(([, data]) =>
+        data?.pages.some((page) =>
+          page.items.some((item) => item.id === reply.id && item.isChickenLegged),
+        ),
+      ),
+    );
+    if (alreadyGiven) {
+      toastInfo('已经加过鸡腿');
+      return;
+    }
+    if (!hasWebSession) {
+      promptWebLoginForAction('投喂鸡腿');
+      return;
+    }
+    await runExclusiveReplyReaction(pendingChickenLegs.current, reply.id, async () => {
+      try {
+        await thankReplyMutation.mutateAsync({
+          replyId: reply.id,
+          once: actionState?.once,
+          currentThanks: Math.max(reply.thanks ?? 0, actionState?.replyThanksMap?.[reply.id] ?? 0),
+          reaction: 'chickenLeg',
+        });
+        toastSuccess('已给该回复加鸡腿', { iosIcon: 'heart.fill', iosIconColor: colors.brand });
+      } catch (err) {
+        toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
+      }
+    });
+  };
+
   const handleThankReply = (reply: Reply) => {
-    const alreadyUpvoted =
-      Boolean(reply.isLiked) || Boolean(upvotedReplySet?.has(reply.id));
+    if (pendingChickenLegs.current.has(reply.id)) return;
+    const alreadyUpvoted = Boolean(reply.isLiked) || Boolean(upvotedReplySet?.has(reply.id));
     const alreadyChickenLegged =
       Boolean(reply.isChickenLegged) || Boolean(chickenLeggedReplySet?.has(reply.id));
     if (alreadyUpvoted && alreadyChickenLegged) return;
@@ -570,20 +615,22 @@ export function useTopicActions({
       buttons.push({
         text: '点赞（免费）',
         onPress: async () => {
-          try {
-            await thankReplyMutation.mutateAsync({
-              replyId: reply.id,
-              once: actionState?.once,
-              currentThanks,
-              reaction: 'upvote',
-            });
-            toastSuccess('已点赞回复', {
-              iosIcon: 'hand.thumbsup.fill',
-              iosIconColor: colors.brand,
-            });
-          } catch (err) {
-            toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
-          }
+          await runExclusiveReplyReaction(pendingChickenLegs.current, reply.id, async () => {
+            try {
+              await thankReplyMutation.mutateAsync({
+                replyId: reply.id,
+                once: actionState?.once,
+                currentThanks,
+                reaction: 'upvote',
+              });
+              toastSuccess('已点赞回复', {
+                iosIcon: 'hand.thumbsup.fill',
+                iosIconColor: colors.brand,
+              });
+            } catch (err) {
+              toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
+            }
+          });
         },
       });
     }
@@ -591,21 +638,8 @@ export function useTopicActions({
     if (!alreadyChickenLegged) {
       buttons.push({
         text: '加鸡腿 🍗',
-        onPress: async () => {
-          try {
-            await thankReplyMutation.mutateAsync({
-              replyId: reply.id,
-              once: actionState?.once,
-              currentThanks,
-              reaction: 'chickenLeg',
-            });
-            toastSuccess('已给该回复加鸡腿', {
-              iosIcon: 'heart.fill',
-              iosIconColor: colors.brand,
-            });
-          } catch (err) {
-            toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
-          }
+        onPress: () => {
+          void handleChickenLegReply(reply);
         },
       });
     }
@@ -634,5 +668,6 @@ export function useTopicActions({
     handleToggleFavorite,
     handleThankTopic,
     handleThankReply,
+    handleChickenLegReply,
   };
 }

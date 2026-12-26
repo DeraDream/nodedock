@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
 
-export function ReplyBadge({ label }: { label: '楼主' | '置顶' }) {
+export function ReplyBadge({ label }: { label: '楼主' | '置顶' | '热评' }) {
   const { colors, accentColor } = useAppTheme();
   const color = label === '置顶' && accentColor === 'default' ? '#FF6B2C' : colors.brand;
   return (

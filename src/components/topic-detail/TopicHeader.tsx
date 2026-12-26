@@ -248,28 +248,6 @@ export function TopicHeader({
             <Text style={[typography.sectionHeader, { color: colors.textSecondary }]}>
               全部回复 ({topic.replies})
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={reverseReplies ? '当前倒序，切换为正序' : '当前正序，切换为倒序'}
-              onPress={onToggleReverseReplies}
-              hitSlop={8}
-              style={({ pressed }) => ({
-                alignSelf: 'flex-start',
-                flexDirection: 'row',
-                alignItems: 'center',
-                marginTop: 4,
-                opacity: pressed ? 0.65 : 1,
-              })}
-            >
-              <Ionicons
-                name={reverseReplies ? 'arrow-down' : 'arrow-up'}
-                size={13}
-                color={colors.brand}
-              />
-              <Text style={[typography.metadata, { color: colors.brand, marginLeft: 3 }]}>
-                {reverseReplies ? '倒序' : '正序'}
-              </Text>
-            </Pressable>
             {treePrefetchProgress ? (
               <View
                 style={styles.replyTreeProgress}
@@ -289,13 +267,45 @@ export function TopicHeader({
               </View>
             ) : null}
           </View>
-          <NativeSegmentedControl
-            accessibilityLabel="回复样式"
-            value={replyDisplayMode}
-            onChange={onSelectReplyMode}
-            options={REPLY_MODE_OPTIONS}
-            style={styles.replyModeNative}
-          />
+          <View style={styles.replyControls}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={reverseReplies ? '当前倒序，切换为正序' : '当前正序，切换为倒序'}
+              accessibilityState={{ selected: reverseReplies }}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                onToggleReverseReplies();
+              }}
+              hitSlop={4}
+              style={({ pressed }) => [
+                styles.replySortButton,
+                {
+                  backgroundColor: colors.surface2,
+                  borderColor: colors.divider,
+                  opacity: pressed ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name={reverseReplies ? 'arrow-down' : 'arrow-up'}
+                size={15}
+                color={colors.brand}
+              />
+              <Text
+                style={[styles.replySortLabel, { color: colors.brand }]}
+                maxFontSizeMultiplier={1.2}
+              >
+                {reverseReplies ? '倒序' : '正序'}
+              </Text>
+            </Pressable>
+            <NativeSegmentedControl
+              accessibilityLabel="回复样式"
+              value={replyDisplayMode}
+              onChange={onSelectReplyMode}
+              options={REPLY_MODE_OPTIONS}
+              style={styles.replyModeNative}
+            />
+          </View>
         </View>
       </View>
     </View>

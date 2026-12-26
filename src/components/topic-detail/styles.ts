@@ -155,6 +155,25 @@ export const styles = StyleSheet.create({
     minWidth: 0,
     marginRight: spacing.sm,
   },
+  replyControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  replySortButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minHeight: 34,
+    paddingHorizontal: spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.pill,
+  },
+  replySortLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   replyTreeProgress: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -12,3 +12,8 @@ test('reverse order shows newest real floors first and excludes pinned duplicate
   expect(orderReplyRows(rows, false)).toEqual(rows);
   expect(rows.map((item) => item.floor)).toEqual([7, 1, 2, 7]);
 });
+
+test('descending order uses floor numbers even when hot replies were returned first', () => {
+  const rows = [row(7), row(22), row(1), row(2), row(4)];
+  expect(orderReplyRows(rows, true).map((item) => item.floor)).toEqual([22, 7, 4, 2, 1]);
+});

@@ -20,6 +20,7 @@ export interface StableReplyTreesState {
 export function prepareReplyTrees(replies: readonly Reply[], opUsername?: string) {
   const pinnedRows: DisplayRow[] = [];
   const regular: Reply[] = [];
+  const regularIndexById = new Map<number, number>();
   for (const reply of replies) {
     if (reply.isPinnedCopy) {
       pinnedRows.push({
@@ -28,10 +29,25 @@ export function prepareReplyTrees(replies: readonly Reply[], opUsername?: string
         floor: reply.floor ?? pinnedRows.length + 1,
       });
     } else {
-      regular.push(reply);
+      const existingIndex = regularIndexById.get(reply.id);
+      if (existingIndex === undefined) {
+        regularIndexById.set(reply.id, regular.length);
+        regular.push(reply);
+      } else if (reply.isHot && !regular[existingIndex].isHot) {
+        regular[existingIndex] = { ...regular[existingIndex], isHot: true };
+      }
     }
   }
-  const thread = buildReplyThreadRows(regular, opUsername);
+  // The first page may put hot replies ahead of older floors, or omit their normal copy.
+  // Build parent links in floor order, not server order.
+  const inFloorOrder = regular
+    .map((reply, index) => ({ reply, index }))
+    .sort(
+      (a, b) =>
+        (a.reply.floor ?? a.index + 1) - (b.reply.floor ?? b.index + 1) || a.index - b.index,
+    )
+    .map(({ reply }) => reply);
+  const thread = buildReplyThreadRows(inFloorOrder, opUsername);
   return { pinnedRows, source: groupReplyTrees(thread.rows), quotesMap: thread.quotesMap };
 }
 
@@ -78,13 +94,34 @@ export function reconcileReplyTrees(
   revealRoots: ReadonlySet<number> = new Set(),
 ): StableReplyTreesState {
   const previous = new Map(state.trees.map((tree) => [tree.rootId, tree]));
+  const protectedOwners = new Map<number, number>();
+  for (const tree of state.trees) {
+    if (!state.hasViewport || state.protected.has(tree.rootId)) {
+      for (const reply of tree.replies) protectedOwners.set(reply.id, tree.rootId);
+    }
+  }
   const trees = source.map((latest) => {
     const old = previous.get(latest.rootId);
     const reveal =
       revealRoots.has(latest.rootId) ||
       latest.replies.some((reply) => reply.floor === state.revealFloor);
-    if (!old || reveal || (state.hasViewport && !state.protected.has(latest.rootId))) {
+    const hasProtectedMove = latest.replies.some((reply) => {
+      const owner = protectedOwners.get(reply.id);
+      return owner !== undefined && owner !== latest.rootId;
+    });
+    if (
+      reveal ||
+      (!hasProtectedMove && (!old || (state.hasViewport && !state.protected.has(latest.rootId))))
+    ) {
       return reuseTree(old, latest);
+    }
+    if (!old) {
+      return {
+        rootId: latest.rootId,
+        replies: latest.replies.filter(
+          (reply) => reply.id === latest.rootId || !protectedOwners.has(reply.id),
+        ),
+      };
     }
     // Still apply edits, hiding and blocking immediately; only new membership is deferred.
     const current = new Map(latest.replies.map((reply) => [reply.id, reply]));
@@ -95,6 +132,27 @@ export function reconcileReplyTrees(
         return updated ? [updated] : [];
       }),
     });
+  });
+  // If an orphan is reparented into a frozen tree, keep its old visible subtree
+  // until the destination is revealed. Otherwise it would disappear altogether.
+  const latestById = new Map(
+    source.flatMap((tree) => tree.replies.map((reply) => [reply.id, reply] as const)),
+  );
+  const shownIds = new Set(trees.flatMap((tree) => tree.replies.map((reply) => reply.id)));
+  state.trees.forEach((old, previousIndex) => {
+    const remaining = old.replies.flatMap((reply) => {
+      const latest = latestById.get(reply.id);
+      if (!latest || shownIds.has(reply.id)) return [];
+      shownIds.add(reply.id);
+      return [latest];
+    });
+    if (remaining.length) {
+      const retained = reuseTree(old.rootId === remaining[0].id ? old : undefined, {
+        rootId: remaining[0].id,
+        replies: remaining,
+      });
+      trees.splice(Math.min(previousIndex, trees.length), 0, retained);
+    }
   });
   return {
     ...state,

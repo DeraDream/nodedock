@@ -127,12 +127,16 @@ export function buildReplyThreadRows(
       let target: number | undefined;
       if (lead.floor !== undefined && lead.floor > 0) {
         const byFloor = idxByFloor.get(lead.floor);
-        if (byFloor !== undefined && replies[byFloor].member.username.toLowerCase() === targetLower) {
+        if (
+          byFloor !== undefined &&
+          replies[byFloor].member.username.toLowerCase() === targetLower
+        ) {
           target = byFloor;
         }
       }
-      // Floor 0 (or OP without floor) means replying to the main post -> stays top-level.
-      if (target === undefined && lead.floor !== 0) {
+      // An explicit floor is authoritative. Never substitute a different reply if it is missing.
+      // An unqualified mention of the topic author addresses the main post.
+      if (lead.floor === undefined && targetLower !== opUsername?.toLowerCase()) {
         target = latestIdxByUser.get(targetLower);
       }
       if (target !== undefined && target < i) {
@@ -143,6 +147,15 @@ export function buildReplyThreadRows(
     }
     latestIdxByUser.set(reply.member.username.toLowerCase(), i);
     idxByFloor.set(floor, i);
+  }
+
+  // Promote hot replies only among siblings, never above their actual parent.
+  for (const children of childrenIdx) {
+    children.sort(
+      (a, b) =>
+        Number(Boolean(replies[b].isHot)) - Number(Boolean(replies[a].isHot)) ||
+        (replies[a].floor ?? a + 1) - (replies[b].floor ?? b + 1),
+    );
   }
 
   // Reverse pass sums descendant count for each subtree in O(N)
@@ -271,7 +284,9 @@ export function stripLeadingQuoteForNestedReply(
     let htmlCandidate = nextHtml.replace(LEADING_HTML_BLOCKQUOTE_REGEX, '');
     htmlCandidate = htmlCandidate.replace(LEADING_HTML_P_MENTION_REGEX, '$1');
     // Remove empty leading <p></p> if paragraph only held the mention
-    htmlCandidate = htmlCandidate.replace(/^\s*<p\b[^>]*>\s*(?:<br\s*\/?>\s*)*<\/p>\s*/i, '').trim();
+    htmlCandidate = htmlCandidate
+      .replace(/^\s*<p\b[^>]*>\s*(?:<br\s*\/?>\s*)*<\/p>\s*/i, '')
+      .trim();
     if (stripHtml(htmlCandidate).trim().length > 0 || /<img\b/i.test(htmlCandidate)) {
       nextHtml = htmlCandidate;
     }

@@ -11,10 +11,7 @@ import { auth, members, messages, nodes, notifications, search, topics } from '@
 import { QUERY_STALE_TIME } from '@/api/config';
 import { HOT_LIST_META_MAP, type HotListKind } from '@/api/hotList';
 import type { BalanceInfo, DailyCheckinStatus } from '@/api/parsers';
-import {
-  isWithinUnreadMutationCooldown,
-  noteUnreadStateMutated,
-} from '@/api/unreadCooldown';
+import { isWithinUnreadMutationCooldown, noteUnreadStateMutated } from '@/api/unreadCooldown';
 import { queryKeys } from '@/api/queryKeys';
 import { feedOptions, nodeDetailOptions, replyOptions, topicOptions } from '@/api/readingQueries';
 import type {
@@ -41,6 +38,7 @@ import {
 } from '@/api/web';
 import { useAuth } from '@/store/AuthProvider';
 import { useNodeSortMode } from '@/store/nodeSortPrefs';
+import { applyReplyReaction, restoreReplyReaction } from '@/utils/replyReaction';
 
 const MEMBER_COLD_START_DEFER_MS = 1_500;
 let memberColdStartReady = false;
@@ -201,9 +199,7 @@ export function useThankTopic(topicId: number) {
 
   return useMutation({
     mutationKey: ['thankTopic', topicId],
-    mutationFn: (
-      params?: string | { once?: string; reaction?: 'upvote' | 'chickenLeg' },
-    ) => {
+    mutationFn: (params?: string | { once?: string; reaction?: 'upvote' | 'chickenLeg' }) => {
       if (typeof params === 'string' || params === undefined) {
         return topics.thank(topicId, params, 'chickenLeg');
       }
@@ -211,7 +207,9 @@ export function useThankTopic(topicId: number) {
     },
     onMutate: async (params) => {
       const reaction: 'upvote' | 'chickenLeg' =
-        typeof params === 'object' && params !== null ? (params.reaction ?? 'chickenLeg') : 'chickenLeg';
+        typeof params === 'object' && params !== null
+          ? (params.reaction ?? 'chickenLeg')
+          : 'chickenLeg';
       await Promise.all([
         queryClient.cancelQueries({ queryKey: key }),
         queryClient.cancelQueries({ queryKey: topicKey }),
@@ -223,7 +221,8 @@ export function useThankTopic(topicId: number) {
         once: prev?.once,
         isCollected: prev?.isCollected ?? false,
         isThanked: true,
-        isUpvoted: reaction === 'upvote' ? true : (prev?.isUpvoted ?? previousTopic?.isLiked ?? false),
+        isUpvoted:
+          reaction === 'upvote' ? true : (prev?.isUpvoted ?? previousTopic?.isLiked ?? false),
         isChickenLegged:
           reaction === 'chickenLeg'
             ? true
@@ -285,10 +284,11 @@ export function useThankReply(topicId: number) {
       ]);
 
       const previousActionState = queryClient.getQueryData<TopicActionState>(actionStateKey);
-      const matchingRepliesQueries =
-        queryClient.getQueriesData<InfiniteData<PaginatedResult<Reply>>>({
-          queryKey: repliesPrefix,
-        });
+      const matchingRepliesQueries = queryClient.getQueriesData<
+        InfiniteData<PaginatedResult<Reply>>
+      >({
+        queryKey: repliesPrefix,
+      });
 
       let existingReply: Reply | undefined;
       for (const [, data] of matchingRepliesQueries) {
@@ -306,11 +306,10 @@ export function useThankReply(topicId: number) {
       const hadActionState = previousActionState !== undefined;
       const prevActionThanked = (previousActionState?.thankedReplyIds ?? []).includes(replyId);
       const prevActionUpvoted = (previousActionState?.upvotedReplyIds ?? []).includes(replyId);
-      const prevActionChickenLegged = (
-        previousActionState?.chickenLeggedReplyIds ?? []
-      ).includes(replyId);
+      const prevActionChickenLegged = (previousActionState?.chickenLeggedReplyIds ?? []).includes(
+        replyId,
+      );
       const prevMapCount = previousActionState?.replyThanksMap?.[replyId];
-      const prevReplyThanked = existingReply?.thanked;
       const prevReplyLiked = existingReply?.isLiked;
       const prevReplyChickenLegged = existingReply?.isChickenLegged;
       const prevReplyThanks = existingReply?.thanks;
@@ -355,14 +354,7 @@ export function useThankReply(topicId: number) {
                 ...page,
                 items: page.items.map((item) =>
                   item.id === replyId
-                    ? {
-                        ...item,
-                        thanked: true,
-                        isLiked: reaction === 'upvote' ? true : item.isLiked,
-                        isChickenLegged:
-                          reaction === 'chickenLeg' ? true : item.isChickenLegged,
-                        thanks: nextCount,
-                      }
+                    ? applyReplyReaction(item, reaction, alreadyThisReaction, nextCount)
                     : item,
                 ),
               };
@@ -378,10 +370,7 @@ export function useThankReply(topicId: number) {
         prevActionUpvoted,
         prevActionChickenLegged,
         prevMapCount,
-        prevReplyThanked,
-        prevReplyLiked,
-        prevReplyChickenLegged,
-        prevReplyThanks,
+        previousRepliesQueries: matchingRepliesQueries,
       };
     },
     onError: (_err, _vars, ctx) => {
@@ -420,33 +409,29 @@ export function useThankReply(topicId: number) {
         };
       });
 
-      queryClient.setQueriesData<InfiniteData<PaginatedResult<Reply>>>(
-        { queryKey: repliesPrefix },
-        (current) => {
+      for (const [queryKey, previous] of ctx.previousRepliesQueries) {
+        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(queryKey, (current) => {
           if (!current) return current;
           return {
             ...current,
             pages: current.pages.map((page) => {
-              const hasTarget = page.items.some((item) => item.id === ctx.replyId);
-              if (!hasTarget) return page;
+              const previousPage = previous?.pages.find((oldPage) => oldPage.page === page.page);
+              const old = previousPage?.items.find((item) => item.id === ctx.replyId);
+              if (!old) return page;
               return {
                 ...page,
                 items: page.items.map((item) =>
-                  item.id === ctx.replyId
-                    ? {
-                        ...item,
-                        thanked: ctx.prevReplyThanked,
-                        isLiked: ctx.prevReplyLiked,
-                        isChickenLegged: ctx.prevReplyChickenLegged,
-                        thanks: ctx.prevReplyThanks,
-                      }
-                    : item,
+                  item.id === ctx.replyId ? restoreReplyReaction(item, old) : item,
                 ),
               };
             }),
           };
-        },
-      );
+        });
+      }
+    },
+    onSuccess: () => {
+      // Keep the current list stable; the next visit/refetch obtains authoritative counts.
+      void queryClient.invalidateQueries({ queryKey: repliesPrefix, refetchType: 'none' });
     },
     onSettled: () => {
       if (queryClient.isMutating({ mutationKey: ['thankReply', topicId] }) <= 1) {
@@ -667,9 +652,9 @@ export function useMarkNotificationViewed() {
         queryClient.cancelQueries({ queryKey: queryKeys.notificationUnreadCounts() }),
       ]);
 
-      const previousList = queryClient.getQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-        queryKeys.notifications(),
-      );
+      const previousList = queryClient.getQueryData<
+        InfiniteData<PaginatedResult<NotificationItem>>
+      >(queryKeys.notifications());
       const previousCounts = queryClient.getQueryData<NotificationUnreadCounts>(
         queryKeys.notificationUnreadCounts(),
       );
@@ -752,9 +737,9 @@ export function useMarkAllNotificationsViewed() {
         queryClient.cancelQueries({ queryKey: queryKeys.notificationUnreadCounts() }),
       ]);
 
-      const previousList = queryClient.getQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(
-        queryKeys.notifications(),
-      );
+      const previousList = queryClient.getQueryData<
+        InfiniteData<PaginatedResult<NotificationItem>>
+      >(queryKeys.notifications());
       const previousCounts = queryClient.getQueryData<NotificationUnreadCounts>(
         queryKeys.notificationUnreadCounts(),
       );

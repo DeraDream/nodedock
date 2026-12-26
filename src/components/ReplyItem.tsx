@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Reply } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
@@ -15,8 +15,10 @@ import { RoleBadges } from '@/components/RoleBadges';
 import { UserMetaBadges } from '@/components/UserMetaBadges';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
+import { chickenLegDisplay } from '@/utils/chickenLegDisplay';
 import { formatRelativeTime } from '@/utils/format';
 import { getQuotedPreviewText, type QuotedReply } from '@/utils/replyQuotes';
+import { toastError } from '@/utils/toast';
 import {
   stripLeadingQuoteForNestedReply,
   THREAD_GEOMETRY,
@@ -34,7 +36,6 @@ interface ReplyItemProps {
   isThanked?: boolean;
   isUpvoted?: boolean;
   isChickenLegged?: boolean;
-  thanksCount?: number;
   quotedReplies?: QuotedReply[];
   threadRow?: ReplyThreadRow;
   pendingReplyCount?: number;
@@ -44,6 +45,7 @@ interface ReplyItemProps {
   onPressQuotedReply?: (quoted: QuotedReply) => void;
   onReplyToUser?: (username: string, floor?: number) => void;
   onThankReply?: (reply: Reply) => void;
+  onChickenLegReply?: (reply: Reply) => Promise<void>;
   onEditReply?: (reply: Reply, floor: number) => void;
   canEdit?: boolean;
   isSelf?: boolean;
@@ -89,7 +91,6 @@ function ReplyItemBody({
   isThanked = false,
   isUpvoted = false,
   isChickenLegged = false,
-  thanksCount,
   quotedReplies,
   threadRow,
   pendingReplyCount = 0,
@@ -99,6 +100,7 @@ function ReplyItemBody({
   onPressQuotedReply,
   onReplyToUser,
   onThankReply,
+  onChickenLegReply,
   onEditReply,
   canEdit = false,
   isSelf = false,
@@ -110,16 +112,10 @@ function ReplyItemBody({
 }: ReplyItemProps) {
   const { colors, typography, viewMode } = useAppTheme();
   const isCard = viewMode === 'card';
-  const displayThanks = thanksCount ?? reply.thanks ?? 0;
   const isAnyThanked = isThanked || isUpvoted || isChickenLegged;
-  const isFullyThanked = isUpvoted && isChickenLegged;
-  const thankActionLabel = isFullyThanked
-    ? '已赞·鸡腿'
-    : isChickenLegged
-      ? '已加鸡腿'
-      : isUpvoted
-        ? '已赞·加鸡腿'
-        : '鸡腿';
+  const chickenLeg = chickenLegDisplay(reply.chickenLegCount, isChickenLegged);
+  const [pendingChickenReplyId, setPendingChickenReplyId] = useState<number | null>(null);
+  const isChickenPending = pendingChickenReplyId === reply.id;
   const quoteFontSize = Math.max(12, (typography.body.fontSize ?? 16) - 2);
   const quoteLineHeight = Math.round(quoteFontSize * 1.45);
   const handlePressAuthorCard = (focusTagEditor = false) => {
@@ -301,6 +297,7 @@ function ReplyItemBody({
           />
 
           {isOp ? <ReplyBadge label="楼主" /> : null}
+          {reply.isHot ? <ReplyBadge label="热评" /> : null}
           {reply.isPinned || reply.isPinnedCopy ? <ReplyBadge label="置顶" /> : null}
 
           <Text
@@ -310,21 +307,6 @@ function ReplyItemBody({
             {formatRelativeTime(reply.created) || reply.createdText || ''}
             {reply.editedText ? ' · 已编辑' : ''}
           </Text>
-
-          {displayThanks > 0 ? (
-            <View style={styles.thanksBadge}>
-              <DrumstickIcon colored size={13} />
-              <Text
-                style={[
-                  typography.metadata,
-                  { color: isAnyThanked ? colors.brand : colors.textSecondary },
-                ]}
-                maxFontSizeMultiplier={1.35}
-              >
-                {displayThanks}
-              </Text>
-            </View>
-          ) : null}
 
           <View style={styles.spacer} />
 
@@ -425,33 +407,46 @@ function ReplyItemBody({
             </Pressable>
           ) : null}
 
-          {onThankReply ? (
+          {onChickenLegReply ? (
             <Pressable
               hitSlop={12}
-              disabled={isFullyThanked}
+              accessibilityRole="button"
+              accessibilityLabel={isChickenLegged ? '已投喂鸡腿' : '投喂鸡腿'}
+              accessibilityState={{ busy: isChickenPending, disabled: isChickenPending }}
+              disabled={isChickenPending}
               onPress={() => {
                 void Haptics.selectionAsync();
-                onThankReply(reply);
+                const id = reply.id;
+                setPendingChickenReplyId(id);
+                void onChickenLegReply(reply)
+                  .catch((error) =>
+                    toastError('加鸡腿失败', error instanceof Error ? error.message : '请稍后重试'),
+                  )
+                  .finally(() =>
+                    setPendingChickenReplyId((current) => (current === id ? null : current)),
+                  );
               }}
-              style={({ pressed }) => [
-                styles.replyAction,
-                pressed && !isFullyThanked ? { opacity: 0.65 } : null,
-              ]}
+              style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
             >
-              <DrumstickIcon
-                active={isAnyThanked}
-                size={15}
-                color={isAnyThanked ? colors.brand : colors.iconInactive}
-              />
-              <Text
-                style={[
-                  typography.metadata,
-                  { color: isAnyThanked ? colors.brand : colors.textSecondary },
-                ]}
-                maxFontSizeMultiplier={1.35}
-              >
-                {thankActionLabel}
-              </Text>
+              {isChickenPending ? (
+                <ActivityIndicator size="small" color={colors.brand} />
+              ) : (
+                <DrumstickIcon
+                  size={15}
+                  color={chickenLeg.active ? colors.brand : colors.iconInactive}
+                />
+              )}
+              {chickenLeg.label ? (
+                <Text
+                  style={[
+                    typography.metadata,
+                    { color: chickenLeg.active ? colors.brand : colors.textSecondary },
+                  ]}
+                  maxFontSizeMultiplier={1.35}
+                >
+                  {chickenLeg.label}
+                </Text>
+              ) : null}
             </Pressable>
           ) : null}
 
@@ -569,12 +564,6 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
     alignItems: 'center',
     gap: 6,
-  },
-  thanksBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    marginLeft: 2,
   },
   spacer: {
     flex: 1,
