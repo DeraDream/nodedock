@@ -110,8 +110,8 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
       finished = true;
       cleanup();
     };
-    // Fallback for platforms or interrupted transitions that do not emit transitionEnd.
-    timer = setTimeout(run, 1200);
+    // Do not leave a long pause if the spring's completion event is delayed or missing.
+    timer = setTimeout(run, 550);
     props.navigation.closeDrawer();
   };
 

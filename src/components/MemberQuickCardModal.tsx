@@ -277,13 +277,6 @@ function MemberQuickCardSheet({
                       : '查询用户失败，请稍后重试。'}
                   </Text>
                 )}
-                <Pressable
-                  onPress={onClose}
-                  style={{ padding: spacing.md }}
-                  accessibilityRole="button"
-                >
-                  <Text style={{ color: colors.brand }}>关闭</Text>
-                </Pressable>
               </View>
             ) : (
               <>
@@ -612,6 +605,20 @@ function MemberQuickCardSheet({
               </>
             )}
           </ScrollView>
+          {lookupStatus !== 'found' ? (
+            <View style={styles.lookupActions}>
+              <Pressable
+                onPress={onClose}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.lookupCloseButton,
+                  { backgroundColor: colors.brand, opacity: pressed ? 0.82 : 1 },
+                ]}
+              >
+                <Text style={styles.primaryActionText}>关闭</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -643,6 +650,16 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
     gap: 12,
+  },
+  lookupActions: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+  },
+  lookupCloseButton: {
+    minHeight: 48,
+    borderRadius: radius.card,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerRow: {
     flexDirection: 'row',

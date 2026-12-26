@@ -5,7 +5,7 @@ import { useDrawerProgress } from 'expo-router/drawer';
 import { NativeTabs } from 'expo-router/native-tabs';
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, type ColorValue } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedReaction, useAnimatedStyle } from 'react-native-reanimated';
 
 import { useMyBalance } from '@/api';
 import { useDuo } from '@/hooks/useDuo';
@@ -17,6 +17,7 @@ import { useAuth } from '@/store/AuthProvider';
 import { useDevicePrefs } from '@/store/devicePrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { emitHomeTabRetap } from '@/utils/homeTabRetapBus';
+import { notifyDrawerClosed } from '@/utils/drawerTransition';
 import { scheduleTabBarScrollSync, SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 
 const TOP_LEVEL_TAB_SEGMENTS = new Set(['index', 'nodes', 'notifications', 'me', 'search']);
@@ -87,6 +88,18 @@ export default function TabsLayout() {
   const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
   const contentStyle = isDuo ? { backgroundColor: colors.card } : undefined;
   const drawerProgress = useDrawerProgress();
+
+  // The drawer spring has a long, nearly invisible tail. Navigate as soon as the
+  // remaining offset is visually negligible instead of waiting for it to settle.
+  useAnimatedReaction(
+    () => drawerProgress.value,
+    (progress, previous) => {
+      if (previous !== null && previous > 0.04 && progress <= 0.04) {
+        runOnJS(notifyDrawerClosed)();
+      }
+    },
+    [drawerProgress],
+  );
 
   // Replicate Qingbo's OptionalDrawerCardTransformModifier:
   // As the drawer slides open (p: 0 -> 1), round the pushed-aside main card's corners

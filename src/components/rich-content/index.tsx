@@ -33,6 +33,7 @@ import { openRichContentLink } from '@/components/rich-content/linkHandler';
 import { NativeMediaContextMenu } from '@/components/rich-content/NativeMediaContextMenu';
 import {
   linkifyMentions,
+  MENTION_LINK_CONTEXT_MENUS,
   mentionFromUrl,
   openMention,
   showMentionActions,
@@ -724,6 +725,7 @@ function MarkdownSegment({
       imageRequestHeaders={inlineImageHeaders}
       selectable
       contextMenuItems={RICH_CONTENT_CONTEXT_MENU_ITEMS}
+      linkContextMenuItems={MENTION_LINK_CONTEXT_MENUS}
       selectionMenuConfig={RICH_SELECTION_MENU_CONFIG}
       allowTrailingMargin={false}
       md4cFlags={MD4C_FLAGS}

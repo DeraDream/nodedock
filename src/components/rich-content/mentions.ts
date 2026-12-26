@@ -1,5 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { ActionSheetIOS, Alert, Platform } from 'react-native';
+import type { LinkContextMenuItem } from 'react-native-enriched-markdown';
 
 import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { openExternalUrl } from '@/utils/externalLink';
@@ -63,16 +64,50 @@ export function showRegularLinkActions(url: string): void {
   ]);
 }
 
+const copyMentionValue = (value: string) => {
+  void Clipboard.setStringAsync(value).then(() => toastSuccess('已复制'));
+};
+
+const copyUsername: LinkContextMenuItem = {
+  text: '复制用户名',
+  icon: 'doc.on.doc',
+  onPress: ({ url }) => {
+    const username = mentionFromUrl(url);
+    if (username) copyMentionValue(`@${username}`);
+  },
+};
+
+/** iOS 17+: the renderer presents this native menu at the long-pressed link. */
+export const MENTION_LINK_CONTEXT_MENUS: Record<string, LinkContextMenuItem[]> = {
+  '^https://mention\\.nodedock\\.invalid/[A-Za-z0-9_]{5,32}$': [
+    copyUsername,
+    {
+      text: '复制 Telegram 链接',
+      icon: 'link',
+      onPress: ({ url }) => {
+        const username = mentionFromUrl(url);
+        if (username) copyMentionValue(`https://t.me/${username}`);
+      },
+    },
+    {
+      text: '在 Telegram 打开',
+      icon: 'paperplane',
+      onPress: ({ url }) => {
+        const username = mentionFromUrl(url);
+        if (username) void openExternalUrl(`https://t.me/${username}`);
+      },
+    },
+  ],
+  '^https://mention\\.nodedock\\.invalid/': [copyUsername],
+};
+
 export function showMentionActions(username: string): void {
   const link = `https://t.me/${username}`;
-  const copy = (value: string) => {
-    void Clipboard.setStringAsync(value).then(() => toastSuccess('已复制'));
-  };
   const buttons = [
-    { text: '复制用户名', onPress: () => copy(`@${username}`) },
+    { text: '复制用户名', onPress: () => copyMentionValue(`@${username}`) },
     ...(/^[A-Za-z0-9_]{5,32}$/.test(username)
       ? [
-          { text: '复制 Telegram 链接', onPress: () => copy(link) },
+          { text: '复制 Telegram 链接', onPress: () => copyMentionValue(link) },
           {
             text: '在 Telegram 打开',
             onPress: () => {
