@@ -1,6 +1,13 @@
-import { updateHomeActionMinimize } from '@/utils/homeActionMinimize';
+import { homeActionDiameter, updateHomeActionMinimize } from '@/utils/homeActionMinimize';
 
 describe('首页悬浮按钮跟随底部栏', () => {
+  it('原生搜索圆钮的实测尺寸优先于滚动方向', () => {
+    expect(homeActionDiameter(48, false)).toBe(48);
+    expect(homeActionDiameter(62, true)).toBe(62);
+    expect(homeActionDiameter(0, true)).toBe(48);
+    expect(homeActionDiameter(55, false)).toBe(62);
+  });
+
   it('向下滚动后收起，反向滚动后展开', () => {
     let state = { anchor: 0, minimized: false };
     state = updateHomeActionMinimize(state, 30);

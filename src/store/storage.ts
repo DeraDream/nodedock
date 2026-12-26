@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   FONT_SIZE: 'ns2_font_size',
   ACCENT_COLOR: 'ns2_accent_color',
   EXTERNAL_LINK_MODE: 'ns2_external_link_mode',
+  TELEGRAM_CLIENT: 'ns2_telegram_client',
   SHOW_HOT_TOPICS: 'ns2_show_hot_topics',
   CONTENT_IMAGE_MODE: 'ns2_content_image_mode',
   BG_NOTIFICATIONS_ENABLED: 'ns2_bg_notifications_enabled',

@@ -114,6 +114,7 @@ import { SHORTCUT_LINKS } from '@/utils/deepLinks';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
+import { TELEGRAM_CLIENTS } from '@/utils/telegramLinks';
 import { formatBytes, inspectAppStorage } from '@/utils/storageCache';
 import { SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -191,6 +192,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
     showPinnedTopics,
     silentChallengeVerify,
     autoMinimizeTabBar,
+    telegramClient,
   } = useDevicePrefs();
   const { clearAllModeration, resetEula } = useModeration();
   const { data: rawMember } = useCurrentMember({ enabled: hasVisited });
@@ -716,6 +718,13 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 </Text>
               ))}
             </Picker>
+            <SettingsLinkRow
+              title="Telegram 默认客户端"
+              systemName="paperplane.fill"
+              color="blue"
+              value={TELEGRAM_CLIENTS[telegramClient]}
+              onPress={() => router.push('/telegram-client')}
+            />
           </Section>
 
           {/* MARK: 排版实时预览 */}

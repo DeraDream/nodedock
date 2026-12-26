@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 interface TabBarScrollSyncNativeModule {
   syncActiveScrollView(): void;
+  searchDiameter?(): Promise<number>;
   forceSyncActiveScrollView?(): void;
 }
 
@@ -10,6 +11,14 @@ const nativeModule =
   Platform.OS === 'ios'
     ? requireOptionalNativeModule<TabBarScrollSyncNativeModule>('TabBarScrollSync')
     : null;
+
+export async function readSearchDiameter(): Promise<number> {
+  try {
+    return (await nativeModule?.searchDiameter?.()) ?? 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function syncTabBarScrollView(options?: { force?: boolean }): void {
   if (!nativeModule) return;

@@ -23,6 +23,20 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    // Use the associated app only. A normal open would silently launch Safari on failure.
+    AsyncFunction("openTelegramUniversalLink") { (raw: String, promise: Promise) in
+      guard let url = URL(string: raw), url.scheme == "https", url.host == "t.me",
+            url.user == nil, url.password == nil, url.port == nil else {
+        promise.resolve(false)
+        return
+      }
+      Task { @MainActor in
+        UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
+          promise.resolve(opened)
+        }
+      }
+    }
+
     AsyncFunction("syncWebViewCookiesToNative") { (domain: String, promise: Promise) in
       Task { @MainActor in
         let normalizedTarget = Self.normalizeDomain(domain)

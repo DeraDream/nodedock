@@ -2,6 +2,11 @@ import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Linking, Platform } from 'react-native';
 
+import { getDevicePrefs } from '@/store/devicePrefs';
+import { telegramDestination, type TelegramClient } from '@/utils/telegramLinks';
+
+import { openTelegramUniversalLink } from '../../modules/cookie-bridge';
+
 export type ExternalLinkMode = 'in_app' | 'external';
 
 let runtimeExternalLinkMode: ExternalLinkMode = 'in_app';
@@ -54,9 +59,37 @@ function shouldUseAuthenticatedWebView(safeUrl: string): boolean {
   }
 }
 
+export async function testTelegramClient(client: TelegramClient): Promise<boolean> {
+  const target = telegramDestination(new URL('https://t.me/telegram'), client);
+  if (!target) return false;
+  if (target.app) return tryTelegramClient(target.app, client);
+  await openBrowser(target.web);
+  return true;
+}
+
+async function tryTelegramClient(app: string, client: TelegramClient): Promise<boolean> {
+  try {
+    if (client === 'telegram') return await openTelegramUniversalLink(app);
+    await Linking.openURL(app);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   const safeUrl = normalizeSafeExternalUrl(url);
   if (!safeUrl) return;
+
+  if (Platform.OS === 'ios') {
+    const { telegramClient } = getDevicePrefs();
+    const target = telegramDestination(new URL(safeUrl), telegramClient);
+    if (target) {
+      if (target.app && (await tryTelegramClient(target.app, telegramClient))) return;
+      // 不再用 Linking 打开 HTTPS，否则系统可能跳到未选择的客户端。
+      return openBrowser(target.web);
+    }
+  }
 
   if (runtimeExternalLinkMode === 'external') {
     try {
@@ -78,6 +111,10 @@ export async function openExternalUrl(url: string): Promise<void> {
     return;
   }
 
+  return openBrowser(safeUrl);
+}
+
+async function openBrowser(safeUrl: string): Promise<void> {
   try {
     await WebBrowser.openBrowserAsync(
       safeUrl,

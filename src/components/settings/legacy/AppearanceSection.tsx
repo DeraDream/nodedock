@@ -32,6 +32,7 @@ import {
   type AppTypography,
 } from '@/theme/tokens';
 import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
+import { TELEGRAM_CLIENTS } from '@/utils/telegramLinks';
 import {
   getNativeLaunchAnimationEnabled,
   isLaunchAnimationSupported,
@@ -88,6 +89,7 @@ export function AppearanceSection({
   currentAppIconSource,
 }: AppearanceSectionProps) {
   const [hexInput, setHexInput] = useState(colors.brand);
+  const { telegramClient } = useDevicePrefs();
 
   useEffect(() => {
     setHexInput(colors.brand.toUpperCase());
@@ -476,6 +478,24 @@ export function AppearanceSection({
         </View>
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
+        {Platform.OS === 'ios' ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/telegram-client')}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}
+            >
+              <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+                Telegram 默认客户端
+              </Text>
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                {TELEGRAM_CLIENTS[telegramClient]}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+            </Pressable>
+            <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+          </>
+        ) : null}
         <Text style={[typography.metadata, { color: colors.textSecondary }]}>文字大小</Text>
         <View style={styles.optionRow}>
           {(

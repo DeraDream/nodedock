@@ -1,4 +1,11 @@
-export const HOME_ACTION_MINIMIZED_SCALE = 0.78;
+export const HOME_ACTION_DIAMETER = 62;
+export const HOME_ACTION_COMPACT_DIAMETER = 48;
+
+export function homeActionDiameter(measured: number, fallbackCompact: boolean): number {
+  if (measured >= 44 && measured <= 52) return HOME_ACTION_COMPACT_DIAMETER;
+  if (measured >= 58 && measured <= 66) return HOME_ACTION_DIAMETER;
+  return fallbackCompact ? HOME_ACTION_COMPACT_DIAMETER : HOME_ACTION_DIAMETER;
+}
 const DIRECTION_THRESHOLD = 12;
 
 export interface HomeActionMinimizeState {

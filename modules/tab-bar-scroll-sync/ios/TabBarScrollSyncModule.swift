@@ -12,6 +12,12 @@ public class TabBarScrollSyncModule: Module {
   public func definition() -> ModuleDefinition {
     Name("TabBarScrollSync")
 
+    AsyncFunction("searchDiameter") { (promise: Promise) in
+      Task { @MainActor in
+        promise.resolve(Self.searchDiameterOnMain())
+      }
+    }
+
     Function("syncActiveScrollView") {
       DispatchQueue.main.async {
         Self.syncActiveScrollViewOnMain(forceRebind: false)
@@ -23,6 +29,30 @@ public class TabBarScrollSyncModule: Module {
         Self.syncActiveScrollViewOnMain(forceRebind: true)
       }
     }
+  }
+
+  // UIKit keeps the tab bar's outer frame stable while shrinking the standalone
+  // search circle. Measure the largest concentric square, not its glyph or label.
+  @MainActor
+  private static func searchDiameterOnMain() -> Double {
+    guard #available(iOS 26.0, *),
+          let controller = lastSyncedTabVC?.tabBarController ?? findActiveAppTabBarController()?.1,
+          !controller.isTabBarHidden, let window = controller.tabBar.window else { return 0 }
+    let bar = controller.tabBar
+    var diameter: CGFloat = 0
+    var pending = bar.subviews
+    while let view = pending.popLast() {
+      guard !view.isHidden, view.alpha > 0.1 else { continue }
+      let rect = view.convert(view.bounds, to: window)
+      let inset = window.bounds.maxX - rect.midX
+      if (40...64).contains(inset), (44...66).contains(rect.width),
+         abs(rect.width - rect.height) <= 3,
+         abs(window.bounds.maxY - rect.midY - 52) < 24 {
+        diameter = max(diameter, rect.width)
+      }
+      pending.append(contentsOf: view.subviews)
+    }
+    return Double(diameter)
   }
 
   @MainActor

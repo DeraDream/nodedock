@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
+import { resolveTelegramClient, type TelegramClient } from '@/utils/telegramLinks';
 
 /**
  * 跟设备和网络环境相关、不随账号切换的偏好：
@@ -19,6 +20,7 @@ export interface DevicePrefs {
   imageCacheLimitMB: number;
   showPinnedTopics: boolean;
   autoMinimizeTabBar: boolean;
+  telegramClient: TelegramClient;
 }
 
 export const IMAGE_CACHE_LIMIT_OPTIONS = [0, 200, 500, 1000] as const;
@@ -31,6 +33,7 @@ const DEFAULT_PREFS: DevicePrefs = {
   imageCacheLimitMB: 0,
   showPinnedTopics: true,
   autoMinimizeTabBar: true,
+  telegramClient: 'system',
 };
 
 let snapshot: DevicePrefs = DEFAULT_PREFS;
@@ -61,7 +64,7 @@ function parseCacheLimit(raw: string | null): number {
 export function loadDevicePrefs(): Promise<DevicePrefs> {
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
-    const [wifiOnly, clipboard, swipe, silent, cacheLimit, showPinned, autoMinimize] =
+    const [wifiOnly, clipboard, swipe, silent, cacheLimit, showPinned, autoMinimize, telegram] =
       await Promise.all([
         getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
         getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
@@ -70,6 +73,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
         getPrefItem(STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB),
         getPrefItem(STORAGE_KEYS.SHOW_PINNED_TOPICS),
         getPrefItem(STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR),
+        getPrefItem(STORAGE_KEYS.TELEGRAM_CLIENT),
       ]);
     snapshot = {
       imageWifiOnly: wifiOnly === '1',
@@ -79,6 +83,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       imageCacheLimitMB: parseCacheLimit(cacheLimit),
       showPinnedTopics: showPinned !== '0',
       autoMinimizeTabBar: autoMinimize !== '0',
+      telegramClient: resolveTelegramClient(telegram),
     };
     loaded = true;
     emit();
@@ -95,6 +100,10 @@ function update(patch: Partial<DevicePrefs>, key: string, value: string) {
   snapshot = { ...snapshot, ...patch };
   emit();
   void setPrefItem(key, value);
+}
+
+export function setTelegramClient(client: TelegramClient): void {
+  update({ telegramClient: client }, STORAGE_KEYS.TELEGRAM_CLIENT, client);
 }
 
 export function setImageWifiOnly(enabled: boolean): void {
@@ -127,11 +136,7 @@ export function setShowPinnedTopics(enabled: boolean): void {
 }
 
 export function setAutoMinimizeTabBar(enabled: boolean): void {
-  update(
-    { autoMinimizeTabBar: enabled },
-    STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR,
-    enabled ? '1' : '0',
-  );
+  update({ autoMinimizeTabBar: enabled }, STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR, enabled ? '1' : '0');
 }
 
 export function useDevicePrefs(): DevicePrefs {
