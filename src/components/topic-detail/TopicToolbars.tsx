@@ -11,11 +11,6 @@ export interface TopicToolbarsProps {
   isTopicModerated: boolean;
   isDuo: boolean;
   composerOpen: boolean;
-  isCollected: boolean;
-  isTogglingFavorite: boolean;
-  isTopicThanked: boolean;
-  isTopicFullyThanked?: boolean;
-  isThankingTopic: boolean;
   canEditTopic?: boolean;
   topicAuthorName?: string;
   isSelfTopicAuthor?: boolean;
@@ -28,8 +23,6 @@ export interface TopicToolbarsProps {
   onReportTopic?: (reason: string) => void;
   onBlockTopicAuthor?: () => void;
   onOpenComposer: () => void;
-  onToggleFavorite: () => void;
-  onThankTopic: () => void;
   /** 只看楼主是否开启。 */
   isOpOnly?: boolean;
   /** 当前主题有未发送的回复草稿。 */
@@ -47,11 +40,6 @@ export function TopicToolbars({
   isTopicModerated,
   isDuo,
   composerOpen,
-  isCollected,
-  isTogglingFavorite,
-  isTopicThanked,
-  isTopicFullyThanked = false,
-  isThankingTopic,
   canEditTopic = false,
   topicAuthorName,
   isSelfTopicAuthor = false,
@@ -64,8 +52,6 @@ export function TopicToolbars({
   onReportTopic,
   onBlockTopicAuthor,
   onOpenComposer,
-  onToggleFavorite,
-  onThankTopic,
   isOpOnly = false,
   hasReplyDraft = false,
   onJumpToFloor,
@@ -182,36 +168,6 @@ export function TopicToolbars({
           tintColor={colors.textPrimary}
           backgroundColor={colors.card}
         >
-          <Stack.Toolbar.Button
-            icon={isTopicThanked ? 'flame.fill' : 'flame'}
-            tintColor={isTopicThanked ? colors.brand : undefined}
-            disabled={isTopicFullyThanked || isThankingTopic}
-            accessibilityLabel={
-              isTopicFullyThanked
-                ? '已点赞并加鸡腿'
-                : isTopicThanked
-                  ? '继续点赞或加鸡腿'
-                  : '点赞或加鸡腿'
-            }
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onThankTopic();
-            }}
-          >
-            {isTopicFullyThanked ? '已赞·鸡腿' : '鸡腿'}
-          </Stack.Toolbar.Button>
-          <Stack.Toolbar.Button
-            icon={isCollected ? 'bookmark.fill' : 'bookmark'}
-            tintColor={isCollected ? colors.brand : undefined}
-            disabled={isTogglingFavorite}
-            accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onToggleFavorite();
-            }}
-          >
-            {isCollected ? '已收藏' : '收藏'}
-          </Stack.Toolbar.Button>
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button
             icon={hasReplyDraft ? 'bubble.left.and.text.bubble.right' : 'bubble.left'}

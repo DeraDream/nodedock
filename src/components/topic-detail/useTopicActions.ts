@@ -280,19 +280,24 @@ export function useTopicActions({
     if (!topicAuthorName || isSelfTopicAuthor) return;
     Alert.alert(
       `屏蔽 @${topicAuthorName}`,
-      '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
+      '将在本机隐藏该用户的主题与回复，不会同步到 NodeSeek。可在「设置 → 隐私与安全 → 屏蔽管理」中取消。',
       [
         { text: '取消', style: 'cancel' },
         {
           text: '确认屏蔽',
           style: 'destructive',
           onPress: () => {
-            void blockUser(topicAuthorName);
-            toastSuccess(`已屏蔽 @${topicAuthorName}`, {
-              iosIcon: 'hand.raised.fill',
-              iosIconColor: colors.brand,
-            });
-            handleLeaveTopic();
+            void blockUser(topicAuthorName)
+              .then(() => {
+                toastSuccess(`已在本机屏蔽 @${topicAuthorName}`, {
+                  iosIcon: 'hand.raised.fill',
+                  iosIconColor: colors.brand,
+                });
+                handleLeaveTopic();
+              })
+              .catch((err: unknown) =>
+                toastError('屏蔽失败', err instanceof Error ? err.message : '请稍后重试'),
+              );
           },
         },
       ],
@@ -476,6 +481,32 @@ export function useTopicActions({
     } catch (err) {
       toastError(
         nextCollected ? '收藏失败' : '取消收藏失败',
+        err instanceof Error ? err.message : '请稍后重试',
+      );
+    }
+  };
+
+  const handleTopicReaction = async (reaction: 'upvote' | 'chickenLeg') => {
+    if (thankTopicMutation.isPending) return;
+    const alreadyDone =
+      reaction === 'upvote'
+        ? Boolean(isTopicUpvoted ?? actionState?.isUpvoted ?? topic?.isLiked)
+        : Boolean(isTopicChickenLegged ?? actionState?.isChickenLegged ?? topic?.isChickenLegged);
+    if (alreadyDone) {
+      toastInfo(reaction === 'upvote' ? '已经点过赞' : '已经加过鸡腿');
+      return;
+    }
+    if (!hasWebSession) {
+      promptWebLoginForAction(reaction === 'upvote' ? '点赞主题' : '投喂鸡腿');
+      return;
+    }
+    void Haptics.selectionAsync();
+    try {
+      await thankTopicMutation.mutateAsync({ once: actionState?.once, reaction });
+      toastSuccess(reaction === 'upvote' ? '已点赞主题' : '已给楼主加鸡腿');
+    } catch (err) {
+      toastError(
+        reaction === 'upvote' ? '点赞失败' : '加鸡腿失败',
         err instanceof Error ? err.message : '请稍后重试',
       );
     }
@@ -666,6 +697,7 @@ export function useTopicActions({
     handleReportReplyWithReason,
     handleBlockReplyAuthor,
     handleToggleFavorite,
+    handleTopicReaction,
     handleThankTopic,
     handleThankReply,
     handleChickenLegReply,

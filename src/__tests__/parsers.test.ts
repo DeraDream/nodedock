@@ -189,6 +189,28 @@ describe('帖子详情（temp-script 路径）', () => {
     expect(parsed.detail.node).toMatchObject({ name: 'tech' });
   });
 
+  it('保留主楼与回复的签名 HTML，不混入正文', () => {
+    const html = loadFixture('post-page-1.html').replace(
+      '"floorIndex":0,"poster"',
+      '"floorIndex":0,"signature":"<p>第一行<br>第二行 &amp; <a href=\\"https://example.com\\">链接</a></p>","poster"',
+    );
+    const result = parseNodeSeekPostPageHtml(html, 500001, 1);
+    expect(result.detail.signatureHtml).toBe(
+      '<p>第一行<br>第二行 &amp; <a href="https://example.com">链接</a></p>',
+    );
+    expect(result.detail.content).not.toContain('第一行');
+    expect(result.repliesPage.items[1].signatureHtml).toBe('<b>签名</b>');
+  });
+
+  it('保留主楼倒赞数量和状态', () => {
+    const html = loadFixture('post-page-1.html').replace(
+      '"floorIndex":0,"poster"',
+      '"floorIndex":0,"disliked":true,"dislikeCount":3,"poster"',
+    );
+    const result = parseNodeSeekPostPageHtml(html, 500001, 1);
+    expect(result.detail).toMatchObject({ isDisliked: true, dislikeCount: 3 });
+  });
+
   it('主楼 Markdown 替换表情、展开外链并补全图片地址', () => {
     const content = parsed.detail.content ?? '';
     expect(content).toContain(`![xhj001](${HOST}/static/image/sticker/xhj/001.png)`);
@@ -216,6 +238,7 @@ describe('帖子详情（temp-script 路径）', () => {
       thanks: 4,
       thanked: true,
       signature: '签名',
+      signatureHtml: '<b>签名</b>',
     });
     // 行内代码里的表情代码保持原样
     expect(items[1].content).toBe('楼主补充 \`code :ac01:\`');

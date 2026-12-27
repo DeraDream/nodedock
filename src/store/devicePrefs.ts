@@ -19,6 +19,7 @@ export interface DevicePrefs {
   silentChallengeVerify: boolean;
   imageCacheLimitMB: number;
   showPinnedTopics: boolean;
+  showUserSignatures: boolean;
   autoMinimizeTabBar: boolean;
   telegramClient: TelegramClient;
 }
@@ -32,6 +33,7 @@ const DEFAULT_PREFS: DevicePrefs = {
   silentChallengeVerify: true,
   imageCacheLimitMB: 0,
   showPinnedTopics: true,
+  showUserSignatures: true,
   autoMinimizeTabBar: true,
   telegramClient: 'system',
 };
@@ -64,17 +66,27 @@ function parseCacheLimit(raw: string | null): number {
 export function loadDevicePrefs(): Promise<DevicePrefs> {
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
-    const [wifiOnly, clipboard, swipe, silent, cacheLimit, showPinned, autoMinimize, telegram] =
-      await Promise.all([
-        getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
-        getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
-        getPrefItem(STORAGE_KEYS.LIST_SWIPE_ACTIONS),
-        getPrefItem(STORAGE_KEYS.SILENT_CHALLENGE_VERIFY),
-        getPrefItem(STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB),
-        getPrefItem(STORAGE_KEYS.SHOW_PINNED_TOPICS),
-        getPrefItem(STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR),
-        getPrefItem(STORAGE_KEYS.TELEGRAM_CLIENT),
-      ]);
+    const [
+      wifiOnly,
+      clipboard,
+      swipe,
+      silent,
+      cacheLimit,
+      showPinned,
+      autoMinimize,
+      telegram,
+      signatures,
+    ] = await Promise.all([
+      getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
+      getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
+      getPrefItem(STORAGE_KEYS.LIST_SWIPE_ACTIONS),
+      getPrefItem(STORAGE_KEYS.SILENT_CHALLENGE_VERIFY),
+      getPrefItem(STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB),
+      getPrefItem(STORAGE_KEYS.SHOW_PINNED_TOPICS),
+      getPrefItem(STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR),
+      getPrefItem(STORAGE_KEYS.TELEGRAM_CLIENT),
+      getPrefItem(STORAGE_KEYS.SHOW_USER_SIGNATURES),
+    ]);
     snapshot = {
       imageWifiOnly: wifiOnly === '1',
       clipboardLinkDetect: clipboard !== '0',
@@ -82,6 +94,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       silentChallengeVerify: silent !== '0',
       imageCacheLimitMB: parseCacheLimit(cacheLimit),
       showPinnedTopics: showPinned !== '0',
+      showUserSignatures: signatures !== '0',
       autoMinimizeTabBar: autoMinimize !== '0',
       telegramClient: resolveTelegramClient(telegram),
     };
@@ -133,6 +146,10 @@ export function setImageCacheLimitMB(limit: number): void {
 
 export function setShowPinnedTopics(enabled: boolean): void {
   update({ showPinnedTopics: enabled }, STORAGE_KEYS.SHOW_PINNED_TOPICS, enabled ? '1' : '0');
+}
+
+export function setShowUserSignatures(enabled: boolean): void {
+  update({ showUserSignatures: enabled }, STORAGE_KEYS.SHOW_USER_SIGNATURES, enabled ? '1' : '0');
 }
 
 export function setAutoMinimizeTabBar(enabled: boolean): void {

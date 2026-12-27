@@ -208,6 +208,9 @@ export function RichContent(props: RichContentProps) {
     return false;
   }, [hasCards, strippedContent, strippedContentRendered]);
 
+  if (props.variant === 'signature') {
+    return <MarkdownRichContent {...props} />;
+  }
   if (!hasCards) {
     return <RichContentBody {...props} />;
   }
@@ -1033,7 +1036,7 @@ function RichSpoilerCard({
   );
 }
 
-function MarkdownRichContent({ content, contentRendered, style }: RichContentProps) {
+function MarkdownRichContent({ content, contentRendered, style, variant }: RichContentProps) {
   const { colors, typography } = useAppTheme();
   const cookieVersion = useNodeSeekCookieVersion();
   const { width: windowWidth } = useWindowDimensions();
@@ -1084,10 +1087,28 @@ function MarkdownRichContent({ content, contentRendered, style }: RichContentPro
     setInitialPreviewIndex(null);
   }, []);
 
-  const markdownStyle = useMemo<MarkdownStyle>(
-    () => getCachedMarkdownStyle(colors, typography),
-    [colors, typography],
-  );
+  const markdownStyle = useMemo<MarkdownStyle>(() => {
+    const base = getCachedMarkdownStyle(colors, typography);
+    if (variant !== 'signature') return base;
+    const size = Math.max(11, Math.round((typography.body.fontSize ?? 16) * 0.85));
+    const lineHeight = Math.round(size * 1.5);
+    const text = { fontSize: size, lineHeight, color: colors.textSecondary };
+    return {
+      ...base,
+      paragraph: { ...base.paragraph, ...text, marginBottom: 0 },
+      h1: { ...base.h1, ...text, marginTop: 0, marginBottom: 0 },
+      h2: { ...base.h2, ...text, marginTop: 0, marginBottom: 0 },
+      h3: { ...base.h3, ...text, marginTop: 0, marginBottom: 0 },
+      h4: { ...base.h4, ...text, marginTop: 0, marginBottom: 0 },
+      h5: { ...base.h5, ...text, marginTop: 0, marginBottom: 0 },
+      h6: { ...base.h6, ...text, marginTop: 0, marginBottom: 0 },
+      list: { ...base.list, ...text },
+      blockquote: { ...base.blockquote, ...text },
+      code: { ...base.code, fontSize: size, color: colors.textSecondary },
+      codeBlock: { ...base.codeBlock, ...text },
+      table: { ...base.table, fontSize: size, color: colors.textSecondary },
+    };
+  }, [colors, typography, variant]);
 
   const defaultRenderers = useMemo<MarkdownRenderers>(
     () => ({

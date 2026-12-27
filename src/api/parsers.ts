@@ -1280,6 +1280,7 @@ export function parseNodeSeekPostPageHtml(
         isPinned,
         isPinnedCopy: isPinnedCopy || undefined,
         signature: c.signature ? stripHtml(c.signature) : undefined,
+        signatureHtml: c.signature?.trim() || undefined,
         badges: mergedBadges,
         member: {
           id: uid,
@@ -1302,6 +1303,7 @@ export function parseNodeSeekPostPageHtml(
       title: postData.title || '无标题',
       content: cleanedOpMd || stripHtml(renderedOpHtml) || restrictedMessage || '',
       rawMarkdown: typeof opComment?.markdown === 'string' ? opComment.markdown : undefined,
+      signatureHtml: opComment?.signature?.trim() || undefined,
       isMe: Boolean(opComment?.poster?.isMe),
       editedText:
         opComment?.time?.editedDateRel || (opComment?.time?.editedDate ? '已编辑' : undefined),
@@ -1319,6 +1321,8 @@ export function parseNodeSeekPostPageHtml(
           : undefined,
       likeCount: opComment?.upvoteCount ?? 0,
       isLiked: Boolean(opComment?.upvoted),
+      dislikeCount: opComment?.dislikeCount,
+      isDisliked: opComment?.disliked,
       chickenLegCount: opComment?.likeCount ?? 0,
       isChickenLegged: Boolean(opComment?.liked),
       favoriteCount: postData.collectionCount ?? 0,

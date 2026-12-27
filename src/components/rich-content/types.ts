@@ -3,6 +3,8 @@ import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 export interface RichContentProps {
   /** 草稿预览不挂载需要真实帖子上下文的投票、收款卡片。 */
   preview?: boolean;
+  /** 签名使用较小的次级文字样式，并禁用正文专用卡片。 */
+  variant?: 'signature';
   content?: string | null;
   contentRendered?: string | null;
   style?: StyleProp<ViewStyle>;

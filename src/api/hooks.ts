@@ -39,6 +39,7 @@ import {
 import { useAuth } from '@/store/AuthProvider';
 import { useNodeSortMode } from '@/store/nodeSortPrefs';
 import { applyReplyReaction, restoreReplyReaction } from '@/utils/replyReaction';
+import { applyTopicDislike } from '@/utils/topicDislike';
 
 const MEMBER_COLD_START_DEFER_MS = 1_500;
 let memberColdStartReady = false;
@@ -188,6 +189,31 @@ export function useToggleFavoriteTopic(topicId: number) {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: key });
       void queryClient.invalidateQueries({ queryKey: queryKeys.favoriteTopics() });
+    },
+  });
+}
+
+export function useDislikeTopic(topicId: number) {
+  const queryClient = useQueryClient();
+  const topicKey = queryKeys.topic(topicId);
+  return useMutation({
+    mutationKey: ['dislikeTopic', topicId],
+    mutationFn: (once?: string) => topics.dislike(topicId, once),
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: topicKey });
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData<TopicDetail | undefined>(topicKey, (prev) => {
+        if (!prev) return prev;
+        return applyTopicDislike(prev, result.current);
+      });
+      const coin = result.coin;
+      if (coin !== undefined) {
+        queryClient.setQueryData<BalanceInfo | null>(queryKeys.balance(), (prev) =>
+          prev ? { ...prev, coin, bronze: coin } : prev,
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.balance() });
     },
   });
 }

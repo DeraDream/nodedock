@@ -13,6 +13,7 @@ import { ReplyMoreMenu } from '@/components/ReplyMoreMenu';
 import { RichContent } from '@/components/RichContent';
 import { RoleBadges } from '@/components/RoleBadges';
 import { UserMetaBadges } from '@/components/UserMetaBadges';
+import { UserSignature } from '@/components/UserSignature';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import { chickenLegDisplay } from '@/utils/chickenLegDisplay';
@@ -312,6 +313,8 @@ function ReplyItemBody({
           floor={floor}
           commentsPerPage={commentsPerPage}
         />
+
+        <UserSignature signature={reply.signatureHtml ?? reply.signature} />
 
         <View style={styles.threadActions}>
           {onReplyToUser ? (

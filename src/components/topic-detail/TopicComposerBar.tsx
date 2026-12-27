@@ -33,7 +33,6 @@ import Animated, {
 
 import { ENABLE_IMAGE_UPLOAD, type Reply } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
-import { DrumstickIcon } from '@/components/DrumstickIcon';
 import {
   NODESEEK_STICKER_PANEL_BODY_HEIGHT,
   NodeSeekStickerPanel,
@@ -65,7 +64,7 @@ import {
   type ReplyMentionRange,
 } from '@/utils/replyMentions';
 
-import { REPLY_ACTION_GAP, styles } from './styles';
+import { styles } from './styles';
 
 export interface TopicComposerBarHandle {
   replyToUser: (username: string, floor?: number, commentsPerPage?: number) => void;
@@ -90,19 +89,11 @@ export interface TopicComposerBarProps {
   isLoadingMoreReplies?: boolean;
   onLoadMoreReplies?: () => void;
   isSubmittingReply: boolean;
-  isCollected: boolean;
-  isTogglingFavorite: boolean;
-  isTopicThanked: boolean;
-  /** 点赞与加鸡腿两项都已完成时才禁用按钮 */
-  isTopicFullyThanked?: boolean;
-  isThankingTopic: boolean;
   bottomSafeInset: number;
   onHasDraftChange?: (hasDraft: boolean) => void;
   onRequestCloseComposer: () => void;
   onOpenComposer: () => void;
   onSubmitReply: (trimmedText: string) => void;
-  onToggleFavorite: () => void;
-  onThankTopic: () => void;
 }
 
 interface ComposerDraftState {
@@ -199,18 +190,11 @@ export function TopicComposerBar({
   isLoadingMoreReplies = false,
   onLoadMoreReplies,
   isSubmittingReply,
-  isCollected,
-  isTogglingFavorite,
-  isTopicThanked,
-  isTopicFullyThanked = false,
-  isThankingTopic,
   bottomSafeInset,
   onHasDraftChange,
   onRequestCloseComposer,
   onOpenComposer,
   onSubmitReply,
-  onToggleFavorite,
-  onThankTopic,
 }: TopicComposerBarProps) {
   const replyDraftKey = `${accountKey}:${topicId}`;
   const [prevScopeKey, setPrevScopeKey] = useState(replyDraftKey);
@@ -296,16 +280,19 @@ export function TopicComposerBar({
     });
   }, []);
 
-  const updateDraftText = useCallback((nextText: string, addedUsernames: readonly string[] = []) => {
-    setDraftState((prev) => {
-      const merged = mergeMentionUsernames(prev.usernames, addedUsernames);
-      const remaining = pruneMentionUsernames(nextText, merged);
-      return {
-        text: nextText,
-        usernames: remaining,
-      };
-    });
-  }, []);
+  const updateDraftText = useCallback(
+    (nextText: string, addedUsernames: readonly string[] = []) => {
+      setDraftState((prev) => {
+        const merged = mergeMentionUsernames(prev.usernames, addedUsernames);
+        const remaining = pruneMentionUsernames(nextText, merged);
+        return {
+          text: nextText,
+          usernames: remaining,
+        };
+      });
+    },
+    [],
+  );
 
   useImperativeHandle(
     ref,
@@ -367,19 +354,16 @@ export function TopicComposerBar({
     onUploaded: handleReplyImageUploaded,
   });
 
-  const handleInsertSticker = useCallback(
-    (item: NodeSeekStickerItem) => {
-      setDraftState((prev) => {
-        const next = insertNodeSeekStickerToken(prev.text, item.token, replySelectionRef.current);
-        replySelectionRef.current = { start: next.caretOffset, end: next.caretOffset };
-        return {
-          text: next.text,
-          usernames: pruneMentionUsernames(next.text, prev.usernames),
-        };
-      });
-    },
-    [],
-  );
+  const handleInsertSticker = useCallback((item: NodeSeekStickerItem) => {
+    setDraftState((prev) => {
+      const next = insertNodeSeekStickerToken(prev.text, item.token, replySelectionRef.current);
+      replySelectionRef.current = { start: next.caretOffset, end: next.caretOffset };
+      return {
+        text: next.text,
+        usernames: pruneMentionUsernames(next.text, prev.usernames),
+      };
+    });
+  }, []);
 
   const handleToggleStickerPanel = useCallback(() => {
     void Haptics.selectionAsync();
@@ -472,11 +456,7 @@ export function TopicComposerBar({
 
   const handleConfirmMentions = useCallback(
     (usernames: readonly string[]) => {
-      const result = insertMentionsIntoText(
-        draftState.text,
-        usernames,
-        replySelectionRef.current,
-      );
+      const result = insertMentionsIntoText(draftState.text, usernames, replySelectionRef.current);
       if (result.inserted) {
         updateDraftText(result.text, usernames);
         placeCursor(result.cursor);
@@ -559,13 +539,9 @@ export function TopicComposerBar({
   }, []);
 
   const collapsedSize = useLiquidGlass ? 44 : 40;
-  const actionGroupWidth = useLiquidGlass ? 90 : 80;
   const effectiveRowWidth =
     measuredRowWidth > 0 ? measuredRowWidth : Math.max(240, windowWidth - 24);
-  const expandedCapsuleWidth = Math.max(
-    collapsedSize,
-    effectiveRowWidth - actionGroupWidth - REPLY_ACTION_GAP,
-  );
+  const expandedCapsuleWidth = Math.max(collapsedSize, effectiveRowWidth);
   const draftPreview = hasReplyDraft ? draftState.text.trim().replace(/\s+/g, ' ') : '';
 
   const capsuleWidth = useSharedValue(collapsedSize);
@@ -594,10 +570,7 @@ export function TopicComposerBar({
     if (replyBarExpanded) {
       collapsedIconOpacity.value = withTiming(0, { duration: 100 });
       expandedContentOpacity.value = withDelay(130, withTiming(1, { duration: 210 }));
-      expandedContentShift.value = withDelay(
-        115,
-        withSpring(0, { damping: 20, stiffness: 240 }),
-      );
+      expandedContentShift.value = withDelay(115, withSpring(0, { damping: 20, stiffness: 240 }));
     } else {
       expandedContentOpacity.value = withTiming(0, { duration: 95 });
       expandedContentShift.value = withTiming(-4, { duration: 110 });
@@ -826,52 +799,6 @@ export function TopicComposerBar({
     </>
   );
 
-  const idleIconColor = useLiquidGlass ? colors.textPrimary : colors.textSecondary;
-  const idleActions = (
-    <>
-      <Pressable
-        hitSlop={6}
-        disabled={isTopicFullyThanked || isThankingTopic}
-        onPress={() => {
-          void Haptics.selectionAsync();
-          onThankTopic();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={
-          isTopicFullyThanked
-            ? '已点赞并加鸡腿'
-            : isTopicThanked
-              ? '继续点赞或加鸡腿'
-              : '点赞或加鸡腿'
-        }
-        style={({ pressed }) => [
-          styles.bottomActionBtn,
-          { opacity: pressed && !isTopicFullyThanked ? 0.65 : 1 },
-        ]}
-      >
-        <DrumstickIcon
-          active={isTopicThanked}
-          size={useLiquidGlass ? 21 : 22}
-          color={isTopicThanked ? colors.brand : idleIconColor}
-        />
-      </Pressable>
-      <Pressable
-        hitSlop={6}
-        disabled={isTogglingFavorite}
-        onPress={onToggleFavorite}
-        accessibilityRole="button"
-        accessibilityLabel={isCollected ? '取消收藏' : '收藏'}
-        style={({ pressed }) => [styles.bottomActionBtn, { opacity: pressed ? 0.65 : 1 }]}
-      >
-        <Ionicons
-          name={isCollected ? 'bookmark' : 'bookmark-outline'}
-          size={useLiquidGlass ? 20 : 21}
-          color={isCollected ? colors.brand : idleIconColor}
-        />
-      </Pressable>
-    </>
-  );
-
   if (useLiquidGlass) {
     return (
       <>
@@ -900,15 +827,7 @@ export function TopicComposerBar({
             </>
           ) : (
             <View onLayout={handleIdleRowLayout} style={styles.glassIdleRowWrap}>
-              <GlassContainer spacing={8} style={styles.idleRow}>
-                <GlassView
-                  glassEffectStyle="regular"
-                  isInteractive
-                  colorScheme={glassColorScheme}
-                  style={styles.glassActionsPill}
-                >
-                  {idleActions}
-                </GlassView>
+              <GlassContainer spacing={8} style={[styles.idleRow, { justifyContent: 'flex-end' }]}>
                 <Animated.View style={[styles.glassMorphReplyOuter, morphCapsuleAnimatedStyle]}>
                   <GlassView
                     glassEffectStyle="regular"
@@ -995,8 +914,10 @@ export function TopicComposerBar({
           </>
         ) : (
           <View style={styles.composerRow}>
-            <View onLayout={handleIdleRowLayout} style={styles.idleRow}>
-              <View style={styles.solidActions}>{idleActions}</View>
+            <View
+              onLayout={handleIdleRowLayout}
+              style={[styles.idleRow, { justifyContent: 'flex-end' }]}
+            >
               <Animated.View
                 style={[
                   styles.solidMorphReplyOuter,

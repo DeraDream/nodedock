@@ -115,8 +115,7 @@ export interface TwoStepSigninParams {
 }
 
 export type TwoStepSigninResult =
-  | { ok: true; session: WebSessionIdentity }
-  | { ok: false; message: string; nextOnce?: string };
+  { ok: true; session: WebSessionIdentity } | { ok: false; message: string; nextOnce?: string };
 
 export interface TopicActionState {
   once?: string;
@@ -508,11 +507,7 @@ export const web = {
     },
 
     async signin(_params: SigninParams): Promise<SigninResult> {
-      throw new NodeSeekApiError(
-        'NodeSeek 请使用网页登录完成人机验证与账号登录',
-        400,
-        'API_ERROR',
-      );
+      throw new NodeSeekApiError('NodeSeek 请使用网页登录完成人机验证与账号登录', 400, 'API_ERROR');
     },
 
     async twoStepSignin(_params: TwoStepSigninParams): Promise<TwoStepSigninResult> {
@@ -883,6 +878,54 @@ export const web = {
       return !currentlyCollected;
     },
 
+    async dislike(
+      topicId: number,
+      onceOverride?: string,
+    ): Promise<{ current?: number; coin?: number }> {
+      const refererPath = `/post-${topicId}-1`;
+      const parsed = await fetchParsedPostPage(topicId, 1);
+      const commentId = parsed.actionState.mainCommentId ?? parsed.detail.mainCommentId;
+      if (!commentId) {
+        throw new NodeSeekApiError('未能定位主题主楼 ID，请刷新后重试', 404, 'API_ERROR');
+      }
+      const bodyPayload = { commentId, action: 'add' };
+      type DislikeResponse = {
+        success?: boolean;
+        message?: string;
+        msg?: string;
+        current?: number;
+        coin?: number;
+      };
+      const res = isNodeSeekWebActionHostMounted()
+        ? await fetchNodeSeekJsonViaWebView<DislikeResponse>({
+            pagePath: refererPath,
+            apiPath: '/api/statistics/dislike',
+            method: 'POST',
+            body: bodyPayload,
+            reuseAnyNodeSeekPage: true,
+          })
+        : await (async () => {
+            const csrf = onceOverride ?? (await ensureCsrfToken(refererPath));
+            return requestNodeSeekJson<DislikeResponse>('/api/statistics/dislike', {
+              method: 'POST',
+              refererPath,
+              csrfTokenOverride: csrf,
+              body: bodyPayload,
+            });
+          })();
+      if (res?.success !== true) {
+        throw new NodeSeekApiError(res?.message || res?.msg || '反对操作失败', 400, 'API_ERROR');
+      }
+      invalidatePostPageCache(topicId);
+      return {
+        current:
+          typeof res.current === 'number' && Number.isFinite(res.current) && res.current >= 0
+            ? res.current
+            : undefined,
+        coin: typeof res.coin === 'number' && Number.isFinite(res.coin) ? res.coin : undefined,
+      };
+    },
+
     async thank(
       topicId: number,
       onceOverride?: string,
@@ -895,8 +938,7 @@ export const web = {
         throw new NodeSeekApiError('未能定位主题主楼 ID，请刷新后重试', 404, 'API_ERROR');
       }
 
-      const endpoint =
-        reaction === 'upvote' ? '/api/statistics/upvote' : '/api/statistics/like';
+      const endpoint = reaction === 'upvote' ? '/api/statistics/upvote' : '/api/statistics/like';
       const bodyPayload = {
         commentId,
         action: 'add',
@@ -946,8 +988,7 @@ export const web = {
       reaction: 'upvote' | 'chickenLeg' = 'chickenLeg',
     ): Promise<void> {
       const refererPath = `/post-${topicId}-1`;
-      const endpoint =
-        reaction === 'upvote' ? '/api/statistics/upvote' : '/api/statistics/like';
+      const endpoint = reaction === 'upvote' ? '/api/statistics/upvote' : '/api/statistics/like';
       const bodyPayload = {
         commentId: Number(replyId),
         action: 'add',
@@ -1070,7 +1111,8 @@ export const web = {
                 ...merged,
                 id: detail.uid || targetUid,
                 username: detail.username || merged.username,
-                avatar: merged.avatar ?? `${DEFAULT_API_HOST}/avatar/${detail.uid || targetUid}.png`,
+                avatar:
+                  merged.avatar ?? `${DEFAULT_API_HOST}/avatar/${detail.uid || targetUid}.png`,
                 bio: detail.bio || merged.bio,
                 created: detail.created ?? merged.created,
                 rank: detail.rank ?? merged.rank,

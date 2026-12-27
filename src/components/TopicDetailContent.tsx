@@ -27,6 +27,7 @@ import {
   useCreateReply,
   useEditReply,
   useEditTopic,
+  useDislikeTopic,
   useThankReply,
   useThankTopic,
   useToggleFavoriteTopic,
@@ -38,6 +39,7 @@ import {
   queryKeys,
   type PaginatedResult,
   type Reply,
+  type TopicDetail,
 } from '@/api';
 import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { EditContentModal, type EditContentModalTarget } from '@/components/EditContentModal';
@@ -57,6 +59,8 @@ import { NewRepliesDivider } from '@/components/topic-detail/NewRepliesDivider';
 import { ReadingBanners } from '@/components/topic-detail/ReadingBanners';
 import { TopicFindBar } from '@/components/topic-detail/TopicFindBar';
 import { TopicHeader } from '@/components/topic-detail/TopicHeader';
+import { TopicReactions } from '@/components/topic-detail/TopicReactions';
+import { StardustTransferSheet } from '@/components/StardustTransferSheet';
 import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
 import { styles } from '@/components/topic-detail/styles';
 import type { DisplayRow } from '@/components/topic-detail/types';
@@ -86,7 +90,7 @@ import { spacing } from '@/theme/tokens';
 import { promptEulaConsent } from '@/utils/moderationActions';
 import { getReplyCardEdges } from '@/utils/replyCardLayout';
 import { extractQueryDataIds } from '@/utils/refreshResult';
-import { toastError, toastSuccess } from '@/utils/toast';
+import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
 import { orderReplyRows } from '@/utils/replyOrder';
 import { mergeReplyPages } from '@/utils/mergeReplyPages';
 
@@ -172,6 +176,13 @@ export function TopicDetailContent({
   const [anchorPage, setAnchorPage] = useState(() => computeInitialAnchorPage(initialFloor));
   const [reverseReplies, setReverseReplies] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [transferTarget, setTransferTarget] = useState<{
+    topicId: number;
+    uid: number;
+    username: string;
+    avatar?: string;
+    accountKey: string;
+  } | null>(null);
   const [hasReplyDraft, setHasReplyDraft] = useState(false);
   const [replyBarExpanded, setReplyBarExpanded] = useState(false);
   const replyBarExpandedRef = useRef(false);
@@ -270,6 +281,8 @@ export function TopicDetailContent({
   const { data: actionState, refetch: refetchActionState } = useTopicActionState(topicId);
   const toggleFavoriteMutation = useToggleFavoriteTopic(topicId);
   const thankTopicMutation = useThankTopic(topicId);
+  const dislikeTopicMutation = useDislikeTopic(topicId);
+  const dislikePendingRef = useRef(false);
   const thankReplyMutation = useThankReply(topicId);
 
   const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
@@ -599,7 +612,6 @@ export function TopicDetailContent({
   const isTopicUpvoted = Boolean(actionState?.isUpvoted ?? topic?.isLiked);
   const isTopicChickenLegged = Boolean(actionState?.isChickenLegged ?? topic?.isChickenLegged);
   const isTopicThanked = isTopicUpvoted || isTopicChickenLegged || Boolean(actionState?.isThanked);
-  const isTopicFullyThanked = isTopicUpvoted && isTopicChickenLegged;
   const thankedReplySet = useMemo(
     () => new Set(actionState?.thankedReplyIds ?? []),
     [actionState?.thankedReplyIds],
@@ -991,7 +1003,7 @@ export function TopicDetailContent({
     handleReportReplyWithReason,
     handleBlockReplyAuthor,
     handleToggleFavorite,
-    handleThankTopic,
+    handleTopicReaction,
     handleThankReply,
     handleChickenLegReply,
   } = useTopicActions({
@@ -1025,6 +1037,45 @@ export function TopicDetailContent({
     thankReplyMutation,
     readingMenuOptions,
   });
+
+  const handleDislikeTopic = () => {
+    if (dislikePendingRef.current || dislikeTopicMutation.isPending) return;
+    if (
+      topic?.isDisliked ||
+      queryClient.getQueryData<TopicDetail>(queryKeys.topic(topicId))?.isDisliked
+    ) {
+      toastInfo('已反对过该内容');
+      return;
+    }
+    if (!hasWebSession) {
+      promptWebLoginForAction('反对主题');
+      return;
+    }
+    Alert.alert('确认反对', '确认反对此条内容？', [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '确认反对',
+        style: 'destructive',
+        onPress: () => {
+          if (
+            dislikePendingRef.current ||
+            queryClient.getQueryData<TopicDetail>(queryKeys.topic(topicId))?.isDisliked
+          )
+            return;
+          dislikePendingRef.current = true;
+          void dislikeTopicMutation
+            .mutateAsync(actionState?.once)
+            .then(() => toastSuccess('已反对'))
+            .catch((err: unknown) =>
+              toastError('反对失败', err instanceof Error ? err.message : '请稍后重试'),
+            )
+            .finally(() => {
+              dislikePendingRef.current = false;
+            });
+        },
+      },
+    ]);
+  };
 
   useEffect(() => {
     const pending = pendingReplyJumpRef.current;
@@ -1135,6 +1186,65 @@ export function TopicDetailContent({
     >
       <TopicHeader
         topic={topic}
+        reactions={
+          !isTopicUnavailable && !isTopicPreview ? (
+            <TopicReactions
+              colors={colors}
+              typography={typography}
+              upvoted={isTopicUpvoted}
+              downvoted={topic.isDisliked}
+              dislikeCount={topic.dislikeCount}
+              chickenLegged={isTopicChickenLegged}
+              collected={isCollected}
+              likeCount={topic.likeCount}
+              chickenLegCount={topic.chickenLegCount}
+              favoriteCount={
+                topic.favoriteCount === undefined
+                  ? undefined
+                  : Math.max(
+                      0,
+                      topic.favoriteCount +
+                        (isCollected === Boolean(topic.isCollected) ? 0 : isCollected ? 1 : -1),
+                    )
+              }
+              reacting={thankTopicMutation.isPending}
+              downvoting={dislikeTopicMutation.isPending}
+              onDownvote={handleDislikeTopic}
+              collecting={toggleFavoriteMutation.isPending}
+              onUpvote={() => void handleTopicReaction('upvote')}
+              onChickenLeg={() => void handleTopicReaction('chickenLeg')}
+              onFavorite={() => void handleToggleFavorite()}
+              onBlockAuthor={!isSelfTopic && topicAuthorName ? handleBlockTopicAuthor : undefined}
+              onTransfer={
+                isSelfTopic
+                  ? undefined
+                  : () => {
+                      if (!hasWebSession) {
+                        promptWebLoginForAction('星辰转账');
+                        return;
+                      }
+                      const uid = topic.member?.id;
+                      const username = topic.member?.username;
+                      if (!uid || !Number.isSafeInteger(uid) || uid <= 0 || !username) {
+                        toastError('无法获取楼主 UID，请刷新帖子后重试');
+                        return;
+                      }
+                      if (webSession?.uid === uid) {
+                        toastInfo('不能向自己转账');
+                        return;
+                      }
+                      setTransferTarget({
+                        topicId,
+                        uid,
+                        username,
+                        avatar: topic.member?.avatar,
+                        accountKey,
+                      });
+                    }
+              }
+            />
+          ) : null
+        }
         isCard={viewMode === 'card'}
         colors={colors}
         typography={typography}
@@ -1565,18 +1675,11 @@ export function TopicDetailContent({
             else void fetchNextPage({ cancelRefetch: false });
           }}
           isSubmittingReply={createReplyMutation.isPending}
-          isCollected={isCollected}
-          isTogglingFavorite={toggleFavoriteMutation.isPending}
-          isTopicThanked={isTopicThanked}
-          isTopicFullyThanked={isTopicFullyThanked}
-          isThankingTopic={thankTopicMutation.isPending}
           bottomSafeInset={bottomSafeInset}
           onHasDraftChange={setHasReplyDraft}
           onRequestCloseComposer={() => setComposerOpen(false)}
           onOpenComposer={handleOpenComposer}
           onSubmitReply={(trimmed) => void handleSubmitReply(trimmed)}
-          onToggleFavorite={() => void handleToggleFavorite()}
-          onThankTopic={handleThankTopic}
         />
       ) : null}
       <RefreshFeedbackPill
@@ -1585,6 +1688,16 @@ export function TopicDetailContent({
         onHidden={clearFeedback}
         topOffset={useFrostedIosHeader ? frostedHeaderInset + spacing.sm : spacing.sm}
       />
+      {transferTarget &&
+      transferTarget.topicId === topicId &&
+      transferTarget.accountKey === accountKey &&
+      hasWebSession ? (
+        <StardustTransferSheet
+          key={`${transferTarget.accountKey}:${transferTarget.topicId}:${transferTarget.uid}`}
+          {...transferTarget}
+          onClose={() => setTransferTarget(null)}
+        />
+      ) : null}
       <EditContentModal
         target={editTarget}
         submitting={editReplyMutation.isPending || editTopicMutation.isPending}
@@ -1635,11 +1748,6 @@ export function TopicDetailContent({
         isTopicModerated={isTopicUnavailable}
         isDuo={isDuo}
         composerOpen={composerOpen}
-        isCollected={isCollected}
-        isTogglingFavorite={toggleFavoriteMutation.isPending}
-        isTopicThanked={isTopicThanked}
-        isTopicFullyThanked={isTopicFullyThanked}
-        isThankingTopic={thankTopicMutation.isPending}
         canEditTopic={Boolean(isSelfTopicAuthor && topic && !topic.isLocked)}
         topicAuthorName={topicAuthorName}
         isSelfTopicAuthor={isSelfTopicAuthor}
@@ -1652,8 +1760,6 @@ export function TopicDetailContent({
         onReportTopic={handleReportTopicWithReason}
         onBlockTopicAuthor={handleBlockTopicAuthor}
         onOpenComposer={handleOpenComposer}
-        onToggleFavorite={() => void handleToggleFavorite()}
-        onThankTopic={handleThankTopic}
         isOpOnly={opOnly}
         hasReplyDraft={hasReplyDraft}
         onJumpToFloor={handlePromptJumpToFloor}

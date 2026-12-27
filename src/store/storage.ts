@@ -43,6 +43,7 @@ export const STORAGE_KEYS = {
   SILENT_CHALLENGE_VERIFY: 'ns2_silent_challenge_verify_v1',
   IMAGE_CACHE_LIMIT_MB: 'ns2_image_cache_limit_mb_v1',
   SHOW_PINNED_TOPICS: 'ns2_show_pinned_topics_v1',
+  SHOW_USER_SIGNATURES: 'ns2_show_user_signatures_v1',
   AUTO_MINIMIZE_TAB_BAR: 'ns2_auto_minimize_tab_bar_v1',
   NODE_SORT_PREFS: 'ns2_node_sort_prefs_v1',
   MEMBER_META_CACHE: 'ns2_member_meta_cache_v1',

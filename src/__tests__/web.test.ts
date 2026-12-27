@@ -1,10 +1,15 @@
 import { NodeSeekApiError } from '@/api/client';
 import { isLotteryTopicTitle, web } from '@/api/web';
+import {
+  fetchNodeSeekJsonViaWebView,
+  isNodeSeekWebActionHostMounted,
+} from '@/services/nodeseekWebActionBridge';
 
 import { loadFixture } from './helpers/loadFixture';
 
 const mockRequestWeb = jest.fn<Promise<string>, [string, unknown?]>();
 const mockRequestRss = jest.fn<Promise<string>, unknown[]>();
+const mockRequestJson = jest.fn<Promise<unknown>, [string, unknown?]>();
 let mockHasWebSession = false;
 
 jest.mock('@/api/client', () => {
@@ -12,6 +17,7 @@ jest.mock('@/api/client', () => {
   return {
     ...actual,
     requestWeb: (path: string, options?: unknown) => mockRequestWeb(path, options),
+    requestNodeSeekJson: (path: string, options?: unknown) => mockRequestJson(path, options),
     requestNodeSeekRss: (...args: unknown[]) => mockRequestRss(...args),
     hasWebSession: () => mockHasWebSession,
   };
@@ -30,6 +36,9 @@ const challengeError = () => new NodeSeekApiError('站点触发了安全验证',
 beforeEach(() => {
   mockRequestWeb.mockReset();
   mockRequestRss.mockReset();
+  mockRequestJson.mockReset();
+  jest.mocked(fetchNodeSeekJsonViaWebView).mockReset();
+  jest.mocked(isNodeSeekWebActionHostMounted).mockReturnValue(false);
   mockHasWebSession = false;
 });
 
@@ -89,6 +98,55 @@ describe('web.topics.detail / replies', () => {
     const detail = await web.topics.detail(500004);
     expect(detail.title).toBe('没有分类的帖子');
     expect(detail.totalPages).toBe(1);
+  });
+});
+
+describe('web.topics.dislike', () => {
+  it('posts the main comment ID and returns optional server counts', async () => {
+    mockRequestWeb.mockResolvedValue(loadFixture('post-page-1.html'));
+    mockRequestJson.mockResolvedValueOnce({ success: true, current: 8, coin: 42 });
+    const result = await web.topics.dislike(880001, 'csrf');
+    expect(mockRequestJson).toHaveBeenCalledWith(
+      '/api/statistics/dislike',
+      expect.objectContaining({
+        method: 'POST',
+        csrfTokenOverride: 'csrf',
+        body: { commentId: 9000001, action: 'add' },
+      }),
+    );
+    expect(result).toEqual({ current: 8, coin: 42 });
+  });
+
+  it('uses the authenticated WebView bridge when available', async () => {
+    mockRequestWeb.mockResolvedValue(loadFixture('post-page-1.html'));
+    jest.mocked(isNodeSeekWebActionHostMounted).mockReturnValue(true);
+    jest.mocked(fetchNodeSeekJsonViaWebView).mockResolvedValueOnce({ success: true, current: 2 });
+    await expect(web.topics.dislike(880004)).resolves.toEqual({ current: 2, coin: undefined });
+    expect(fetchNodeSeekJsonViaWebView).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiPath: '/api/statistics/dislike',
+        method: 'POST',
+        body: { commentId: 9000001, action: 'add' },
+      }),
+    );
+    expect(mockRequestJson).not.toHaveBeenCalled();
+  });
+
+  it('does not treat unsuccessful or missing responses as success', async () => {
+    mockRequestWeb.mockResolvedValue(loadFixture('post-page-1.html'));
+    mockRequestJson.mockResolvedValueOnce({ success: false, message: '不能反对' });
+    await expect(web.topics.dislike(880002, 'csrf')).rejects.toThrow('不能反对');
+    mockRequestJson.mockResolvedValueOnce({});
+    await expect(web.topics.dislike(880002, 'csrf')).rejects.toThrow('反对操作失败');
+  });
+
+  it('allows success with missing optional response fields', async () => {
+    mockRequestWeb.mockResolvedValue(loadFixture('post-page-1.html'));
+    mockRequestJson.mockResolvedValueOnce({ success: true });
+    await expect(web.topics.dislike(880003, 'csrf')).resolves.toEqual({
+      current: undefined,
+      coin: undefined,
+    });
   });
 });
 

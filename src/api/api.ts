@@ -198,6 +198,13 @@ export const topics = {
     throw new NodeSeekApiError('收藏帖子需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
 
+  dislike(topicId: number, onceOverride?: string): Promise<{ current?: number; coin?: number }> {
+    if (hasWebSession()) {
+      return web.topics.dislike(topicId, onceOverride);
+    }
+    throw new NodeSeekApiError('反对主题需要先登录 NodeSeek', 401, 'UNAUTHORIZED');
+  },
+
   thank(
     topicId: number,
     onceOverride?: string,

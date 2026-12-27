@@ -12,6 +12,7 @@ import { ProBadge } from '@/components/ProBadge';
 import { RichContent } from '@/components/RichContent';
 import { RoleBadges } from '@/components/RoleBadges';
 import { UserMetaBadges } from '@/components/UserMetaBadges';
+import { UserSignature } from '@/components/UserSignature';
 import type { ReplyDisplayMode } from '@/theme/ThemeProvider';
 import type { AppColors, AppTypography } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
@@ -22,6 +23,7 @@ import { styles } from './styles';
 
 export interface TopicHeaderProps {
   topic: TopicDetail;
+  reactions?: React.ReactNode;
   colors: AppColors;
   typography: AppTypography;
   isCard: boolean;
@@ -42,6 +44,7 @@ export interface TopicHeaderProps {
 
 export function TopicHeader({
   topic,
+  reactions,
   colors,
   typography,
   isCard,
@@ -227,6 +230,8 @@ export function TopicHeader({
             ))}
           </View>
         ) : null}
+        <UserSignature signature={topic.signatureHtml ?? topic.signature} />
+        {reactions}
       </View>
       <View
         style={

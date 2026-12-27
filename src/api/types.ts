@@ -110,6 +110,8 @@ export interface TopicDetail extends TopicSummary {
   commentsPerPage?: number;
   likeCount?: number;
   isLiked?: boolean;
+  dislikeCount?: number;
+  isDisliked?: boolean;
   chickenLegCount?: number;
   isChickenLegged?: boolean;
   favoriteCount?: number;
@@ -118,6 +120,8 @@ export interface TopicDetail extends TopicSummary {
   /** 站点明确提示作者已将此帖设为私有，当前账号无阅读权限。 */
   isPrivate?: boolean;
   signature?: string;
+  /** 服务端返回的签名 HTML，独立于正文。 */
+  signatureHtml?: string;
 }
 
 export interface Reply {
@@ -142,6 +146,8 @@ export interface Reply {
   /** 第 1 页顶部展示的置顶热评副本（该评论在其真实楼层位置仍会再次出现） */
   isPinnedCopy?: boolean;
   signature?: string;
+  /** 服务端返回的签名 HTML，独立于正文。 */
+  signatureHtml?: string;
   badges?: string[];
   member: {
     id?: number;
