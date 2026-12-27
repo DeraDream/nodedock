@@ -970,9 +970,9 @@ export const web = {
             });
           })();
 
-      if (res && res.success === false) {
+      if (res?.success !== true) {
         throw new NodeSeekApiError(
-          res.message || res.msg || (reaction === 'upvote' ? '点赞失败' : '投喂鸡腿失败'),
+          res?.message || res?.msg || (reaction === 'upvote' ? '点赞失败，未收到服务器成功确认' : '投喂鸡腿失败，未收到服务器成功确认'),
           400,
           'API_ERROR',
         );
@@ -1020,9 +1020,9 @@ export const web = {
             });
           })();
 
-      if (res && res.success === false) {
+      if (res?.success !== true) {
         throw new NodeSeekApiError(
-          res.message || res.msg || (reaction === 'upvote' ? '点赞失败' : '投喂鸡腿失败'),
+          res?.message || res?.msg || (reaction === 'upvote' ? '点赞失败，未收到服务器成功确认' : '投喂鸡腿失败，未收到服务器成功确认'),
           400,
           'API_ERROR',
         );

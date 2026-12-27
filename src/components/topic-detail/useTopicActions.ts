@@ -36,6 +36,7 @@ export interface UseTopicActionsParams {
   actionState: TopicActionState | undefined;
   colors: AppColors;
   hasWebSession: boolean;
+  confirmChickenLeg: (onConfirm: () => void) => void;
   webSession: WebSession | null;
   editTarget: EditContentModalTarget | null;
   setEditTarget: (target: EditContentModalTarget | null) => void;
@@ -99,6 +100,7 @@ export function useTopicActions({
   actionState,
   colors,
   hasWebSession,
+  confirmChickenLeg,
   webSession,
   editTarget,
   setEditTarget,
@@ -127,6 +129,7 @@ export function useTopicActions({
   const { showTopicMenu, topicMenu } = useTopicMenu();
   const queryClient = useQueryClient();
   const pendingChickenLegs = useRef(new Set<number>());
+  const pendingTopicReaction = useRef(false);
 
   const handleOpenEditReply = useCallback(
     (reply: Reply, floor: number) => {
@@ -487,7 +490,7 @@ export function useTopicActions({
   };
 
   const handleTopicReaction = async (reaction: 'upvote' | 'chickenLeg') => {
-    if (thankTopicMutation.isPending) return;
+    if (pendingTopicReaction.current || thankTopicMutation.isPending) return;
     const alreadyDone =
       reaction === 'upvote'
         ? Boolean(isTopicUpvoted ?? actionState?.isUpvoted ?? topic?.isLiked)
@@ -501,15 +504,23 @@ export function useTopicActions({
       return;
     }
     void Haptics.selectionAsync();
-    try {
-      await thankTopicMutation.mutateAsync({ once: actionState?.once, reaction });
-      toastSuccess(reaction === 'upvote' ? '已点赞主题' : '已给楼主加鸡腿');
-    } catch (err) {
-      toastError(
-        reaction === 'upvote' ? '点赞失败' : '加鸡腿失败',
-        err instanceof Error ? err.message : '请稍后重试',
-      );
-    }
+    const performReaction = async () => {
+      if (pendingTopicReaction.current || thankTopicMutation.isPending) return;
+      pendingTopicReaction.current = true;
+      try {
+        await thankTopicMutation.mutateAsync({ once: actionState?.once, reaction });
+        toastSuccess(reaction === 'upvote' ? '已点赞主题' : '已给楼主加鸡腿');
+      } catch (err) {
+        toastError(
+          reaction === 'upvote' ? '点赞失败' : '加鸡腿失败',
+          err instanceof Error ? err.message : '请稍后重试',
+        );
+      } finally {
+        pendingTopicReaction.current = false;
+      }
+    };
+    if (reaction === 'chickenLeg') confirmChickenLeg(() => void performReaction());
+    else await performReaction();
   };
 
   const handleThankTopic = () => {
@@ -558,19 +569,8 @@ export function useTopicActions({
     if (!alreadyChickenLegged) {
       buttons.push({
         text: '加鸡腿 🍗',
-        onPress: async () => {
-          try {
-            await thankTopicMutation.mutateAsync({
-              once: actionState?.once,
-              reaction: 'chickenLeg',
-            });
-            toastSuccess('已给楼主加鸡腿', {
-              iosIcon: 'heart.fill',
-              iosIconColor: colors.brand,
-            });
-          } catch (err) {
-            toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
-          }
+        onPress: () => {
+          void handleTopicReaction('chickenLeg');
         },
       });
     }
@@ -604,18 +604,23 @@ export function useTopicActions({
       promptWebLoginForAction('投喂鸡腿');
       return;
     }
-    await runExclusiveReplyReaction(pendingChickenLegs.current, reply.id, async () => {
-      try {
-        await thankReplyMutation.mutateAsync({
-          replyId: reply.id,
-          once: actionState?.once,
-          currentThanks: Math.max(reply.thanks ?? 0, actionState?.replyThanksMap?.[reply.id] ?? 0),
-          reaction: 'chickenLeg',
-        });
-        toastSuccess('已给该回复加鸡腿', { iosIcon: 'heart.fill', iosIconColor: colors.brand });
-      } catch (err) {
-        toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
-      }
+    confirmChickenLeg(() => {
+      void runExclusiveReplyReaction(pendingChickenLegs.current, reply.id, async () => {
+        try {
+          await thankReplyMutation.mutateAsync({
+            replyId: reply.id,
+            once: actionState?.once,
+            currentThanks: Math.max(
+              reply.thanks ?? 0,
+              actionState?.replyThanksMap?.[reply.id] ?? 0,
+            ),
+            reaction: 'chickenLeg',
+          });
+          toastSuccess('已给该回复加鸡腿', { iosIcon: 'heart.fill', iosIconColor: colors.brand });
+        } catch (err) {
+          toastError('加鸡腿失败', err instanceof Error ? err.message : '请稍后重试');
+        }
+      });
     });
   };
 

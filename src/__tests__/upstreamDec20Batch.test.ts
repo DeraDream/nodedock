@@ -328,6 +328,25 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
     }
   });
 
+  it('routes NodeSeek web private-message links to the native conversation', () => {
+    const pushSpy = jest.spyOn(router, 'push').mockImplementation(() => {});
+    try {
+      openRichContentLink('https://www.nodeseek.com/notification#/message?mode=talk&to=22893');
+      expect(pushSpy).toHaveBeenCalledWith({
+        pathname: '/message/[uid]',
+        params: { uid: '22893' },
+      });
+      pushSpy.mockClear();
+      openRichContentLink('/notification#/message?to=42&mode=talk');
+      expect(pushSpy).toHaveBeenCalledWith({
+        pathname: '/message/[uid]',
+        params: { uid: '42' },
+      });
+    } finally {
+      pushSpy.mockRestore();
+    }
+  });
+
   it('resolves Telegram-style profile cover presets for self preference and deterministic peers', () => {
     expect(PROFILE_COVER_PRESETS).toHaveLength(8);
     expect(parseProfileCoverPreference('aurora')).toBe('aurora');

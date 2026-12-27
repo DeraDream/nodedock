@@ -150,6 +150,30 @@ describe('web.topics.dislike', () => {
   });
 });
 
+describe('web topic reactions', () => {
+  it.each([false, true])(
+    'requires explicit success for topic and reply reactions (WebView: %s)',
+    async (bridge) => {
+      mockRequestWeb.mockResolvedValue(loadFixture('post-page-1.html'));
+      jest.mocked(isNodeSeekWebActionHostMounted).mockReturnValue(bridge);
+      const response = bridge ? jest.mocked(fetchNodeSeekJsonViaWebView) : mockRequestJson;
+      response.mockResolvedValueOnce({
+        success: false,
+        message: '该评论创建于7天前，无法进行点赞操作',
+      });
+      await expect(web.topics.thank(880010, 'csrf', 'upvote')).rejects.toThrow('该评论创建于7天前');
+      response.mockResolvedValueOnce({});
+      await expect(web.topics.thankReply(880010, 9000002, 'csrf', 'upvote')).rejects.toThrow(
+        '未收到服务器成功确认',
+      );
+      response.mockResolvedValueOnce({ success: true });
+      await expect(
+        web.topics.thankReply(880010, 9000002, 'csrf', 'upvote'),
+      ).resolves.toBeUndefined();
+    },
+  );
+});
+
 describe('web.search.topics', () => {
   it('空关键词不发请求', async () => {
     const result = await web.search.topics('   ');

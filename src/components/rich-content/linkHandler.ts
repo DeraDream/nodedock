@@ -24,6 +24,22 @@ function parseHashFloor(hash = ''): string | undefined {
 }
 
 function tryOpenNodeSeekPath(pathname: string, search = '', hash = ''): boolean {
+  // 网页私信使用 hash 路由，参数位于 # 之后而不是 URL 的 search 中。
+  if (/^\/notification\/?$/i.test(pathname)) {
+    const match = /^#\/message\?(.*)$/i.exec(hash);
+    if (match) {
+      const params = new URLSearchParams(match[1]);
+      const uid = params.get('to');
+      if (params.get('mode') === 'talk' && uid && /^\d+$/.test(uid)) {
+        const id = Number(uid);
+        if (Number.isSafeInteger(id) && id > 0) {
+          router.push({ pathname: '/message/[uid]', params: { uid: String(id) } });
+          return true;
+        }
+      }
+    }
+  }
+
   // NodeSeek external jump redirect: /jump?to=https%3A%2F%2F...
   if (pathname === '/jump' && search) {
     const params = new URLSearchParams(search);

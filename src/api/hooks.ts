@@ -38,7 +38,7 @@ import {
 } from '@/api/web';
 import { useAuth } from '@/store/AuthProvider';
 import { useNodeSortMode } from '@/store/nodeSortPrefs';
-import { applyReplyReaction, restoreReplyReaction } from '@/utils/replyReaction';
+import { applyReplyReaction } from '@/utils/replyReaction';
 import { applyTopicDislike } from '@/utils/topicDislike';
 
 const MEMBER_COLD_START_DEFER_MS = 1_500;
@@ -231,7 +231,7 @@ export function useThankTopic(topicId: number) {
       }
       return topics.thank(topicId, params.once, params.reaction ?? 'chickenLeg');
     },
-    onMutate: async (params) => {
+    onSuccess: async (_data, params) => {
       const reaction: 'upvote' | 'chickenLeg' =
         typeof params === 'object' && params !== null
           ? (params.reaction ?? 'chickenLeg')
@@ -240,7 +240,6 @@ export function useThankTopic(topicId: number) {
         queryClient.cancelQueries({ queryKey: key }),
         queryClient.cancelQueries({ queryKey: topicKey }),
       ]);
-      const previous = queryClient.getQueryData<TopicActionState>(key);
       const previousTopic = queryClient.getQueryData<TopicDetail>(topicKey);
       queryClient.setQueryData<TopicActionState>(key, (prev) => ({
         ...prev,
@@ -273,13 +272,6 @@ export function useThankTopic(topicId: number) {
             : (prev.chickenLegCount ?? 0) + 1,
         };
       });
-      return { previous, previousTopic };
-    },
-    onError: (_err, _vars, ctx) => {
-      queryClient.setQueryData(key, ctx?.previous);
-      if (ctx?.previousTopic !== undefined) {
-        queryClient.setQueryData(topicKey, ctx.previousTopic);
-      }
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: key });
@@ -302,7 +294,7 @@ export function useThankReply(topicId: number) {
       currentThanks?: number;
       reaction?: 'upvote' | 'chickenLeg';
     }) => topics.thankReply(topicId, params.replyId, params.once, params.reaction ?? 'chickenLeg'),
-    onMutate: async ({ replyId, currentThanks, reaction: rawReaction }) => {
+    onSuccess: async (_data, { replyId, currentThanks, reaction: rawReaction }) => {
       const reaction = rawReaction ?? 'chickenLeg';
       await Promise.all([
         queryClient.cancelQueries({ queryKey: actionStateKey }),
@@ -329,8 +321,6 @@ export function useThankReply(topicId: number) {
         if (existingReply) break;
       }
 
-      const hadActionState = previousActionState !== undefined;
-      const prevActionThanked = (previousActionState?.thankedReplyIds ?? []).includes(replyId);
       const prevActionUpvoted = (previousActionState?.upvotedReplyIds ?? []).includes(replyId);
       const prevActionChickenLegged = (previousActionState?.chickenLeggedReplyIds ?? []).includes(
         replyId,
@@ -389,73 +379,6 @@ export function useThankReply(topicId: number) {
         },
       );
 
-      return {
-        replyId,
-        hadActionState,
-        prevActionThanked,
-        prevActionUpvoted,
-        prevActionChickenLegged,
-        prevMapCount,
-        previousRepliesQueries: matchingRepliesQueries,
-      };
-    },
-    onError: (_err, _vars, ctx) => {
-      if (!ctx) return;
-
-      queryClient.setQueryData<TopicActionState | undefined>(actionStateKey, (current) => {
-        if (!current) return current;
-        if (!ctx.hadActionState && !current.once && !current.isCollected && !current.isThanked) {
-          const remainingIds = current.thankedReplyIds.filter((id) => id !== ctx.replyId);
-          if (remainingIds.length === 0) return undefined;
-        }
-
-        const nextIds = ctx.prevActionThanked
-          ? Array.from(new Set([...current.thankedReplyIds, ctx.replyId]))
-          : current.thankedReplyIds.filter((id) => id !== ctx.replyId);
-        const nextUpvotedIds = ctx.prevActionUpvoted
-          ? Array.from(new Set([...(current.upvotedReplyIds ?? []), ctx.replyId]))
-          : (current.upvotedReplyIds ?? []).filter((id) => id !== ctx.replyId);
-        const nextChickenLeggedIds = ctx.prevActionChickenLegged
-          ? Array.from(new Set([...(current.chickenLeggedReplyIds ?? []), ctx.replyId]))
-          : (current.chickenLeggedReplyIds ?? []).filter((id) => id !== ctx.replyId);
-
-        const nextMap = { ...current.replyThanksMap };
-        if (ctx.prevMapCount === undefined) {
-          delete nextMap[ctx.replyId];
-        } else {
-          nextMap[ctx.replyId] = ctx.prevMapCount;
-        }
-
-        return {
-          ...current,
-          thankedReplyIds: nextIds,
-          upvotedReplyIds: nextUpvotedIds,
-          chickenLeggedReplyIds: nextChickenLeggedIds,
-          replyThanksMap: nextMap,
-        };
-      });
-
-      for (const [queryKey, previous] of ctx.previousRepliesQueries) {
-        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(queryKey, (current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            pages: current.pages.map((page) => {
-              const previousPage = previous?.pages.find((oldPage) => oldPage.page === page.page);
-              const old = previousPage?.items.find((item) => item.id === ctx.replyId);
-              if (!old) return page;
-              return {
-                ...page,
-                items: page.items.map((item) =>
-                  item.id === ctx.replyId ? restoreReplyReaction(item, old) : item,
-                ),
-              };
-            }),
-          };
-        });
-      }
-    },
-    onSuccess: () => {
       // Keep the current list stable; the next visit/refetch obtains authoritative counts.
       void queryClient.invalidateQueries({ queryKey: repliesPrefix, refetchType: 'none' });
     },

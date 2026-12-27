@@ -4,7 +4,7 @@ import {
   type OnViewableItemsChangedInfo,
 } from '@legendapp/list/react-native';
 import Ionicons from '@react-native-vector-icons/ionicons';
-import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useIsFocused } from 'expo-router';
@@ -37,10 +37,10 @@ import {
   invalidatePostPageCache,
   NodeSeekApiError,
   queryKeys,
-  type PaginatedResult,
   type Reply,
   type TopicDetail,
 } from '@/api';
+import { replyOptions } from '@/api/readingQueries';
 import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { EditContentModal, type EditContentModalTarget } from '@/components/EditContentModal';
 import { EmptyState } from '@/components/EmptyState';
@@ -60,6 +60,7 @@ import { ReadingBanners } from '@/components/topic-detail/ReadingBanners';
 import { TopicFindBar } from '@/components/topic-detail/TopicFindBar';
 import { TopicHeader } from '@/components/topic-detail/TopicHeader';
 import { TopicReactions } from '@/components/topic-detail/TopicReactions';
+import { ReactionConfirmModal } from '@/components/topic-detail/ReactionConfirmModal';
 import { StardustTransferSheet } from '@/components/StardustTransferSheet';
 import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
 import { styles } from '@/components/topic-detail/styles';
@@ -176,6 +177,12 @@ export function TopicDetailContent({
   const [anchorPage, setAnchorPage] = useState(() => computeInitialAnchorPage(initialFloor));
   const [reverseReplies, setReverseReplies] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [reactionConfirmation, setReactionConfirmation] = useState<{
+    topicId: number;
+    accountKey: string;
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
   const [transferTarget, setTransferTarget] = useState<{
     topicId: number;
     uid: number;
@@ -208,6 +215,7 @@ export function TopicDetailContent({
     setAnchorPage(computeInitialAnchorPage(initialFloor));
     setReverseReplies(false);
     setComposerOpen(false);
+    setReactionConfirmation(null);
     setHasReplyDraft(false);
     setReplyBarExpanded(false);
     setEditTarget(null);
@@ -288,19 +296,22 @@ export function TopicDetailContent({
   const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: async () => {
       invalidatePostPageCache(topicId);
-      // 已向下加载多页时，下拉刷新裁剪回当前起始页单页请求，避免一次刷新连续串行拉取十几页
-      if ((repliesData?.pages.length ?? 0) > 2) {
-        const currentRepliesKey = queryKeys.topicReplies(topicId, isAuthenticated, anchorPage);
-        queryClient.setQueryData<InfiniteData<PaginatedResult<Reply>>>(
-          currentRepliesKey,
-          (prev) => {
-            if (!prev || prev.pages.length <= 1) return prev;
-            const index = reverseReplies ? prev.pages.length - 1 : 0;
-            return { pages: [prev.pages[index]], pageParams: [prev.pageParams[index]] };
-          },
-        );
+      // 清空此帖所有评论分页缓存，从进入详情时的起始页重新加载。
+      const repliesPrefix = [...queryKeys.topics(), topicId, 'replies'];
+      await queryClient.cancelQueries({ queryKey: repliesPrefix });
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: repliesPrefix })) {
+        query.reset();
       }
-      const tasks: Promise<unknown>[] = [refetchTopic(), refetchReplies()];
+      const initialPage = computeInitialAnchorPage(initialFloor);
+      setReverseReplies(false);
+      setAnchorPage(initialPage);
+      setCollapsedThreadIds(new Set());
+      const tasks: Promise<unknown>[] = [
+        refetchTopic(),
+        queryClient.fetchInfiniteQuery(
+          replyOptions(topicId, { isAuthenticated, accountKey }, initialPage),
+        ),
+      ];
       if (hasWebSession) {
         tasks.push(refetchActionState());
       }
@@ -1012,6 +1023,8 @@ export function TopicDetailContent({
     actionState,
     colors,
     hasWebSession,
+    confirmChickenLeg: (onConfirm) =>
+      setReactionConfirmation({ topicId, accountKey, message: '确认投喂鸡腿？', onConfirm }),
     webSession,
     editTarget,
     setEditTarget,
@@ -1051,30 +1064,28 @@ export function TopicDetailContent({
       promptWebLoginForAction('反对主题');
       return;
     }
-    Alert.alert('确认反对', '确认反对此条内容？', [
-      { text: '取消', style: 'cancel' },
-      {
-        text: '确认反对',
-        style: 'destructive',
-        onPress: () => {
-          if (
-            dislikePendingRef.current ||
-            queryClient.getQueryData<TopicDetail>(queryKeys.topic(topicId))?.isDisliked
+    setReactionConfirmation({
+      topicId,
+      accountKey,
+      message: '确认反对此条内容？',
+      onConfirm: () => {
+        if (
+          dislikePendingRef.current ||
+          queryClient.getQueryData<TopicDetail>(queryKeys.topic(topicId))?.isDisliked
+        )
+          return;
+        dislikePendingRef.current = true;
+        void dislikeTopicMutation
+          .mutateAsync(actionState?.once)
+          .then(() => toastSuccess('已反对'))
+          .catch((err: unknown) =>
+            toastError('反对失败', err instanceof Error ? err.message : '请稍后重试'),
           )
-            return;
-          dislikePendingRef.current = true;
-          void dislikeTopicMutation
-            .mutateAsync(actionState?.once)
-            .then(() => toastSuccess('已反对'))
-            .catch((err: unknown) =>
-              toastError('反对失败', err instanceof Error ? err.message : '请稍后重试'),
-            )
-            .finally(() => {
-              dislikePendingRef.current = false;
-            });
-        },
+          .finally(() => {
+            dislikePendingRef.current = false;
+          });
       },
-    ]);
+    });
   };
 
   useEffect(() => {
@@ -1698,6 +1709,27 @@ export function TopicDetailContent({
           onClose={() => setTransferTarget(null)}
         />
       ) : null}
+      <ReactionConfirmModal
+        message={
+          reactionConfirmation?.topicId === topicId &&
+          reactionConfirmation.accountKey === accountKey &&
+          hasWebSession
+            ? reactionConfirmation.message
+            : null
+        }
+        onCancel={() => setReactionConfirmation(null)}
+        onConfirm={() => {
+          const confirmation = reactionConfirmation;
+          setReactionConfirmation(null);
+          if (
+            confirmation?.topicId === topicId &&
+            confirmation.accountKey === accountKey &&
+            hasWebSession
+          ) {
+            confirmation.onConfirm();
+          }
+        }}
+      />
       <EditContentModal
         target={editTarget}
         submitting={editReplyMutation.isPending || editTopicMutation.isPending}
