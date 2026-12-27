@@ -44,6 +44,20 @@ describe('rich content mentions', () => {
     );
   });
 
+  it('converts NodeSeek member query mentions without changing other links', () => {
+    expect(linkifyMentions('tg联系 [@UKNumber](https://www.nodeseek.com/member?t=UKNumber)')).toBe(
+      'tg联系 [@UKNumber](https://mention.nodedock.invalid/UKNumber)',
+    );
+    expect(linkifyMentions('[@tgmknmkn](/member?x=1&t=tgmknmkn)')).toBe(
+      '[@tgmknmkn](https://mention.nodedock.invalid/tgmknmkn)',
+    );
+    expect(linkifyMentions('[@alice](/member?t=bob)')).toBe('[@alice](/member?t=bob)');
+    expect(linkifyMentions('[@alice](https://example.com/member?t=alice)')).toBe(
+      '[@alice](https://example.com/member?t=alice)',
+    );
+    expect(linkifyMentions('[members](/member?t=alice)')).toBe('[members](/member?t=alice)');
+  });
+
   it('converts existing forum mention links but not external links', () => {
     expect(linkifyMentions('[@alice](/space/123)')).toBe(
       '[@alice](https://mention.nodedock.invalid/alice)',

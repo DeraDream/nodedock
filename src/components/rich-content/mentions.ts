@@ -16,6 +16,21 @@ export function linkifyMentions(markdown: string): string {
     .split(protectedParts)
     .map((part, index) => {
       if (index % 2) {
+        // NodeSeek also renders mentions as /member?t=username.
+        const queryMention = part.match(
+          /^\[(@[\w-]+)\]\(((?:https?:\/\/(?:www\.)?nodeseek\.com)?\/member\?[^)\s]*)\)$/i,
+        );
+        if (queryMention) {
+          try {
+            const url = new URL(queryMention[2], 'https://www.nodeseek.com');
+            const username = url.searchParams.get('t');
+            if (username && username.toLowerCase() === queryMention[1].slice(1).toLowerCase()) {
+              return `[${queryMention[1]}](${MENTION_PREFIX}${encodeURIComponent(username)})`;
+            }
+          } catch {
+            // Preserve malformed links unchanged.
+          }
+        }
         // Server-rendered forum mentions may already be Markdown links.
         return part.replace(
           /^\[(@[\w-]+)\]\((?:https?:\/\/(?:www\.)?nodeseek\.com)?\/(?:space|user|member|u)\/[^)]*\)$/i,

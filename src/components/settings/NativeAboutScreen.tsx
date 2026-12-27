@@ -10,13 +10,7 @@ import {
   Text,
   VStack,
 } from '@expo/ui/swift-ui';
-import {
-  bold,
-  font,
-  foregroundStyle,
-  listRowBackground,
-  tint,
-} from '@expo/ui/swift-ui/modifiers';
+import { bold, font, foregroundStyle, listRowBackground, tint } from '@expo/ui/swift-ui/modifiers';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
@@ -111,8 +105,8 @@ export const ABOUT_CREDITS: CreditEntry[] = [
     key: 'nodedock',
     name: 'NodeDock',
     desc: '开源仓库与问题追踪',
-    url: 'https://github.com/yaog6700-bit/nodedock',
-    avatarUrl: 'https://github.com/yaog6700-bit.png',
+    url: 'https://github.com/DeraDream/nodedock',
+    avatarUrl: 'https://github.com/DeraDream.png',
   },
 ];
 

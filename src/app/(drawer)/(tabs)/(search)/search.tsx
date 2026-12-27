@@ -187,18 +187,6 @@ export default function SearchScreen() {
     [accountKey],
   );
 
-  // Debounce live typing so users get responsive results even before tapping keyboard Search
-  useEffect(() => {
-    const trimmed = inputText.trim();
-    if (!trimmed) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setSubmittedQuery(trimmed);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [inputText]);
-
   const sortMode: SearchSortMode = scope === 'created' ? 'created' : 'sumup';
   const activeQuery = inputText.trim() ? submittedQuery.trim() : '';
   const directTopicId = useMemo(() => extractTopicId(activeQuery), [activeQuery]);

@@ -1,6 +1,6 @@
 import { LegendList } from '@legendapp/list/react-native';
 import { router } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { NodeSeekApiError } from '@/api/client';
@@ -11,9 +11,6 @@ import { useAuth } from '@/store/AuthProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
 import type { MemberListItem } from '@/utils/accountParsers';
-
-/** 用户搜索的额外防抖：站点限制约 2 秒一次，停止输入 0.8 秒后才发请求 */
-const MEMBER_SEARCH_DEBOUNCE_MS = 800;
 
 export function MemberSearchResults({
   query,
@@ -26,20 +23,13 @@ export function MemberSearchResults({
 }) {
   const { colors } = useAppTheme();
   const { hasWebSession } = useAuth();
-  const [debounced, setDebounced] = useState(query);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(query), MEMBER_SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  const { data = [], error, isFetching, refetch } = useMemberFind(debounced, hasWebSession);
+  const { data = [], error, isFetching, refetch } = useMemberFind(query, hasWebSession);
 
   const openMember = useCallback((member: MemberListItem) => {
     router.push({ pathname: '/member/[username]', params: { username: member.username } });
   }, []);
 
-  const pending = query.trim() !== debounced.trim() || isFetching;
+  const pending = isFetching;
 
   return (
     <LegendList
@@ -91,7 +81,7 @@ export function MemberSearchResults({
             align="top"
             icon="people-outline"
             title="未找到相关用户"
-            description={`没有用户名匹配「${debounced.trim()}」的用户`}
+            description={`没有用户名匹配「${query.trim()}」的用户`}
           />
         )
       }

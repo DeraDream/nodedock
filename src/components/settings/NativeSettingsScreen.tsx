@@ -114,7 +114,7 @@ import {
 } from '@/utils/accountDeletion';
 import { SHORTCUT_LINKS } from '@/utils/deepLinks';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
-import { SUPPORT_EMAIL } from '@/utils/moderationActions';
+import { GITHUB_REPO_URL, SUPPORT_EMAIL } from '@/utils/moderationActions';
 import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
 import { TELEGRAM_CLIENTS } from '@/utils/telegramLinks';
 import { SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
@@ -170,7 +170,7 @@ const SETTINGS_GROUP_KEYWORDS = {
     '阅读 列表 列表样式 列表显示摘要 显示今日热议 正文图片 仅 Wi-Fi 自动加载图片 剪贴板 识别剪贴板中的帖子链接 首页卡片左滑操作 显示置顶帖 回复样式 外链打开方式 Telegram 默认客户端',
   preview: '排版 预览 字体',
   checkin: '每日签到 自动签到 随机 鸡腿',
-  network: '网络 cloudflare 安全验证',
+  network: '网络 cloudflare 安全验证 网络自检 网络检测 诊断',
   shortcuts: '快捷指令 siri 链接',
   services: '扩展服务 生图 图床 nodeimage 邮箱',
   privacy: '隐私 安全 锁 屏蔽 用户 主题',
@@ -180,7 +180,45 @@ const SETTINGS_GROUP_KEYWORDS = {
   logout: '退出登录 删除账号',
 } as const;
 
-export function NativeSettingsScreen({ title = '设置' }: { title?: string } = {}) {
+const SETTINGS_CATEGORIES = [
+  {
+    key: 'appearance',
+    title: '外观与阅读',
+    icon: 'paintpalette.fill',
+    color: 'pink',
+    groups: ['appearance', 'reading', 'preview'],
+  },
+  {
+    key: 'notifications',
+    title: '通知',
+    icon: 'bell.badge.fill',
+    color: 'red',
+    groups: ['notifications'],
+  },
+  {
+    key: 'network',
+    title: '网络与服务',
+    icon: 'network',
+    color: 'blue',
+    groups: ['network', 'services'],
+  },
+  { key: 'checkin', title: '每日签到', icon: 'calendar', color: 'orange', groups: ['checkin'] },
+  { key: 'shortcuts', title: '快捷指令', icon: 'link', color: 'purple', groups: ['shortcuts'] },
+  {
+    key: 'privacy',
+    title: '隐私与安全',
+    icon: 'lock.fill',
+    color: 'blue',
+    groups: ['privacy', 'logout'],
+  },
+  { key: 'storage', title: '存储', icon: 'internaldrive.fill', color: 'gray', groups: ['storage'] },
+  { key: 'about', title: '关于与支持', icon: 'info.circle.fill', color: 'teal', groups: ['about'] },
+] as const;
+
+export function NativeSettingsScreen({
+  title = '设置',
+  category,
+}: { title?: string; category?: string } = {}) {
   const {
     colors,
     themeMode,
@@ -388,24 +426,33 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
 
   const selectionHaptic = () => void Haptics.selectionAsync();
   const searchKey = settingsQuery.trim().toLocaleLowerCase();
-  const showSettingsGroup = (group: keyof typeof SETTINGS_GROUP_KEYWORDS) =>
-    !searchKey || SETTINGS_GROUP_KEYWORDS[group].toLocaleLowerCase().includes(searchKey);
+  const selectedCategory = SETTINGS_CATEGORIES.find((item) => item.key === category);
+  const showSettingsGroup = (group: keyof typeof SETTINGS_GROUP_KEYWORDS) => {
+    if (selectedCategory && !(selectedCategory.groups as readonly string[]).includes(group))
+      return false;
+    if (searchKey) return SETTINGS_GROUP_KEYWORDS[group].toLocaleLowerCase().includes(searchKey);
+    return selectedCategory ? true : group === 'account';
+  };
   const hasSettingsMatch = Object.keys(SETTINGS_GROUP_KEYWORDS).some((group) =>
     showSettingsGroup(group as keyof typeof SETTINGS_GROUP_KEYWORDS),
   );
 
   return (
     <SafeScreen>
-      <Stack.Screen options={getIosNativeFormScreenOptions(title, colors.isDark)} />
+      <Stack.Screen
+        options={getIosNativeFormScreenOptions(selectedCategory?.title ?? title, colors.isDark)}
+      />
       <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
         <Form modifiers={[tint(colors.brand)]}>
-          <Section footer={<Text>搜索后显示包含相关设置的分组。</Text>}>
-            <TextField
-              text={nativeSettingsQuery}
-              onTextChange={setSettingsQuery}
-              placeholder="搜索设置"
-            />
-          </Section>
+          {!selectedCategory ? (
+            <Section footer={<Text>搜索后显示包含相关设置的分组。</Text>}>
+              <TextField
+                text={nativeSettingsQuery}
+                onTextChange={setSettingsQuery}
+                placeholder="搜索设置"
+              />
+            </Section>
+          ) : null}
           {!hasSettingsMatch ? (
             <Section>
               <Text>未找到相关设置，请试试其他关键词。</Text>
@@ -477,6 +524,22 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                   onPress={() => router.push('/web-signin')}
                 />
               ) : null}
+            </Section>
+          ) : null}
+
+          {!selectedCategory && !searchKey ? (
+            <Section title="设置分类">
+              {SETTINGS_CATEGORIES.map((item) => (
+                <SettingsLinkRow
+                  key={item.key}
+                  title={item.title}
+                  systemName={item.icon}
+                  color={item.color}
+                  onPress={() =>
+                    router.push({ pathname: '/settings-group', params: { category: item.key } })
+                  }
+                />
+              ))}
             </Section>
           ) : null}
 
@@ -1175,7 +1238,7 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                   quietHours.enabled &&
                   quietHours.startMinutes !== quietHours.endMinutes
                     ? `免打扰时段（${formatQuietRange(quietHours.startMinutes, quietHours.endMinutes)}）内所有通知静音不弹窗，仍保留桌面未读角标。`
-                    : '由系统在后台定时检查新消息并推送本地通知，同步桌面角标，账号凭证仅保存在本机。'}
+                    : '由系统安排后台检查并发送本地通知，时间不固定，提醒可能延迟。账号凭证仅保存在本机。'}
                 </Text>
               }
             >
@@ -1283,6 +1346,18 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
             </Section>
           ) : null}
 
+          {showSettingsGroup('network') ? (
+            <Section title="网络诊断">
+              <SettingsLinkRow
+                title="网络自检"
+                value="反馈与支持"
+                systemName="network"
+                color="blue"
+                onPress={() => router.push('/feedback')}
+              />
+            </Section>
+          ) : null}
+
           {/* MARK: 关于 */}
           {showSettingsGroup('about') ? (
             <Section
@@ -1301,6 +1376,13 @@ export function NativeSettingsScreen({ title = '设置' }: { title?: string } = 
                 systemName="hand.raised.square.fill"
                 color="indigo"
                 onPress={() => router.push({ pathname: '/legal', params: { tab: 'privacy' } })}
+              />
+              <SettingsLinkRow
+                title="GitHub 仓库"
+                systemName="link"
+                color="gray"
+                external
+                onPress={() => void Linking.openURL(GITHUB_REPO_URL)}
               />
               <SettingsLinkRow
                 title="反馈与支持"

@@ -3,7 +3,7 @@ import { ActionSheetIOS, Alert, Platform } from 'react-native';
 
 import { openExternalUrl } from '@/utils/externalLink';
 
-export const GITHUB_REPO_URL = 'https://github.com/yaog6700-bit/nodedock';
+export const GITHUB_REPO_URL = 'https://github.com/DeraDream/nodedock';
 export const SUPPORT_FORM_URL = `${GITHUB_REPO_URL}/issues`;
 export const SUPPORT_EMAIL = 'yaog6700@gmail.com';
 
