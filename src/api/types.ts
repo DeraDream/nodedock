@@ -210,6 +210,8 @@ export interface NotificationItem {
   isUnread?: boolean;
   /** 仅私信：会话最后一条消息由当前用户发出。 */
   isSentByMe?: boolean;
+  /** Locally indexed conversation not present in the latest server list. */
+  isCachedConversation?: boolean;
   tab?: 'atMe' | 'reply' | 'message';
   summary: string;
   payload?: string;
@@ -217,6 +219,13 @@ export interface NotificationItem {
   rawText: string;
   timeText?: string;
   once?: string;
+}
+
+export interface NotificationPage extends PaginatedResult<NotificationItem> {
+  /** Account that owned the server response; snapshots are scoped separately. */
+  accountKey?: string;
+  /** Categories that could not be loaded; other categories remain usable. */
+  failedTabs?: NotificationTabCategory[];
 }
 
 export interface MemberReplyItem {

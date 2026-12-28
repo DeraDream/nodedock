@@ -109,6 +109,97 @@ describe('web.topics.detail / replies', () => {
   });
 });
 
+describe('web.topics.byUsername', () => {
+  it('keeps pagination available after a short non-empty page, until an empty page', async () => {
+    mockRequestJson
+      .mockResolvedValueOnce({
+        success: true,
+        discussions: Array.from({ length: 15 }, (_, i) => ({
+          post_id: i + 1,
+          title: `主题 ${i + 1}`,
+        })),
+      })
+      .mockResolvedValueOnce({ success: true, discussions: [{ post_id: 16, title: '较早主题' }] })
+      .mockResolvedValueOnce({ success: true, discussions: [] });
+    const first = await web.topics.byUsername('12345', 1);
+    const second = await web.topics.byUsername('12345', 2);
+    const last = await web.topics.byUsername('12345', 3);
+    expect(first.items).toHaveLength(15);
+    expect(first.hasMore).toBe(true);
+    expect(second.hasMore).toBe(true);
+    expect(last.hasMore).toBe(false);
+    expect(mockRequestJson).toHaveBeenNthCalledWith(
+      2,
+      '/api/content/list-discussions?uid=12345&page=2',
+      expect.anything(),
+    );
+  });
+
+  it('reports API failures and malformed payloads instead of showing an empty list', async () => {
+    mockRequestJson.mockResolvedValueOnce({ success: false, message: '请先登录' });
+    await expect(web.topics.byUsername('12345')).rejects.toThrow('请先登录');
+    mockRequestJson.mockResolvedValueOnce({ success: true });
+    await expect(web.topics.byUsername('12345')).rejects.toThrow('用户主题数据格式异常');
+  });
+});
+
+describe('web.members replies and favorites', () => {
+  it('keeps reply pages with 15 records, including a floor-zero main post', async () => {
+    mockRequestJson
+      .mockResolvedValueOnce({
+        success: true,
+        comments: Array.from({ length: 15 }, (_, i) => ({
+          post_id: 100,
+          title: 'topic',
+          floor_id: i,
+          text: `reply ${i}`,
+        })),
+      })
+      .mockResolvedValueOnce({ success: true, comments: [] });
+    const first = await web.members.replies('12345', 1);
+    const last = await web.members.replies('12345', 2);
+    expect(first.items).toHaveLength(15);
+    expect(first.items[0]).toMatchObject({ id: '100_0', floor: 0 });
+    expect(first.hasMore).toBe(true);
+    expect(last.hasMore).toBe(false);
+    expect(mockRequestJson).toHaveBeenNthCalledWith(
+      2,
+      '/api/content/list-comments?uid=12345&page=2',
+      expect.anything(),
+    );
+  });
+
+  it('returns the 15 / 7 collection pages without treating page 1 as the end', async () => {
+    mockRequestJson
+      .mockResolvedValueOnce({
+        success: true,
+        collections: Array.from({ length: 15 }, (_, i) => ({ post_id: i + 1, title: 'topic' })),
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        collections: Array.from({ length: 7 }, (_, i) => ({ post_id: i + 16, title: 'topic' })),
+      });
+    const first = await web.members.favoriteTopics(1);
+    const second = await web.members.favoriteTopics(2);
+    expect(first.items).toHaveLength(15);
+    expect(first.hasMore).toBe(true);
+    expect(second.items).toHaveLength(7);
+    expect(second.hasMore).toBe(true);
+    expect(mockRequestJson).toHaveBeenNthCalledWith(
+      2,
+      '/api/statistics/list-collection?page=2',
+      expect.anything(),
+    );
+  });
+
+  it('reports failed or malformed replies and favorites instead of marking them complete', async () => {
+    mockRequestJson.mockResolvedValueOnce({ success: false, message: '用户回复不可见' });
+    await expect(web.members.replies('12345')).rejects.toThrow('用户回复不可见');
+    mockRequestJson.mockResolvedValueOnce({ success: true });
+    await expect(web.members.favoriteTopics()).rejects.toThrow('收藏数据格式异常');
+  });
+});
+
 describe('web.topics.dislike', () => {
   it('posts the main comment ID and returns optional server counts', async () => {
     mockRequestWeb.mockResolvedValue(loadFixture('post-page-1.html'));

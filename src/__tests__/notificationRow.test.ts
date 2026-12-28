@@ -4,9 +4,10 @@ import { formatNotificationTime, getNotificationRowContent } from '@/utils/notif
 import { trimNotificationItemForSnapshot } from '@/utils/userListsSnapshotCache';
 
 const mockJson = jest.fn();
+let mockSession: { uid?: number; username: string } = { uid: 7, username: 'alice' };
 jest.mock('@/api/client', () => ({
   ...jest.requireActual('@/api/client'),
-  getWebSession: () => ({ uid: 7, username: 'alice' }),
+  getWebSession: () => mockSession,
   requestNodeSeekJson: (path: string) => mockJson(path),
 }));
 
@@ -23,6 +24,10 @@ const reply: NotificationItem = {
 };
 
 describe('消息列表', () => {
+  beforeEach(() => {
+    mockJson.mockReset();
+    mockSession = { uid: 7, username: 'alice' };
+  });
   it('回复和提及分别显示行为和标题，不重复拼接用户名和楼层', () => {
     expect(getNotificationRowContent(reply)).toEqual({
       activity: '回复了主题',
@@ -82,6 +87,69 @@ describe('消息列表', () => {
       activity: '',
       preview: '地址发给你了',
     });
+  });
+
+  it('登录会话暂时没有 UID 时仍按用户名识别发件人和对方', async () => {
+    mockSession = { username: 'Alice' };
+    mockJson.mockImplementation(async (path: string) =>
+      path.includes('message')
+        ? {
+            msgArray: [
+              {
+                max_id: 1,
+                sender_id: 7,
+                receiver_id: 8,
+                sender_name: 'alice',
+                receiver_name: 'bob',
+                content: 'hi',
+                viewed: 0,
+              },
+            ],
+          }
+        : { data: [] },
+    );
+    const result = await web.notifications.list();
+    expect(result.items[0]).toMatchObject({
+      actorUid: 8,
+      actorUsername: 'bob',
+      isSentByMe: true,
+      isUnread: false,
+    });
+  });
+
+  it('只请求最近消息，不发送无效的页码', async () => {
+    mockJson.mockImplementation(async (path: string) =>
+      path === '/api/notification/message/list'
+        ? { success: true, msgArray: [] }
+        : { success: true, data: [] },
+    );
+    const result = await web.notifications.list(2);
+    expect(result).toMatchObject({ page: 1, hasMore: false });
+    expect(mockJson.mock.calls.map(([path]) => path).sort()).toEqual([
+      '/api/notification/at-me/list',
+      '/api/notification/message/list',
+      '/api/notification/reply-to-me/list',
+    ]);
+  });
+
+  it('保留成功的分类并单独标记失败分类', async () => {
+    mockJson.mockImplementation(async (path: string) => {
+      if (path.includes('at-me')) throw new Error('network');
+      if (path.includes('message')) return { success: true, msgArray: [] };
+      return {
+        success: true,
+        data: [{ id: 1, post_id: 2, floor_id: 0, commenter_id: 3, commenter_name: 'bob' }],
+      };
+    });
+    const result = await web.notifications.list();
+    expect(result.failedTabs).toEqual(['atMe']);
+    expect(result.items[0]).toMatchObject({ tab: 'reply', floor: 0 });
+    expect(trimNotificationItemForSnapshot(result.items[0])?.floor).toBe(0);
+  });
+
+  it('全部分类请求失败时显示错误，而不是空消息', async () => {
+    mockJson.mockRejectedValue(new Error('network'));
+    await expect(web.notifications.list()).rejects.toThrow('消息加载失败');
   });
 
   it('按本地日历显示昨天和星期，缺少时间戳时使用原时间文本', () => {

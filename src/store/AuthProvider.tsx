@@ -255,7 +255,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     })();
 
-  return () => {
+    return () => {
       active = false;
       cancelPendingSessionPersist();
     };
@@ -278,6 +278,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       cancelPendingSessionPersist();
+      const previousUsername = webSessionRef.current?.username?.toLowerCase();
+      if (previousUsername && previousUsername !== input.username.toLowerCase()) {
+        // Query keys are shared between accounts; never expose or archive the previous user's data.
+        await queryClient.cancelQueries();
+        queryClient.clear();
+        await clearUserListsSnapshot();
+      }
       const nextSession: WebSession = {
         ...input,
         loggedInAt: Date.now(),
@@ -400,9 +407,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const hasWeb = Boolean(webSession?.username);
   const authMode: AuthMode = hasWeb ? 'web' : 'guest';
-  const accountKey = webSession?.username
-    ? `user:${webSession.username.toLowerCase()}`
-    : 'guest';
+  const accountKey = webSession?.username ? `user:${webSession.username.toLowerCase()}` : 'guest';
 
   const value = useMemo<AuthContextValue>(
     () => ({

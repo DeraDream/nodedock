@@ -107,7 +107,7 @@ export function buildSplitTopicParams(
     id: String(selection.topicId),
     src: owner,
   };
-  if (selection.floor !== null && Number.isSafeInteger(selection.floor) && selection.floor > 0) {
+  if (selection.floor !== null && Number.isSafeInteger(selection.floor) && selection.floor >= 0) {
     params.floor = String(selection.floor);
   }
   return params;

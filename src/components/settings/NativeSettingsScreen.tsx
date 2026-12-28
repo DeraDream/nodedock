@@ -538,7 +538,9 @@ export function NativeSettingsScreen({
                   systemName={item.icon}
                   color={item.color}
                   onPress={() =>
-                    router.push({ pathname: '/settings-group', params: { category: item.key } })
+                    item.key === 'storage'
+                      ? router.push('/storage')
+                      : router.push({ pathname: '/settings-group', params: { category: item.key } })
                   }
                 />
               ))}

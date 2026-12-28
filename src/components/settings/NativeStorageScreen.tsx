@@ -23,14 +23,17 @@ import { router, Stack } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Alert, StyleSheet, Text as RNText, View } from 'react-native';
 
+import { queryKeys } from '@/api/queryKeys';
 import { SafeScreen } from '@/components/SafeScreen';
 import { useStorageStats } from '@/components/settings/useStorageStats';
+import { useMessageListCacheStats } from '@/components/settings/useMessageListCacheStats';
 import {
   getIosNativeFormScreenOptions,
   SettingsIcon,
   SettingsIconTitle,
 } from '@/components/settings/SettingsRows';
 import { useAuth } from '@/store/AuthProvider';
+import { clearMessageListCache } from '@/store/messageListCache';
 import { enforceImageCacheLimit } from '@/services/imageCacheLimit';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
 import {
@@ -48,9 +51,9 @@ import {
   clearQueryCache,
   formatBytes,
 } from '@/utils/storageCache';
-import { toastSuccess } from '@/utils/toast';
+import { toastError, toastSuccess } from '@/utils/toast';
 
-type CleaningTarget = 'all' | 'image' | 'other' | 'query' | null;
+type CleaningTarget = 'all' | 'image' | 'other' | 'query' | 'messages' | null;
 
 const COLOR_OTHER = '#FF9F0A';
 const COLOR_QUERY = '#30D158';
@@ -64,6 +67,7 @@ export function NativeStorageScreen() {
   const queryClient = useQueryClient();
 
   const { breakdown, status: statsStatus, reloadStats } = useStorageStats(queryClient);
+  const { stats: messageStats, error: messageStatsError } = useMessageListCacheStats();
   const [cleaning, setCleaning] = useState<CleaningTarget>(null);
   const [resettingApp, setResettingApp] = useState(false);
   const { imageCacheLimitMB } = useDevicePrefs();
@@ -94,7 +98,7 @@ export function NativeStorageScreen() {
     if (!canClearAll) return;
     Alert.alert(
       '一键清理缓存',
-      `将清理图片缓存、临时文件与接口内存缓存（约 ${formatBytes(breakdown.clearableBytes)}），不会影响你的登录状态与个性化设置。`,
+      `将清理图片缓存、临时文件与接口内存缓存（约 ${formatBytes(breakdown.clearableBytes)}），不包括私信列表缓存，也不会影响登录状态与个性化设置。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -115,7 +119,7 @@ export function NativeStorageScreen() {
     );
   };
 
-  const handleClearSingle = async (target: Exclude<CleaningTarget, null | 'all'>) => {
+  const handleClearSingle = async (target: 'image' | 'other' | 'query') => {
     void Haptics.selectionAsync();
     setCleaning(target);
     try {
@@ -135,11 +139,38 @@ export function NativeStorageScreen() {
     }
   };
 
+  const handleClearMessages = () => {
+    if (cleaning !== null || resettingApp || !messageStats?.accounts) return;
+    Alert.alert(
+      '清理私信列表缓存',
+      '将移除本机所有账号的私信会话索引和消息预览，不会删除服务器聊天记录。退出登录后仍可在此清理。',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '确认清理',
+          style: 'destructive',
+          onPress: async () => {
+            setCleaning('messages');
+            try {
+              await queryClient.cancelQueries({ queryKey: queryKeys.notifications(), exact: true });
+              await clearMessageListCache();
+              toastSuccess('已清理私信列表缓存');
+            } catch {
+              toastError('清理私信列表缓存失败', '请稍后重试');
+            } finally {
+              setCleaning(null);
+            }
+          },
+        },
+      ],
+    );
+  };
+
   const handleResetApp = () => {
     if (resettingApp || cleaning !== null) return;
     Alert.alert(
       '重置应用',
-      '此操作将清空所有本地存储、Cookie、登录信息、已保存账号及全部缓存，并将主题和首页标签恢复为默认设置。确定要继续吗？',
+      '此操作将清空登录信息、Cookie、设置及普通缓存，并恢复默认设置。私信列表缓存会保留，需在上方单独手动清理。确定要继续吗？',
       [
         { text: '取消', style: 'cancel' },
         {
@@ -156,7 +187,7 @@ export function NativeStorageScreen() {
               await resetTabs();
               reloadStats();
               void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              Alert.alert('已重置', '应用数据已全部清空并恢复默认设置', [
+              Alert.alert('已重置', '应用设置已恢复默认；私信列表缓存已保留。', [
                 {
                   text: '好的',
                   onPress: () => router.replace('/'),
@@ -183,9 +214,15 @@ export function NativeStorageScreen() {
             <RNHostView matchContents={{ vertical: true }}>
               <View style={styles.barCard}>
                 <View style={styles.barHeaderRow}>
-                  <RNText style={[styles.barTitle, { color: colors.textPrimary }]}>NodeDock 缓存占用</RNText>
+                  <RNText style={[styles.barTitle, { color: colors.textPrimary }]}>
+                    普通缓存占用（不含私信）
+                  </RNText>
                   <RNText style={[styles.barBytes, { color: colors.textSecondary }]}>
-                    {statsStatus === 'loading' ? '正在计算…' : statsStatus === 'error' ? '统计失败' : formatBytes(breakdown.clearableBytes)}
+                    {statsStatus === 'loading'
+                      ? '正在计算…'
+                      : statsStatus === 'error'
+                        ? '统计失败'
+                        : formatBytes(breakdown.clearableBytes)}
                   </RNText>
                 </View>
 
@@ -228,9 +265,7 @@ export function NativeStorageScreen() {
                 <Text
                   modifiers={[
                     foregroundStyle(
-                      canClearAll
-                        ? '#FF3B30'
-                        : { type: 'hierarchical', style: 'tertiary' },
+                      canClearAll ? '#FF3B30' : { type: 'hierarchical', style: 'tertiary' },
                     ),
                     font({ weight: 'semibold' }),
                   ]}
@@ -251,7 +286,11 @@ export function NativeStorageScreen() {
           </Section>
 
           {statsStatus === 'error' ? (
-            <Section><Button onPress={() => void reloadStats()}><Text>重新统计</Text></Button></Section>
+            <Section>
+              <Button onPress={() => void reloadStats()}>
+                <Text>重新统计</Text>
+              </Button>
+            </Section>
           ) : null}
 
           <Section
@@ -309,7 +348,11 @@ export function NativeStorageScreen() {
           >
             <Button
               onPress={() => void handleClearSingle('image')}
-              modifiers={[disabled(statsStatus !== 'ready' || cleaning !== null || breakdown.imageCacheBytes <= 0)]}
+              modifiers={[
+                disabled(
+                  statsStatus !== 'ready' || cleaning !== null || breakdown.imageCacheBytes <= 0,
+                ),
+              ]}
             >
               <HStack spacing={12}>
                 <SettingsIconTitle
@@ -319,11 +362,7 @@ export function NativeStorageScreen() {
                   color="purple"
                 />
                 <Spacer />
-                <Text
-                  modifiers={[
-                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
-                  ]}
-                >
+                <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
                   {statsStatus === 'ready' ? formatBytes(breakdown.imageCacheBytes) : '—'}
                 </Text>
               </HStack>
@@ -331,7 +370,11 @@ export function NativeStorageScreen() {
 
             <Button
               onPress={() => void handleClearSingle('other')}
-              modifiers={[disabled(statsStatus !== 'ready' || cleaning !== null || breakdown.otherCacheBytes <= 0)]}
+              modifiers={[
+                disabled(
+                  statsStatus !== 'ready' || cleaning !== null || breakdown.otherCacheBytes <= 0,
+                ),
+              ]}
             >
               <HStack spacing={12}>
                 <SettingsIconTitle
@@ -341,11 +384,7 @@ export function NativeStorageScreen() {
                   color="orange"
                 />
                 <Spacer />
-                <Text
-                  modifiers={[
-                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
-                  ]}
-                >
+                <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
                   {statsStatus === 'ready' ? formatBytes(breakdown.otherCacheBytes) : '—'}
                 </Text>
               </HStack>
@@ -353,22 +392,63 @@ export function NativeStorageScreen() {
 
             <Button
               onPress={() => void handleClearSingle('query')}
-              modifiers={[disabled(statsStatus !== 'ready' || cleaning !== null || breakdown.queryCacheCount <= 0)]}
+              modifiers={[
+                disabled(
+                  statsStatus !== 'ready' || cleaning !== null || breakdown.queryCacheCount <= 0,
+                ),
+              ]}
             >
               <HStack spacing={12}>
                 <SettingsIconTitle
                   title="接口内存缓存"
-                  subtitle={statsStatus === 'ready' ? `已缓存 ${breakdown.queryCacheCount} 条主题与回复接口数据` : '正在获取接口缓存信息'}
+                  subtitle={
+                    statsStatus === 'ready'
+                      ? `已缓存 ${breakdown.queryCacheCount} 条主题与回复接口数据`
+                      : '正在获取接口缓存信息'
+                  }
                   systemName="externaldrive.fill.badge.icloud"
                   color="green"
                 />
                 <Spacer />
-                <Text
-                  modifiers={[
-                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
-                  ]}
-                >
+                <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
                   {statsStatus === 'ready' ? formatBytes(breakdown.queryCacheBytes) : '—'}
+                </Text>
+              </HStack>
+            </Button>
+          </Section>
+
+          <Section
+            title="私信列表缓存"
+            footer={
+              <Text>
+                会话入口和最后消息预览保存在本机应用存储中，未额外加密，不含完整聊天记录。退出登录、重置和一键清理不会删除，也不会按缓存上限自动淘汰；仅可在此手动清理。卸载应用后无法保留。
+              </Text>
+            }
+          >
+            <Button
+              onPress={handleClearMessages}
+              modifiers={[disabled(cleaning !== null || resettingApp || !messageStats?.accounts)]}
+            >
+              <HStack spacing={12}>
+                <SettingsIconTitle
+                  title="清理私信列表缓存"
+                  subtitle={
+                    messageStatsError
+                      ? '统计失败，请重新打开页面'
+                      : messageStats
+                        ? `${messageStats.accounts} 个账号的本地索引`
+                        : '正在统计…'
+                  }
+                  systemName="bubble.left.and.bubble.right.fill"
+                  color="blue"
+                />
+                <Spacer />
+                <Text modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}>
+                  {cleaning === 'messages'
+                    ? '正在清理…'
+                    : messageStats
+                      ? `约 ${formatBytes(messageStats.bytes)}`
+                      : '—'}
                 </Text>
               </HStack>
             </Button>
@@ -383,7 +463,7 @@ export function NativeStorageScreen() {
                   foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                 ]}
               >
-                重置应用会清空所有本地登录凭证、Cookie、浏览记录与自定义设置。
+                重置应用会清空登录凭证、Cookie、浏览记录与设置；私信列表缓存保留，需单独手动清理。
               </Text>
             }
           >
@@ -395,7 +475,7 @@ export function NativeStorageScreen() {
               <HStack spacing={12}>
                 <SettingsIcon systemName="arrow.counterclockwise.circle.fill" color="red" />
                 <Text modifiers={[foregroundStyle('#FF3B30')]}>
-                  {resettingApp ? '正在重置应用...' : '重置应用全部数据'}
+                  {resettingApp ? '正在重置应用...' : '重置应用（保留私信列表缓存）'}
                 </Text>
                 <Spacer />
               </HStack>

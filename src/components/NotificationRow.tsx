@@ -32,7 +32,8 @@ export function NotificationRow({
   const isUnread = Boolean(item.isUnread);
   const avatarSize = isMessage ? 42 : 36;
   const { activity, preview } = getNotificationRowContent(item);
-  const floor = activity && item.floor ? `#${item.floor}` : '';
+  const floor =
+    activity && item.floor !== undefined ? (item.floor === 0 ? '主帖' : `#${item.floor}`) : '';
   const time = formatNotificationTime(item);
   const markRead =
     isUnread && onMarkRead
@@ -94,6 +95,11 @@ export function NotificationRow({
           >
             {item.actorUsername}
           </Text>
+          {isMessage && item.isCachedConversation ? (
+            <Text style={[typography.metadata, { color: colors.textTertiary }]} numberOfLines={1}>
+              本地缓存
+            </Text>
+          ) : null}
           {activity ? (
             <Text
               style={[typography.metadata, styles.activity, { color: colors.textSecondary }]}

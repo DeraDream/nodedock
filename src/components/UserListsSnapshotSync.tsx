@@ -1,8 +1,4 @@
-import {
-  hashKey,
-  useQueryClient,
-  type InfiniteData,
-} from '@tanstack/react-query';
+import { hashKey, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
@@ -12,6 +8,7 @@ import {
   type MemberRepliesResult,
   type NodeSummary,
   type NotificationItem,
+  type NotificationPage,
   type PaginatedResult,
   type TopicSummary,
 } from '@/api';
@@ -141,8 +138,7 @@ export function UserListsSnapshotSync() {
 
         const repliesKey = USER_LISTS_SNAPSHOT_KEY_BUILDERS.memberRepliesKey(resolvedUsername);
         const repliesState = queryClient.getQueryState(repliesKey);
-        const repliesData =
-          queryClient.getQueryData<InfiniteData<MemberRepliesResult>>(repliesKey);
+        const repliesData = queryClient.getQueryData<InfiniteData<MemberRepliesResult>>(repliesKey);
         if (
           repliesState?.status === 'success' &&
           repliesState.dataUpdatedAt > USER_LISTS_STALE_UPDATED_AT &&
@@ -182,11 +178,12 @@ export function UserListsSnapshotSync() {
       let notificationsPage: PaginatedResult<NotificationItem> | undefined;
       const notificationsState = queryClient.getQueryState(notificationsKey);
       const notificationsData =
-        queryClient.getQueryData<InfiniteData<PaginatedResult<NotificationItem>>>(notificationsKey);
+        queryClient.getQueryData<InfiniteData<NotificationPage>>(notificationsKey);
       if (
         notificationsState?.status === 'success' &&
         notificationsState.dataUpdatedAt > USER_LISTS_STALE_UPDATED_AT &&
-        notificationsData?.pages[0]
+        notificationsData?.pages[0] &&
+        !notificationsData.pages[0].failedTabs?.length
       ) {
         notificationsPage = notificationsData.pages[0];
       }

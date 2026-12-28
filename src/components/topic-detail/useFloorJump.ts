@@ -195,13 +195,19 @@ export function useFloorJump({
         return;
       case 'scroll-top':
         settle('found');
-        listRef.current?.scrollToOffset({ offset: 0, animated: pending.reason === 'user' });
+        listRef.current?.scrollToOffset({
+          offset: 0,
+          animated: pending.reason === 'user' || pending.reason === 'entry',
+        });
         return;
       case 'scroll': {
         const targetIndex = step.index;
         const target = displayRows[targetIndex];
         const shouldAnimate =
-          pending.reason === 'user' || pending.reason === 'entry' || pending.reason === 'restore' || pending.reason === 'reply';
+          pending.reason === 'user' ||
+          pending.reason === 'entry' ||
+          pending.reason === 'restore' ||
+          pending.reason === 'reply';
         settle('found');
         clearSnapTimers();
         listRef.current?.scrollToIndex({
@@ -215,7 +221,9 @@ export function useFloorJump({
         snapTimersRef.current = snapDelays.map((delayMs) =>
           setTimeout(() => {
             if (pendingJumpRef.current) return;
-            const currentIndex = displayRowsRef.current.findIndex((row) => row.rowKey === target.rowKey);
+            const currentIndex = displayRowsRef.current.findIndex(
+              (row) => row.rowKey === target.rowKey,
+            );
             if (currentIndex < 0) return;
             listRef.current?.scrollToIndex({
               index: currentIndex,

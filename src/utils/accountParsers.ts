@@ -46,6 +46,7 @@ export interface MemberProfileDetail {
   stardust?: number;
   nPost?: number;
   nComment?: number;
+  collectionCount?: number;
   follows?: number;
   fans?: number;
 }
@@ -163,6 +164,7 @@ export function parseMemberProfileDetail(raw: unknown): MemberProfileDetail | nu
     stardust: optNumber(detail.stardust),
     nPost: optNumber(detail.nPost ?? detail.topics ?? detail.postCount),
     nComment: optNumber(detail.nComment ?? detail.comments ?? detail.commentCount),
+    collectionCount: optNumber(detail.collectionCount),
     follows: optNumber(detail.follows),
     fans: optNumber(detail.fans),
   };

@@ -14,11 +14,14 @@ import {
   View,
 } from 'react-native';
 
+import { queryKeys } from '@/api/queryKeys';
 import { SafeScreen } from '@/components/SafeScreen';
+import { useMessageListCacheStats } from '@/components/settings/useMessageListCacheStats';
 import { NativeStorageScreen } from '@/components/settings/NativeStorageScreen';
 import { useStorageStats } from '@/components/settings/useStorageStats';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
+import { clearMessageListCache } from '@/store/messageListCache';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
 import { useHomeTabs } from '@/store/HomeTabsProvider';
 import { useNodeHistoryActions } from '@/store/NodeHistoryProvider';
@@ -31,9 +34,9 @@ import {
   clearQueryCache,
   formatBytes,
 } from '@/utils/storageCache';
-import { toastSuccess } from '@/utils/toast';
+import { toastError, toastSuccess } from '@/utils/toast';
 
-type CleaningTarget = 'all' | 'image' | 'other' | 'query' | null;
+type CleaningTarget = 'all' | 'image' | 'other' | 'query' | 'messages' | null;
 
 const COLOR_OTHER = '#FF9F0A';
 const COLOR_QUERY = '#30D158';
@@ -54,6 +57,7 @@ function LegacyStorageScreen() {
   const queryClient = useQueryClient();
 
   const { breakdown, status: statsStatus, reloadStats } = useStorageStats(queryClient);
+  const { stats: messageStats, error: messageStatsError } = useMessageListCacheStats();
   const [cleaning, setCleaning] = useState<CleaningTarget>(null);
   const [resettingApp, setResettingApp] = useState(false);
 
@@ -98,7 +102,7 @@ function LegacyStorageScreen() {
     if (breakdown.clearableBytes <= 0 && breakdown.queryCacheCount <= 0) return;
     Alert.alert(
       '一键清理缓存',
-      `将清理图片缓存、临时文件与接口内存缓存（约 ${formatBytes(breakdown.clearableBytes)}），不会影响你的登录状态与个性化设置。`,
+      `将清理图片缓存、临时文件与接口内存缓存（约 ${formatBytes(breakdown.clearableBytes)}），不包括私信列表缓存，也不会影响登录状态与个性化设置。`,
       [
         { text: '取消', style: 'cancel' },
         {
@@ -119,7 +123,7 @@ function LegacyStorageScreen() {
     );
   };
 
-  const handleClearSingle = async (target: Exclude<CleaningTarget, null | 'all'>) => {
+  const handleClearSingle = async (target: 'image' | 'other' | 'query') => {
     setCleaning(target);
     try {
       if (target === 'image') {
@@ -138,11 +142,38 @@ function LegacyStorageScreen() {
     }
   };
 
+  const handleClearMessages = () => {
+    if (cleaning !== null || resettingApp || !messageStats?.accounts) return;
+    Alert.alert(
+      '清理私信列表缓存',
+      '将移除本机所有账号的私信会话索引和消息预览，不会删除服务器聊天记录。退出登录后仍可在此清理。',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '确认清理',
+          style: 'destructive',
+          onPress: async () => {
+            setCleaning('messages');
+            try {
+              await queryClient.cancelQueries({ queryKey: queryKeys.notifications(), exact: true });
+              await clearMessageListCache();
+              toastSuccess('已清理私信列表缓存');
+            } catch {
+              toastError('清理私信列表缓存失败', '请稍后重试');
+            } finally {
+              setCleaning(null);
+            }
+          },
+        },
+      ],
+    );
+  };
+
   const handleResetApp = () => {
     if (resettingApp || cleaning !== null) return;
     Alert.alert(
       '重置应用',
-      '此操作将清空所有本地存储、Cookie、登录信息、已保存账号及全部缓存，并将主题和首页标签恢复为默认设置。确定要继续吗？',
+      '此操作将清空登录信息、Cookie、设置及普通缓存，并恢复默认设置。私信列表缓存会保留，需在存储页面单独手动清理。确定要继续吗？',
       [
         { text: '取消', style: 'cancel' },
         {
@@ -159,7 +190,7 @@ function LegacyStorageScreen() {
               await resetTabs();
               reloadStats();
               void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              Alert.alert('已重置', '应用数据已全部清空并恢复默认设置', [
+              Alert.alert('已重置', '应用设置已恢复默认；私信列表缓存已保留。', [
                 {
                   text: '好的',
                   onPress: () => router.replace('/'),
@@ -201,9 +232,15 @@ function LegacyStorageScreen() {
         >
           <View style={styles.overviewHeader}>
             <View style={{ gap: 2 }}>
-              <Text style={[typography.metadata, { color: colors.textSecondary }]}>可清理缓存</Text>
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                普通缓存（不含私信）
+              </Text>
               <Text style={[styles.heroBytes, { color: colors.textPrimary }]}>
-                {statsStatus === 'loading' ? '正在计算…' : statsStatus === 'error' ? '统计失败' : formatBytes(breakdown.clearableBytes)}
+                {statsStatus === 'loading'
+                  ? '正在计算…'
+                  : statsStatus === 'error'
+                    ? '统计失败'
+                    : formatBytes(breakdown.clearableBytes)}
               </Text>
             </View>
           </View>
@@ -274,7 +311,13 @@ function LegacyStorageScreen() {
                     { color: canClearAll ? '#FFFFFF' : colors.textTertiary },
                   ]}
                 >
-                  {statsStatus === 'loading' ? '正在计算缓存…' : statsStatus === 'error' ? '暂时无法统计缓存' : canClearAll ? '一键清理全部缓存' : '当前无需清理'}
+                  {statsStatus === 'loading'
+                    ? '正在计算缓存…'
+                    : statsStatus === 'error'
+                      ? '暂时无法统计缓存'
+                      : canClearAll
+                        ? '一键清理全部缓存'
+                        : '当前无需清理'}
                 </Text>
               </>
             )}
@@ -315,7 +358,9 @@ function LegacyStorageScreen() {
               </Text>
             </View>
             <Pressable
-              disabled={statsStatus !== 'ready' || cleaning !== null || breakdown.imageCacheBytes <= 0}
+              disabled={
+                statsStatus !== 'ready' || cleaning !== null || breakdown.imageCacheBytes <= 0
+              }
               onPress={() => void handleClearSingle('image')}
               style={({ pressed }) => [
                 styles.rowActionBtn,
@@ -362,7 +407,9 @@ function LegacyStorageScreen() {
               </Text>
             </View>
             <Pressable
-              disabled={statsStatus !== 'ready' || cleaning !== null || breakdown.otherCacheBytes <= 0}
+              disabled={
+                statsStatus !== 'ready' || cleaning !== null || breakdown.otherCacheBytes <= 0
+              }
               onPress={() => void handleClearSingle('other')}
               style={({ pressed }) => [
                 styles.rowActionBtn,
@@ -405,11 +452,15 @@ function LegacyStorageScreen() {
                 </Text>
               </View>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
-                {statsStatus === 'ready' ? `当前已缓存 ${breakdown.queryCacheCount} 条主题与回复接口数据` : '正在获取接口缓存信息'}
+                {statsStatus === 'ready'
+                  ? `当前已缓存 ${breakdown.queryCacheCount} 条主题与回复接口数据`
+                  : '正在获取接口缓存信息'}
               </Text>
             </View>
             <Pressable
-              disabled={statsStatus !== 'ready' || cleaning !== null || breakdown.queryCacheCount <= 0}
+              disabled={
+                statsStatus !== 'ready' || cleaning !== null || breakdown.queryCacheCount <= 0
+              }
               onPress={() => void handleClearSingle('query')}
               style={({ pressed }) => [
                 styles.rowActionBtn,
@@ -430,6 +481,41 @@ function LegacyStorageScreen() {
                   清理
                 </Text>
               )}
+            </Pressable>
+          </View>
+        </View>
+
+        <Text
+          style={[typography.sectionHeader, styles.sectionTitle, { color: colors.textSecondary }]}
+        >
+          私信列表缓存
+        </Text>
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.divider }]}>
+          <View style={styles.row}>
+            <View style={[styles.iconBox, { backgroundColor: `${colors.brand}16` }]}>
+              <Ionicons name="chatbubbles-outline" size={18} color={colors.brand} />
+            </View>
+            <View style={styles.rowBody}>
+              <Text style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                私信列表缓存
+              </Text>
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                {messageStatsError
+                  ? '统计失败，请重新打开页面'
+                  : messageStats
+                    ? `${messageStats.accounts} 个账号 · 约 ${formatBytes(messageStats.bytes)}`
+                    : '正在统计…'}
+              </Text>
+              <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+                退出、重置、一键清理和缓存上限均不删除；仅手动清理。消息预览保存在应用本地存储中，未额外加密，不含聊天记录。
+              </Text>
+            </View>
+            <Pressable
+              disabled={cleaning !== null || resettingApp || !messageStats?.accounts}
+              onPress={handleClearMessages}
+              style={styles.rowActionBtn}
+            >
+              <Text style={[typography.metadata, { color: colors.brand }]}>清理</Text>
             </Pressable>
           </View>
         </View>
@@ -457,7 +543,7 @@ function LegacyStorageScreen() {
                 重置应用
               </Text>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
-                清空所有存储、Cookie、登录信息、已保存账号与缓存
+                清空登录、设置和普通缓存；保留私信列表缓存
               </Text>
             </View>
             {resettingApp ? (

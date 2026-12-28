@@ -7,7 +7,6 @@ import type {
   Member,
   MemberRepliesResult,
   NodeSummary,
-  NotificationItem,
   NotificationTabCategory,
   NotificationUnreadCounts,
   PaginatedResult,
@@ -301,7 +300,7 @@ export const notifications = {
     return Promise.resolve({ reply: 0, atMe: 0, message: 0, total: 0 });
   },
 
-  list(page = 1, signal?: AbortSignal): Promise<PaginatedResult<NotificationItem>> {
+  list(page = 1, signal?: AbortSignal): ReturnType<typeof web.notifications.list> {
     if (hasWebSession()) {
       return web.notifications.list(page, signal);
     }

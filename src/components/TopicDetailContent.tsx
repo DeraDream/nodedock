@@ -767,11 +767,17 @@ export function TopicDetailContent({
 
   const [replyViewportHeight, setReplyViewportHeight] = useState(0);
   const jumpTopOffset = replyViewportHeight > 0 ? Math.round(replyViewportHeight * 0.36) : 12;
-  const prepareFloorJump = useCallback((floor: number) => {
-    if (replies.some((reply) => reply.floor === floor) && !displayRows.some((row) => row.floor === floor)) {
-      setCollapsedThreadIds(new Set());
-    }
-  }, [displayRows, replies]);
+  const prepareFloorJump = useCallback(
+    (floor: number) => {
+      if (
+        replies.some((reply) => reply.floor === floor) &&
+        !displayRows.some((row) => row.floor === floor)
+      ) {
+        setCollapsedThreadIds(new Set());
+      }
+    },
+    [displayRows, replies],
+  );
   const {
     requestJumpToFloor,
     handlePromptJumpToFloor,
@@ -805,10 +811,13 @@ export function TopicDetailContent({
     onPrepareJump: prepareFloorJump,
   });
 
-  const topicLinkContext = useMemo(() => ({
-    topicId,
-    jumpToFloor: (floor: number) => requestJumpToFloor(floor, 'user'),
-  }), [topicId, requestJumpToFloor]);
+  const topicLinkContext = useMemo(
+    () => ({
+      topicId,
+      jumpToFloor: (floor: number) => requestJumpToFloor(floor, 'user'),
+    }),
+    [topicId, requestJumpToFloor],
+  );
 
   useEffect(() => {
     if (!retryJump || repliesError || isFetchingReplies) return;
@@ -911,7 +920,7 @@ export function TopicDetailContent({
     pendingJumpRef,
     requestJumpToFloor,
     settled,
-    skipRestore: Boolean(initialFloor),
+    skipRestore: initialFloor !== null,
     listRef,
   });
 

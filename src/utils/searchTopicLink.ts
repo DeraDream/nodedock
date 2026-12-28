@@ -1,7 +1,4 @@
-import {
-  parseNodeSeekTopicLink,
-  resolveTopicLinkInitialFloor,
-} from '@/utils/nodeseekLinks';
+import { parseNodeSeekTopicLink, resolveTopicLinkInitialFloor } from '@/utils/nodeseekLinks';
 
 export interface SearchTopicLinkTarget {
   topicId: number;
@@ -57,5 +54,5 @@ export function parseFloorParam(value: string | string[] | undefined): number | 
   const raw = Array.isArray(value) ? value[0] : value;
   if (!raw || !/^\d{1,6}$/.test(raw)) return null;
   const floor = Number(raw);
-  return floor > 0 ? floor : null;
+  return floor >= 0 ? floor : null;
 }

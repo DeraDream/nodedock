@@ -26,7 +26,7 @@ export function useInitialFloorJump({
 }: InitialFloorJumpOptions): void {
   const jumpedKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!ready || !initialFloor || initialFloor <= 0) return;
+    if (!ready || initialFloor === null || initialFloor < 0) return;
     const targetKey = `${entryRevision}:${topicId}:${initialFloor}`;
     if (jumpedKeyRef.current === targetKey) return;
     jumpedKeyRef.current = targetKey;

@@ -67,7 +67,7 @@ describe('buildTopicLinkParams / parseFloorParam', () => {
   it('解析 floor 参数，无效时返回 null', () => {
     expect(parseFloorParam('45')).toBe(45);
     expect(parseFloorParam(undefined)).toBeNull();
-    expect(parseFloorParam('0')).toBeNull();
+    expect(parseFloorParam('0')).toBe(0);
     expect(parseFloorParam('abc')).toBeNull();
   });
 });

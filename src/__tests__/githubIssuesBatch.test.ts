@@ -120,6 +120,7 @@ describe('Issue #6: passive member level/join-days cache & account/getInfo parse
         stardust: 12,
         nPost: 42,
         nComment: 318,
+        collectionCount: 22,
         created_at: '2024-06-01T08:00:00.000Z',
         bio: 'VPS collector',
         signatureMarkdown: 'sig',
@@ -130,6 +131,7 @@ describe('Issue #6: passive member level/join-days cache & account/getInfo parse
     expect(detail?.rank).toBe(5);
     expect(detail?.nPost).toBe(42);
     expect(detail?.nComment).toBe(318);
+    expect(detail?.collectionCount).toBe(22);
     expect(detail?.created).toBe(Math.floor(Date.parse('2024-06-01T08:00:00.000Z') / 1000));
   });
 

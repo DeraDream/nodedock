@@ -7,6 +7,7 @@ import {
   LEGACY_SECURE_KEY_MAP,
   LEGACY_SECURE_KEYS_TO_DELETE,
 } from '@/store/migrations';
+import { MESSAGE_LIST_CACHE_PREFIX } from '@/store/messageListCacheKeys';
 import { logger } from '@/utils/logger';
 
 export const STORAGE_KEYS = {
@@ -193,7 +194,10 @@ export async function clearAllStorage(): Promise<void> {
   ]);
 
   try {
-    await AsyncStorage.clear();
+    // The conversation index is deliberately retained until its dedicated manual clear.
+    const keys = await AsyncStorage.getAllKeys();
+    const removable = keys.filter((key) => !key.startsWith(MESSAGE_LIST_CACHE_PREFIX));
+    if (removable.length) await AsyncStorage.multiRemove(removable);
   } catch (err) {
     logger.warn('[storage] Failed to clear AsyncStorage:', err);
   }

@@ -49,6 +49,7 @@ import type {
   MemberReplyItem,
   NodeSummary,
   NotificationItem,
+  NotificationPage,
   NotificationTabCategory,
   NotificationUnreadCounts,
   PaginatedResult,
@@ -974,7 +975,11 @@ export const web = {
 
       if (res?.success !== true) {
         throw new NodeSeekApiError(
-          res?.message || res?.msg || (reaction === 'upvote' ? '点赞失败，未收到服务器成功确认' : '投喂鸡腿失败，未收到服务器成功确认'),
+          res?.message ||
+            res?.msg ||
+            (reaction === 'upvote'
+              ? '点赞失败，未收到服务器成功确认'
+              : '投喂鸡腿失败，未收到服务器成功确认'),
           400,
           'API_ERROR',
         );
@@ -1024,7 +1029,11 @@ export const web = {
 
       if (res?.success !== true) {
         throw new NodeSeekApiError(
-          res?.message || res?.msg || (reaction === 'upvote' ? '点赞失败，未收到服务器成功确认' : '投喂鸡腿失败，未收到服务器成功确认'),
+          res?.message ||
+            res?.msg ||
+            (reaction === 'upvote'
+              ? '点赞失败，未收到服务器成功确认'
+              : '投喂鸡腿失败，未收到服务器成功确认'),
           400,
           'API_ERROR',
         );
@@ -1041,6 +1050,7 @@ export const web = {
 
       const res = await requestNodeSeekJson<{
         success?: boolean;
+        message?: string;
         discussions?: {
           post_id: number;
           title: string;
@@ -1053,7 +1063,13 @@ export const web = {
         refererPath: `/space/${uid}`,
       });
 
-      const list = Array.isArray(res?.discussions) ? res.discussions : [];
+      if (res?.success === false) {
+        throw new NodeSeekApiError(res.message || '加载用户主题失败', 400, 'API_ERROR');
+      }
+      if (!Array.isArray(res?.discussions)) {
+        throw new NodeSeekApiError('用户主题数据格式异常，请稍后重试', 502, 'API_ERROR');
+      }
+      const list = res.discussions;
       const items: TopicSummary[] = list.map((d) => {
         const cat = d.category ? getNodeSeekCategory(d.category) : undefined;
         return {
@@ -1078,7 +1094,9 @@ export const web = {
       return {
         items,
         page,
-        hasMore: items.length >= 20,
+        // This endpoint does not expose a reliable page size or total. A short
+        // non-empty page can still have a successor; only an empty page proves the end.
+        hasMore: items.length > 0,
         source: 'web',
       };
     },
@@ -1217,6 +1235,7 @@ export const web = {
 
       const res = await requestNodeSeekJson<{
         success?: boolean;
+        message?: string;
         comments?: {
           post_id: number;
           title: string;
@@ -1229,9 +1248,15 @@ export const web = {
         refererPath: `/space/${uid}`,
       });
 
-      const list = Array.isArray(res?.comments) ? res.comments : [];
-      const items: MemberReplyItem[] = list.map((c, idx) => ({
-        id: `${c.post_id}_${c.floor_id}_${page}_${idx}`,
+      if (res?.success === false) {
+        throw new NodeSeekApiError(res.message || '加载用户回复失败', 400, 'API_ERROR');
+      }
+      if (!Array.isArray(res?.comments)) {
+        throw new NodeSeekApiError('用户回复数据格式异常，请稍后重试', 502, 'API_ERROR');
+      }
+      const list = res.comments;
+      const items: MemberReplyItem[] = list.map((c) => ({
+        id: `${c.post_id}_${c.floor_id}`,
         topicId: Number(c.post_id),
         topicTitle: c.title,
         floor: Number(c.floor_id),
@@ -1243,7 +1268,7 @@ export const web = {
         items,
         isPrivate: false,
         page,
-        hasMore: items.length >= 20,
+        hasMore: items.length > 0,
       };
     },
 
@@ -1252,6 +1277,7 @@ export const web = {
       const refererPath = session?.uid ? `/space/${session.uid}` : '/';
       const res = await requestNodeSeekJson<{
         success?: boolean;
+        message?: string;
         collections?: {
           post_id: number;
           title: string;
@@ -1261,7 +1287,13 @@ export const web = {
         refererPath,
       });
 
-      const list = Array.isArray(res?.collections) ? res.collections : [];
+      if (res?.success === false) {
+        throw new NodeSeekApiError(res.message || '加载收藏主题失败', 400, 'API_ERROR');
+      }
+      if (!Array.isArray(res?.collections)) {
+        throw new NodeSeekApiError('收藏数据格式异常，请稍后重试', 502, 'API_ERROR');
+      }
+      const list = res.collections;
       const items: TopicSummary[] = list.map((item) => ({
         id: Number(item.post_id),
         title: item.title,
@@ -1274,7 +1306,7 @@ export const web = {
       return {
         items,
         page,
-        hasMore: items.length >= 20,
+        hasMore: items.length > 0,
         source: 'web',
       };
     },
@@ -1599,43 +1631,45 @@ export const web = {
       return { reply, atMe, message, total };
     },
 
-    async list(page = 1, signal?: AbortSignal): Promise<PaginatedResult<NotificationItem>> {
-      const normalizedPage = Math.max(1, Math.floor(page));
-      const pageQuery = normalizedPage > 1 ? `?page=${normalizedPage}` : '';
-
+    async list(_page = 1, signal?: AbortSignal): Promise<NotificationPage> {
       const session = getWebSession();
       const currentUid = session?.uid;
 
       const [repliesRes, atMeRes, msgRes] = await Promise.all([
         requestNodeSeekJson<{ success?: boolean; data?: NodeSeekNotificationListItem[] }>(
-          `/api/notification/reply-to-me/list${pageQuery}`,
+          '/api/notification/reply-to-me/list',
           { refererPath: '/notification', signal },
         ).catch((err) => {
           if (isAbortError(err)) throw err;
           return { success: false, data: [] };
         }),
         requestNodeSeekJson<{ success?: boolean; data?: NodeSeekNotificationListItem[] }>(
-          `/api/notification/at-me/list${pageQuery}`,
+          '/api/notification/at-me/list',
           { refererPath: '/notification', signal },
         ).catch((err) => {
           if (isAbortError(err)) throw err;
           return { success: false, data: [] };
         }),
-        normalizedPage === 1
-          ? requestNodeSeekJson<{ success?: boolean; msgArray?: NodeSeekMessageListItem[] }>(
-              '/api/notification/message/list',
-              { refererPath: '/notification', signal },
-            ).catch((err) => {
-              if (isAbortError(err)) throw err;
-              return { success: false, msgArray: [] };
-            })
-          : Promise.resolve({ success: true, msgArray: [] as NodeSeekMessageListItem[] }),
+        requestNodeSeekJson<{ success?: boolean; msgArray?: NodeSeekMessageListItem[] }>(
+          '/api/notification/message/list',
+          { refererPath: '/notification', signal },
+        ).catch((err) => {
+          if (isAbortError(err)) throw err;
+          return { success: false, msgArray: [] };
+        }),
       ]);
 
+      const failedTabs: NotificationTabCategory[] = [];
+      if (repliesRes.success === false || !Array.isArray(repliesRes.data)) failedTabs.push('reply');
+      if (atMeRes.success === false || !Array.isArray(atMeRes.data)) failedTabs.push('atMe');
+      if (msgRes.success === false || !Array.isArray(msgRes.msgArray)) failedTabs.push('message');
+      if (failedTabs.length === 3) {
+        throw new NodeSeekApiError('消息加载失败，请检查网络或登录状态', 503, 'API_ERROR');
+      }
       const items: NotificationItem[] = [];
-      const replyList = repliesRes.data ?? [];
-      const atMeList = atMeRes.data ?? [];
-      const msgList = msgRes.msgArray ?? [];
+      const replyList = failedTabs.includes('reply') ? [] : (repliesRes.data ?? []);
+      const atMeList = failedTabs.includes('atMe') ? [] : (atMeRes.data ?? []);
+      const msgList = failedTabs.includes('message') ? [] : (msgRes.msgArray ?? []);
 
       for (const r of replyList) {
         const uid = Number(r.commenter_id || 0);
@@ -1654,7 +1688,12 @@ export const web = {
           actorAvatar: uid ? normalizeAvatarUrl(`/avatar/${uid}.png`) : undefined,
           topicId: r.post_id ? Number(r.post_id) : undefined,
           topicTitle: r.title,
-          floor: r.floor_id ? Number(r.floor_id) : undefined,
+          floor:
+            r.floor_id != null &&
+            Number.isSafeInteger(Number(r.floor_id)) &&
+            Number(r.floor_id) >= 0
+              ? Number(r.floor_id)
+              : undefined,
           summary: `${username} 在 #${r.floor_id ?? 1} 回复了主题`,
           payload: r.title || undefined,
           created,
@@ -1680,7 +1719,12 @@ export const web = {
           actorAvatar: uid ? normalizeAvatarUrl(`/avatar/${uid}.png`) : undefined,
           topicId: a.post_id ? Number(a.post_id) : undefined,
           topicTitle: a.title,
-          floor: a.floor_id ? Number(a.floor_id) : undefined,
+          floor:
+            a.floor_id != null &&
+            Number.isSafeInteger(Number(a.floor_id)) &&
+            Number(a.floor_id) >= 0
+              ? Number(a.floor_id)
+              : undefined,
           summary: `${username} 在 #${a.floor_id ?? 1} 提到了你`,
           payload: a.title || undefined,
           created,
@@ -1690,7 +1734,11 @@ export const web = {
       }
 
       for (const m of msgList) {
-        const isSentByMe = Boolean(currentUid && Number(m.sender_id) === currentUid);
+        const isSentByMe = currentUid
+          ? Number(m.sender_id) === currentUid
+          : Boolean(
+              session?.username && m.sender_name?.toLowerCase() === session.username.toLowerCase(),
+            );
         const peerUid = isSentByMe ? m.receiver_id : m.sender_id;
         const peerName = isSentByMe ? m.receiver_name : m.sender_name;
         if (peerUid) rememberMemberUid(peerName, peerUid);
@@ -1720,16 +1768,13 @@ export const web = {
 
       items.sort((a, b) => b.created - a.created);
 
-      // NodeSeek 单页默认约 20 条，任一分类满页时允许继续上拉翻页以查看历史未读
-      const hasMore =
-        normalizedPage < 10 &&
-        (replyList.length >= 20 || atMeList.length >= 20 || msgList.length >= 20);
-
       return {
         items,
-        page: normalizedPage,
-        hasMore,
+        page: 1,
+        hasMore: false,
         source: 'web',
+        ...(session?.username ? { accountKey: `user:${session.username.toLowerCase()}` } : {}),
+        ...(failedTabs.length > 0 ? { failedTabs } : {}),
       };
     },
 

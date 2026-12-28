@@ -118,7 +118,7 @@ describe('路由参数', () => {
       floor: '12',
       src: 'node:daily',
     });
-    expect(buildSplitTopicParams(sel(5, 0), 'x')).toEqual({ id: '5', src: 'x' });
+    expect(buildSplitTopicParams(sel(5, 0), 'x')).toEqual({ id: '5', floor: '0', src: 'x' });
   });
 
   it('parseSplitOwnerParam 只接受非空字符串', () => {

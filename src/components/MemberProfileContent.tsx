@@ -11,6 +11,7 @@ import {
   useFavoriteTopics,
   useMemberActionState,
   useMemberReplies,
+  useMemberListCounts,
   useMemberTopics,
   useMyBalance,
   useToggleFollowMember,
@@ -40,10 +41,8 @@ import {
   showActionMenu,
   showReportReasonSheet,
 } from '@/utils/moderationActions';
-import {
-  resolveProfileCover,
-  useProfileCoverPreference,
-} from '@/utils/profileCoverTheme';
+import { resolveProfileCover, useProfileCoverPreference } from '@/utils/profileCoverTheme';
+import { memberReplyIdentity } from '@/utils/memberTopicsPagination';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { toastError, toastSuccess } from '@/utils/toast';
 
@@ -75,7 +74,7 @@ export function MemberProfileContent({
   selectedTopicId = null,
 }: MemberProfileContentProps) {
   const { colors, viewMode } = useAppTheme();
-  const { accountKey, hasWebSession, webSession } = useAuth();
+  const { accountKey, hasWebSession, webSession, isHydrated } = useAuth();
   const { preference: coverPreference } = useProfileCoverPreference(accountKey);
   const {
     items: rawHistoryItems,
@@ -163,6 +162,20 @@ export function MemberProfileContent({
   }, [targetUsername, isOwnProfile, isBlocked, blockUser, unblockUser, colors.brand]);
 
   const resolvedMemberId = memberActionState?.memberId ?? (member?.id || undefined);
+  const numericUsername = /^\d+$/.test(username ?? '') ? Number(username) : undefined;
+  const possibleUid =
+    resolvedMemberId ?? (isOwnProfile ? webSession?.uid : undefined) ?? numericUsername;
+  const topicCountUid =
+    typeof possibleUid === 'number' && Number.isSafeInteger(possibleUid) && possibleUid > 0
+      ? possibleUid
+      : undefined;
+  const memberCounts = useMemberListCounts(topicCountUid);
+  const isResolvingTopicCount =
+    Boolean(username || (isSelf && hasWebSession)) &&
+    (!isHydrated ||
+      (topicCountUid ? memberCounts.isPending || memberCounts.isFetching : isLoadingMember));
+  const counts = !isResolvingTopicCount && !memberCounts.isError ? memberCounts.data : undefined;
+  const totalTopics = counts?.nPost;
   const cover = useMemo(
     () =>
       resolveProfileCover({
@@ -219,11 +232,12 @@ export function MemberProfileContent({
     isLoading: isLoadingTopics,
     isRefetching: isRefetchingTopics,
     isFetchingNextPage: isFetchingMoreTopics,
+    isFetchNextPageError: topicsNextPageError,
     hasNextPage: hasMoreTopics,
     error: topicsError,
     refetch: refetchTopics,
     fetchNextPage: fetchMoreTopics,
-  } = useMemberTopics(username);
+  } = useMemberTopics(username, !isResolvingTopicCount, totalTopics);
 
   const topics = useMemo<TopicSummary[]>(() => {
     if (!isOwnProfile && isBlocked) return [];
@@ -243,20 +257,22 @@ export function MemberProfileContent({
     isLoading: isLoadingReplies,
     isRefetching: isRefetchingReplies,
     isFetchingNextPage: isFetchingMoreReplies,
+    isFetchNextPageError: repliesNextPageError,
     hasNextPage: hasMoreReplies,
     error: repliesError,
     refetch: refetchReplies,
     fetchNextPage: fetchMoreReplies,
-  } = useMemberReplies(username);
+  } = useMemberReplies(username, !isResolvingTopicCount, counts?.nComment);
 
   const replies = useMemo<MemberReplyItem[]>(() => {
     if (!isOwnProfile && isBlocked) return [];
     const all = repliesData?.pages.flatMap((p) => p.items) ?? [];
     const seen = new Set<string>();
     return all.filter((item) => {
-      if (seen.has(item.id)) return false;
+      const identity = memberReplyIdentity(item);
+      if (seen.has(identity)) return false;
       if (isTopicHidden(item.topicId)) return false;
-      seen.add(item.id);
+      seen.add(identity);
       return true;
     });
   }, [repliesData, isOwnProfile, isBlocked, isTopicHidden]);
@@ -267,11 +283,15 @@ export function MemberProfileContent({
     isLoading: isLoadingFavTopics,
     isRefetching: isRefetchingFavTopics,
     isFetchingNextPage: isFetchingMoreFavTopics,
+    isFetchNextPageError: favTopicsNextPageError,
     hasNextPage: hasMoreFavTopics,
     error: favTopicsError,
     refetch: refetchFavTopics,
     fetchNextPage: fetchMoreFavTopics,
-  } = useFavoriteTopics(isSelf);
+  } = useFavoriteTopics(
+    isSelf && !isResolvingTopicCount,
+    isSelf ? counts?.collectionCount : undefined,
+  );
 
   const favTopics = useMemo<TopicSummary[]>(() => {
     const all = favTopicsData?.pages.flatMap((p) => p.items) ?? [];
@@ -295,14 +315,25 @@ export function MemberProfileContent({
   const favNodes = favNodesData ?? [];
 
   const topicsPullRefresh = usePullToRefresh({
-    onRefresh: () => Promise.allSettled([onRefreshMember(), refetchTopics()]),
+    onRefresh: () =>
+      Promise.allSettled([
+        onRefreshMember(),
+        refetchTopics(),
+        ...(topicCountUid ? [memberCounts.refetch()] : []),
+      ]),
   });
   const repliesPullRefresh = usePullToRefresh({
-    onRefresh: () => Promise.allSettled([onRefreshMember(), refetchReplies()]),
+    onRefresh: () =>
+      Promise.allSettled([
+        onRefreshMember(),
+        refetchReplies(),
+        ...(topicCountUid ? [memberCounts.refetch()] : []),
+      ]),
   });
   const favTopicsPullRefresh = usePullToRefresh({
     enabled: hasWebSession,
-    onRefresh: () => refetchFavTopics(),
+    onRefresh: () =>
+      Promise.allSettled([refetchFavTopics(), ...(topicCountUid ? [memberCounts.refetch()] : [])]),
   });
   const favNodesPullRefresh = usePullToRefresh({
     enabled: hasWebSession,
@@ -418,9 +449,6 @@ export function MemberProfileContent({
 
   const topicsLabel = isSelf ? '我的主题' : '主题';
   const repliesLabel = isSelf ? '我的回复' : '回复';
-  const topicsPageCount = topicsData?.pages.length ?? 0;
-  const showTopicsV1FooterAction =
-    topicsPageCount === 1 && topics.length >= 10 && Boolean(hasMoreTopics);
 
   return (
     <Tabs.Container
@@ -443,18 +471,17 @@ export function MemberProfileContent({
           viewMode={viewMode}
           bottomInset={insets.bottom}
           topics={topics}
-          topicsPageCount={topicsPageCount}
-          showTopicsV1FooterAction={showTopicsV1FooterAction}
           isOwnProfile={isOwnProfile}
           isSelf={isSelf}
           isBlocked={isBlocked}
           targetUsername={targetUsername}
-          hasWebSession={hasWebSession}
           hasTopicsData={Boolean(topicsData)}
           isLoadingMember={isLoadingMember}
-          isLoadingTopics={isLoadingTopics}
+          isLoadingTopics={isLoadingTopics || isResolvingTopicCount}
           isRefetchingTopics={isRefetchingTopics}
           isFetchingMoreTopics={isFetchingMoreTopics}
+          isResolvingTopicCount={isResolvingTopicCount}
+          topicsNextPageError={topicsNextPageError}
           hasMoreTopics={Boolean(hasMoreTopics)}
           topicsError={topicsError}
           refreshControl={topicsPullRefresh.refreshControl}
@@ -480,9 +507,11 @@ export function MemberProfileContent({
           targetUsername={targetUsername}
           hasRepliesData={Boolean(repliesData)}
           isLoadingMember={isLoadingMember}
-          isLoadingReplies={isLoadingReplies}
+          isLoadingReplies={isLoadingReplies || isResolvingTopicCount}
           isRefetchingReplies={isRefetchingReplies}
           isFetchingMoreReplies={isFetchingMoreReplies}
+          isResolvingCounts={isResolvingTopicCount}
+          repliesNextPageError={repliesNextPageError}
           hasMoreReplies={Boolean(hasMoreReplies)}
           repliesError={repliesError}
           refreshControl={repliesPullRefresh.refreshControl}
@@ -503,9 +532,11 @@ export function MemberProfileContent({
             hasWebSession={hasWebSession}
             favTopics={favTopics}
             hasFavTopicsData={Boolean(favTopicsData)}
-            isLoadingFavTopics={isLoadingFavTopics}
+            isLoadingFavTopics={isLoadingFavTopics || isResolvingTopicCount}
             isRefetchingFavTopics={isRefetchingFavTopics}
             isFetchingMoreFavTopics={isFetchingMoreFavTopics}
+            isResolvingCounts={isResolvingTopicCount}
+            favTopicsNextPageError={favTopicsNextPageError}
             hasMoreFavTopics={Boolean(hasMoreFavTopics)}
             favTopicsError={favTopicsError}
             refreshControl={favTopicsPullRefresh.refreshControl}

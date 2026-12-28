@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { fetchMemberProfileDetail } from '@/api/account';
 import { auth, members, messages, nodes, notifications, search, topics } from '@/api/api';
 import { QUERY_STALE_TIME } from '@/api/config';
 import { HOT_LIST_META_MAP, type HotListKind } from '@/api/hotList';
@@ -38,6 +39,7 @@ import {
 } from '@/api/web';
 import { useAuth } from '@/store/AuthProvider';
 import { useNodeSortMode } from '@/store/nodeSortPrefs';
+import { nextMemberRepliesPage, nextMemberTopicsPage } from '@/utils/memberTopicsPagination';
 import { applyReplyReaction } from '@/utils/replyReaction';
 import { applyTopicDislike } from '@/utils/topicDislike';
 
@@ -583,7 +585,7 @@ export function useNotifications(enabled = true) {
     queryKey: queryKeys.notifications(),
     queryFn: ({ pageParam, signal }) => notifications.list(pageParam, signal),
     initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    getNextPageParam: () => undefined,
     enabled: isHydrated && isAuthenticated && enabled,
     staleTime: QUERY_STALE_TIME.NOTIFICATIONS,
   });
@@ -803,35 +805,49 @@ export function useMemberProfile(username?: string) {
   });
 }
 
-export function useMemberTopics(username?: string, enabled = true) {
+export function useMemberListCounts(uid?: number) {
+  const { isHydrated, accountKey } = useAuth();
+  return useQuery({
+    queryKey: [...queryKeys.all, 'memberTopicCount', accountKey, uid ?? 0],
+    queryFn: () => fetchMemberProfileDetail(uid!, { summaryOnly: true }),
+    enabled: isHydrated && Number.isSafeInteger(uid) && (uid ?? 0) > 0,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    retry: false,
+  });
+}
+
+export function useMemberTopics(username?: string, enabled = true, totalTopics?: number) {
   return useInfiniteQuery({
     queryKey: queryKeys.memberTopics(username ?? ''),
     queryFn: ({ pageParam }) => members.topics(username!, pageParam),
     initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    getNextPageParam: (lastPage, allPages) => nextMemberTopicsPage(lastPage, allPages, totalTopics),
     enabled: Boolean(username) && enabled,
     staleTime: QUERY_STALE_TIME.FEED,
   });
 }
 
-export function useMemberReplies(username?: string, enabled = true) {
+export function useMemberReplies(username?: string, enabled = true, totalReplies?: number) {
   return useInfiniteQuery({
     queryKey: queryKeys.memberReplies(username ?? ''),
     queryFn: ({ pageParam }) => members.replies(username!, pageParam),
     initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    getNextPageParam: (lastPage, allPages) =>
+      nextMemberRepliesPage(lastPage, allPages, totalReplies),
     enabled: Boolean(username) && enabled,
     staleTime: QUERY_STALE_TIME.FEED,
   });
 }
 
-export function useFavoriteTopics(enabled = true) {
+export function useFavoriteTopics(enabled = true, totalFavorites?: number) {
   const { isHydrated, hasWebSession } = useAuth();
   return useInfiniteQuery({
     queryKey: queryKeys.favoriteTopics(),
     queryFn: ({ pageParam }) => members.favoriteTopics(pageParam),
     initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    getNextPageParam: (lastPage, allPages) =>
+      nextMemberTopicsPage(lastPage, allPages, totalFavorites),
     enabled: isHydrated && hasWebSession && enabled,
     staleTime: QUERY_STALE_TIME.FEED,
   });

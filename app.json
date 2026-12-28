@@ -2,7 +2,7 @@
   "expo": {
     "name": "NodeDock",
     "slug": "ns2",
-    "version": "1.1.5",
+    "version": "1.1.6",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -19,13 +19,11 @@
       "icon": "./assets/app-icons/dark-1.png",
       "bundleIdentifier": "com.dododook.nodedock",
       "associatedDomains": ["applinks:go.yforward7.top"],
-      "buildNumber": "33",
+      "buildNumber": "34",
       "supportsTablet": false,
       "infoPlist": {
         "CFBundleDevelopmentRegion": "zh-Hans",
-        "CFBundleLocalizations": [
-          "zh-Hans"
-        ],
+        "CFBundleLocalizations": ["zh-Hans"],
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "允许 NodeDock 使用相机拍摄并上传图片。",
         "NSFaceIDUsageDescription": "使用面容 ID 或设备密码解锁 NodeDock，保护你的浏览与账号隐私。"
@@ -36,10 +34,7 @@
         "NSPrivacyAccessedAPITypes": [
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
-            "NSPrivacyAccessedAPITypeReasons": [
-              "CA92.1",
-              "1C8F.1"
-            ]
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1", "1C8F.1"]
           }
         ]
       }
@@ -97,11 +92,7 @@
               "displayName": "今日热帖",
               "description": "查看今日热门主题，支持小、中、大尺寸",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall",
-                  "systemMedium",
-                  "systemLarge"
-                ]
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"]
               },
               "android": {
                 "minWidth": 110,
@@ -116,9 +107,7 @@
               "displayName": "每日签到",
               "description": "查看今日签到状态，未签到时点击直达首页并立即签到",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall"
-                ]
+                "supportedFamilies": ["systemSmall"]
               },
               "android": {
                 "minWidth": 110,
@@ -133,11 +122,7 @@
               "displayName": "节点主题",
               "description": "查看指定节点的最新主题，长按小组件可编辑切换节点",
               "ios": {
-                "supportedFamilies": [
-                  "systemSmall",
-                  "systemMedium",
-                  "systemLarge"
-                ],
+                "supportedFamilies": ["systemSmall", "systemMedium", "systemLarge"],
                 "configuration": {
                   "title": "板块主题",
                   "description": "选择要在小组件中展示的 NodeSeek 板块",
@@ -229,9 +214,7 @@
           "photosPermission": "允许 NodeDock 访问您的相册，用于发帖和回复时上传图片。",
           "savePhotosPermission": "允许 NodeDock 把你在大图预览中选择的图片保存到相册。",
           "isAccessMediaLocationEnabled": false,
-          "granularPermissions": [
-            "photo"
-          ]
+          "granularPermissions": ["photo"]
         }
       ],
       "@bacons/apple-targets",
@@ -257,9 +240,7 @@
                   "targetName": "ExpoWidgetsTarget",
                   "bundleIdentifier": "com.dododook.nodedock.ExpoWidgetsTarget",
                   "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.com.dododook.nodedock"
-                    ]
+                    "com.apple.security.application-groups": ["group.com.dododook.nodedock"]
                   }
                 }
               ]

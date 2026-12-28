@@ -1,14 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import React, { type ReactElement } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  View,
-  type RefreshControlProps,
-} from 'react-native';
+import React, { useEffect, useRef, type ReactElement } from 'react';
+import { Pressable, Text, View, type RefreshControlProps } from 'react-native';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
 
 import type { MemberReplyItem, NodeSummary, TopicSummary } from '@/api';
@@ -21,11 +14,73 @@ import type { BrowsingHistoryItem } from '@/store/BrowsingHistoryProvider';
 import type { ViewMode } from '@/theme/ThemeProvider';
 import { spacing, typography, type AppColors } from '@/theme/tokens';
 import { formatViewedTime } from '@/utils/format';
+import { shouldAutoLoadMemberTopics } from '@/utils/memberTopicsPagination';
 import { isTopicSelected } from '@/utils/splitSelection';
 import { toastSuccess } from '@/utils/toast';
 
 import { FavoriteNodeRow } from './FavoriteNodeRow';
 import { styles } from './styles';
+
+function useMemberListAutoLoad({
+  hasMore,
+  isLoading,
+  isRefetching,
+  isFetchingNextPage,
+  isResolvingCount,
+  hasNextPageError,
+  hasItems,
+  enabled,
+  onFetchMore,
+}: {
+  hasMore: boolean;
+  isLoading: boolean;
+  isRefetching: boolean;
+  isFetchingNextPage: boolean;
+  isResolvingCount: boolean;
+  hasNextPageError: boolean;
+  hasItems: boolean;
+  enabled: boolean;
+  onFetchMore: () => void;
+}) {
+  const pendingEndWhileCounting = useRef(false);
+  useEffect(() => {
+    if (
+      !pendingEndWhileCounting.current ||
+      isResolvingCount ||
+      isLoading ||
+      isRefetching ||
+      isFetchingNextPage
+    )
+      return;
+    pendingEndWhileCounting.current = false;
+    if (enabled && hasMore && !hasNextPageError) onFetchMore();
+  }, [
+    enabled,
+    hasMore,
+    hasNextPageError,
+    isFetchingNextPage,
+    isLoading,
+    isRefetching,
+    isResolvingCount,
+    onFetchMore,
+  ]);
+
+  return () => {
+    if (isResolvingCount && hasItems) pendingEndWhileCounting.current = true;
+    if (
+      enabled &&
+      shouldAutoLoadMemberTopics({
+        hasMore,
+        isLoading,
+        isRefetching,
+        isFetchingNextPage,
+        isResolvingCount,
+        hasNextPageError,
+      })
+    )
+      onFetchMore();
+  };
+}
 
 export interface MemberTopicsTabProps {
   colors: AppColors;
@@ -34,18 +89,17 @@ export interface MemberTopicsTabProps {
   /** 双栏里右侧正打开的帖子 ID，用来高亮左侧对应条目。 */
   selectedTopicId?: number | null;
   topics: TopicSummary[];
-  topicsPageCount: number;
-  showTopicsV1FooterAction: boolean;
   isOwnProfile: boolean;
   isSelf: boolean;
   isBlocked: boolean;
   targetUsername: string;
-  hasWebSession: boolean;
   hasTopicsData?: boolean;
   isLoadingMember: boolean;
   isLoadingTopics: boolean;
   isRefetchingTopics: boolean;
   isFetchingMoreTopics: boolean;
+  isResolvingTopicCount: boolean;
+  topicsNextPageError: boolean;
   hasMoreTopics: boolean;
   topicsError: unknown;
   refreshControl?: ReactElement<RefreshControlProps>;
@@ -62,18 +116,17 @@ export function MemberTopicsTab({
   bottomInset,
   selectedTopicId = null,
   topics,
-  topicsPageCount,
-  showTopicsV1FooterAction,
   isOwnProfile,
   isSelf,
   isBlocked,
   targetUsername,
-  hasWebSession,
   hasTopicsData = false,
   isLoadingMember,
   isLoadingTopics,
   isRefetchingTopics,
   isFetchingMoreTopics,
+  isResolvingTopicCount,
+  topicsNextPageError,
   hasMoreTopics,
   topicsError,
   refreshControl,
@@ -83,6 +136,18 @@ export function MemberTopicsTab({
   onOpenTopic,
   onOpenNode,
 }: MemberTopicsTabProps) {
+  const handleEndReached = useMemberListAutoLoad({
+    hasMore: hasMoreTopics,
+    isLoading: isLoadingTopics,
+    isRefetching: isRefetchingTopics,
+    isFetchingNextPage: isFetchingMoreTopics,
+    isResolvingCount: isResolvingTopicCount,
+    hasNextPageError: topicsNextPageError,
+    hasItems: topics.length > 0,
+    enabled: isOwnProfile || !isBlocked,
+    onFetchMore: onFetchMoreTopics,
+  });
+
   return (
     <TabLegendList
       data={topics}
@@ -105,11 +170,7 @@ export function MemberTopicsTab({
           showPreview={false}
         />
       )}
-      onEndReached={() => {
-        if (topicsPageCount > 1 && hasWebSession && hasMoreTopics && !isFetchingMoreTopics) {
-          onFetchMoreTopics();
-        }
-      }}
+      onEndReached={handleEndReached}
       onEndReachedThreshold={0.4}
       ListEmptyComponent={
         !isOwnProfile && isBlocked ? (
@@ -146,69 +207,14 @@ export function MemberTopicsTab({
         )
       }
       ListFooterComponent={
-        showTopicsV1FooterAction ? (
-          <View style={styles.v1FooterContainer}>
-            {hasWebSession ? (
-              <Pressable
-                onPress={() => {
-                  if (!isFetchingMoreTopics) {
-                    void Haptics.selectionAsync();
-                    onFetchMoreTopics();
-                  }
-                }}
-                disabled={isFetchingMoreTopics}
-                style={({ pressed }) => [
-                  styles.v1FooterButton,
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: colors.divider,
-                    opacity: pressed || isFetchingMoreTopics ? 0.72 : 1,
-                  },
-                ]}
-              >
-                {isFetchingMoreTopics ? (
-                  <ActivityIndicator size="small" color={colors.brand} />
-                ) : (
-                  <Text
-                    style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}
-                  >
-                    查看更多主题
-                  </Text>
-                )}
-              </Pressable>
-            ) : (
-              <Pressable
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  router.push({ pathname: '/web-signin', params: { mode: 'web' } });
-                }}
-                style={({ pressed }) => [
-                  styles.v1FooterHintCard,
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: colors.divider,
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <Ionicons name="globe-outline" size={16} color={colors.brand} />
-                <Text style={[typography.metadata, { color: colors.textSecondary, flex: 1 }]}>
-                  如需查看更多主题，请使用网页登录
-                </Text>
-                <Text style={[typography.metadata, { color: colors.brand, fontWeight: '600' }]}>
-                  去登录
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        ) : (
-          <ListFooter
-            isLoadingMore={isFetchingMoreTopics}
-            hasMore={hasMoreTopics}
-            hasItems={topics.length > 0}
-            endLabel="已加载全部主题"
-          />
-        )
+        <ListFooter
+          isLoadingMore={isFetchingMoreTopics || isResolvingTopicCount}
+          hasMore={hasMoreTopics}
+          hasItems={topics.length > 0 || topicsNextPageError}
+          endLabel="已加载全部主题"
+          actionLabel={topicsNextPageError ? '加载失败，点击重试' : undefined}
+          onAction={topicsNextPageError ? onFetchMoreTopics : undefined}
+        />
       }
     />
   );
@@ -231,6 +237,8 @@ export interface MemberRepliesTabProps {
   isLoadingReplies: boolean;
   isRefetchingReplies: boolean;
   isFetchingMoreReplies: boolean;
+  isResolvingCounts: boolean;
+  repliesNextPageError: boolean;
   hasMoreReplies: boolean;
   repliesError: unknown;
   refreshControl?: ReactElement<RefreshControlProps>;
@@ -254,7 +262,10 @@ export function MemberRepliesTab({
   hasRepliesData = false,
   isLoadingMember,
   isLoadingReplies,
+  isRefetchingReplies,
   isFetchingMoreReplies,
+  isResolvingCounts,
+  repliesNextPageError,
   hasMoreReplies,
   repliesError,
   refreshControl,
@@ -263,6 +274,17 @@ export function MemberRepliesTab({
   onUnblockUser,
   onOpenReplyTopic,
 }: MemberRepliesTabProps) {
+  const handleEndReached = useMemberListAutoLoad({
+    hasMore: hasMoreReplies,
+    isLoading: isLoadingReplies,
+    isRefetching: isRefetchingReplies,
+    isFetchingNextPage: isFetchingMoreReplies,
+    isResolvingCount: isResolvingCounts,
+    hasNextPageError: repliesNextPageError,
+    hasItems: replies.length > 0,
+    enabled: isOwnProfile || !isBlocked,
+    onFetchMore: onFetchMoreReplies,
+  });
   return (
     <TabLegendList
       data={replies}
@@ -283,11 +305,7 @@ export function MemberRepliesTab({
           selected={isTopicSelected(selectedTopicId, item.topicId)}
         />
       )}
-      onEndReached={() => {
-        if (hasMoreReplies && !isFetchingMoreReplies) {
-          onFetchMoreReplies();
-        }
-      }}
+      onEndReached={handleEndReached}
       onEndReachedThreshold={0.4}
       ListEmptyComponent={
         !isOwnProfile && isBlocked ? (
@@ -333,10 +351,12 @@ export function MemberRepliesTab({
       }
       ListFooterComponent={
         <ListFooter
-          isLoadingMore={isFetchingMoreReplies}
+          isLoadingMore={isFetchingMoreReplies || isResolvingCounts}
           hasMore={hasMoreReplies}
-          hasItems={replies.length > 0}
+          hasItems={replies.length > 0 || repliesNextPageError}
           endLabel="已加载全部回复"
+          actionLabel={repliesNextPageError ? '加载失败，点击重试' : undefined}
+          onAction={repliesNextPageError ? onFetchMoreReplies : undefined}
         />
       }
     />
@@ -355,6 +375,8 @@ export interface FavoriteTopicsTabProps {
   isLoadingFavTopics: boolean;
   isRefetchingFavTopics: boolean;
   isFetchingMoreFavTopics: boolean;
+  isResolvingCounts: boolean;
+  favTopicsNextPageError: boolean;
   hasMoreFavTopics: boolean;
   favTopicsError: unknown;
   refreshControl?: ReactElement<RefreshControlProps>;
@@ -375,6 +397,8 @@ export function FavoriteTopicsTab({
   isLoadingFavTopics,
   isRefetchingFavTopics,
   isFetchingMoreFavTopics,
+  isResolvingCounts,
+  favTopicsNextPageError,
   hasMoreFavTopics,
   favTopicsError,
   refreshControl,
@@ -383,6 +407,17 @@ export function FavoriteTopicsTab({
   onOpenTopic,
   onOpenNode,
 }: FavoriteTopicsTabProps) {
+  const handleEndReached = useMemberListAutoLoad({
+    hasMore: hasMoreFavTopics,
+    isLoading: isLoadingFavTopics,
+    isRefetching: isRefetchingFavTopics,
+    isFetchingNextPage: isFetchingMoreFavTopics,
+    isResolvingCount: isResolvingCounts,
+    hasNextPageError: favTopicsNextPageError,
+    hasItems: favTopics.length > 0,
+    enabled: hasWebSession,
+    onFetchMore: onFetchMoreFavTopics,
+  });
   return (
     <TabLegendList
       data={hasWebSession ? favTopics : []}
@@ -405,11 +440,7 @@ export function FavoriteTopicsTab({
           showPreview={false}
         />
       )}
-      onEndReached={() => {
-        if (hasWebSession && hasMoreFavTopics && !isFetchingMoreFavTopics) {
-          onFetchMoreFavTopics();
-        }
-      }}
+      onEndReached={handleEndReached}
       onEndReachedThreshold={0.4}
       ListEmptyComponent={
         !hasWebSession ? (
@@ -426,9 +457,7 @@ export function FavoriteTopicsTab({
           <EmptyState
             icon="cloud-offline-outline"
             title="加载主题收藏失败"
-            description={
-              favTopicsError instanceof Error ? favTopicsError.message : '请稍后重试'
-            }
+            description={favTopicsError instanceof Error ? favTopicsError.message : '请稍后重试'}
             actionLabel="重试"
             onAction={onRefetchFavTopics}
           />
@@ -443,10 +472,12 @@ export function FavoriteTopicsTab({
       ListFooterComponent={
         hasWebSession ? (
           <ListFooter
-            isLoadingMore={isFetchingMoreFavTopics}
+            isLoadingMore={isFetchingMoreFavTopics || isResolvingCounts}
             hasMore={hasMoreFavTopics}
-            hasItems={favTopics.length > 0}
+            hasItems={favTopics.length > 0 || favTopicsNextPageError}
             endLabel="已加载全部收藏主题"
+            actionLabel={favTopicsNextPageError ? '加载失败，点击重试' : undefined}
+            onAction={favTopicsNextPageError ? onFetchMoreFavTopics : undefined}
           />
         ) : null
       }
@@ -487,10 +518,7 @@ export function FavoriteNodesTab({
       recycleItems
       estimatedItemSize={64}
       style={{ backgroundColor: colors.canvas }}
-      contentContainerStyle={[
-        styles.favNodesContent,
-        { paddingBottom: bottomInset + spacing.xl },
-      ]}
+      contentContainerStyle={[styles.favNodesContent, { paddingBottom: bottomInset + spacing.xl }]}
       refreshControl={refreshControl}
       renderItem={({ item }: { item: NodeSummary }) => (
         <FavoriteNodeRow node={item} onPress={onOpenNode} />
@@ -510,9 +538,7 @@ export function FavoriteNodesTab({
           <EmptyState
             icon="cloud-offline-outline"
             title="加载节点收藏失败"
-            description={
-              favNodesError instanceof Error ? favNodesError.message : '请稍后重试'
-            }
+            description={favNodesError instanceof Error ? favNodesError.message : '请稍后重试'}
             actionLabel="重试"
             onAction={onRefetchFavNodes}
           />
@@ -581,10 +607,7 @@ export function BrowsingHistoryTab({
             <Pressable
               hitSlop={8}
               onPress={onConfirmClearHistory}
-              style={({ pressed }) => [
-                styles.historyClearBtn,
-                { opacity: pressed ? 0.65 : 1 },
-              ]}
+              style={({ pressed }) => [styles.historyClearBtn, { opacity: pressed ? 0.65 : 1 }]}
             >
               <Ionicons name="trash-outline" size={13} color={colors.textSecondary} />
               <Text

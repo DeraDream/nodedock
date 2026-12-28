@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useFocusEffect } from 'expo-router';
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
@@ -31,6 +31,11 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { syncAppBadgeCount } from '@/services/backgroundNotifications';
 import { useAuth } from '@/store/AuthProvider';
+import {
+  combineMessageConversations,
+  mergeMessageListCache,
+  useMessageListCache,
+} from '@/store/messageListCache';
 import { useModeration } from '@/store/ModerationProvider';
 import { getPrefItem, setPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -76,16 +81,40 @@ export default function NotificationsScreen() {
     );
   }, [accountKey, hasVisited, hasWebSession, isAuthenticated, isHydrated, queryClient]);
 
-  const {
-    data,
-    isLoading,
-    isRefetching,
-    isFetchingNextPage,
-    hasNextPage,
-    error,
-    refetch,
-    fetchNextPage,
-  } = useNotifications(hasVisited);
+  const { data, dataUpdatedAt, isLoading, error, refetch } = useNotifications(hasVisited);
+
+  const messageCache = useMessageListCache(hasWebSession ? accountKey : 'guest');
+  const cachedConversations = messageCache.items;
+  const cacheWarningAt = useRef(0);
+  const lastArchivedUpdate = useRef<{ accountKey: string; updatedAt: number } | null>(null);
+  const serverPage = data?.pages[0];
+  useEffect(() => {
+    if (
+      !hasWebSession ||
+      accountKey === 'guest' ||
+      !serverPage ||
+      dataUpdatedAt <= 1 ||
+      serverPage.accountKey !== accountKey ||
+      serverPage.failedTabs?.includes('message')
+    )
+      return;
+    if (
+      lastArchivedUpdate.current?.accountKey === accountKey &&
+      lastArchivedUpdate.current.updatedAt >= dataUpdatedAt
+    )
+      return;
+    lastArchivedUpdate.current = { accountKey, updatedAt: dataUpdatedAt };
+    void mergeMessageListCache(accountKey, serverPage.items).catch(() => {
+      if (
+        lastArchivedUpdate.current?.accountKey === accountKey &&
+        lastArchivedUpdate.current.updatedAt === dataUpdatedAt
+      )
+        lastArchivedUpdate.current = null;
+      if (Date.now() - cacheWarningAt.current < 60_000) return;
+      cacheWarningAt.current = Date.now();
+      toastError('私信列表缓存读写失败', '请检查设备存储空间，原有缓存不会自动清除');
+    });
+  }, [accountKey, dataUpdatedAt, hasWebSession, serverPage]);
 
   const { data: unreadCounts, refetch: refetchUnreadCounts } =
     useNotificationUnreadCounts(hasVisited);
@@ -116,8 +145,7 @@ export default function NotificationsScreen() {
           await setPrefItem(STORAGE_KEYS.LAST_NOTIFIED_UNREAD_COUNT, String(countRes.data.total));
         }
 
-        const latestId =
-          listRes?.data?.pages[0]?.items[0]?.id ?? data?.pages[0]?.items[0]?.id;
+        const latestId = listRes?.data?.pages[0]?.items[0]?.id ?? data?.pages[0]?.items[0]?.id;
         if (latestId) {
           const prevRaw = await getPrefItem(STORAGE_KEYS.LAST_NOTIFIED_ID);
           const prevId = prevRaw ? Number(prevRaw) : 0;
@@ -142,7 +170,9 @@ export default function NotificationsScreen() {
   );
 
   const allNotifications = useMemo<NotificationItem[]>(() => {
-    const rawItems = data?.pages.flatMap((p) => p.items) ?? [];
+    const firstPage = data?.pages[0];
+    const rawItems =
+      firstPage?.accountKey && firstPage.accountKey !== accountKey ? [] : (firstPage?.items ?? []);
     const seen = new Set<number>();
     return rawItems.filter((item) => {
       if (seen.has(item.id)) return false;
@@ -151,15 +181,18 @@ export default function NotificationsScreen() {
       seen.add(item.id);
       return true;
     });
-  }, [data, isUserBlocked, isTopicHidden]);
+  }, [accountKey, data, isUserBlocked, isTopicHidden]);
 
   const grouped = useMemo<Record<NotificationTabCategory, NotificationItem[]>>(
     () => ({
       reply: allNotifications.filter((n) => matchesTab(n, 'reply')),
       atMe: allNotifications.filter((n) => matchesTab(n, 'atMe')),
-      message: allNotifications.filter((n) => matchesTab(n, 'message')),
+      message: combineMessageConversations(
+        allNotifications.filter((n) => matchesTab(n, 'message')),
+        cachedConversations.filter((n) => !isUserBlocked(n.actorUsername)),
+      ),
     }),
-    [allNotifications],
+    [allNotifications, cachedConversations, isUserBlocked],
   );
 
   const loadedUnreadByTab = useMemo<Record<NotificationTabCategory, number>>(
@@ -301,8 +334,7 @@ export default function NotificationsScreen() {
         const tabUnread = tabUnreadCounts[tab.key];
         const olderUnreadCount = Math.max(0, tabUnread - loadedUnreadByTab[tab.key]);
         const tabLabel = tabUnread > 0 ? `${tab.label} (${tabUnread})` : tab.label;
-        // NodeSeek 私信列表接口不分页（始终返回全部最近会话），且单栏不足一页时无需触发上拉加载下一页
-        const canPaginateTab = tab.key !== 'message' && items.length >= 15;
+        const tabFailed = Boolean(error) || Boolean(data?.pages[0]?.failedTabs?.includes(tab.key));
 
         return (
           <Tabs.Tab key={tab.key} name={tab.key} label={tabLabel}>
@@ -319,40 +351,63 @@ export default function NotificationsScreen() {
               ]}
               refreshControl={refreshControl}
               ListHeaderComponent={
-                olderUnreadCount > 0 ? (
-                  <View
-                    style={[
-                      styles.olderUnreadBanner,
-                      {
-                        backgroundColor: `${colors.brand}14`,
-                        borderColor: `${colors.brand}35`,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="mail-unread-outline" size={16} color={colors.brand} />
-                    <Text
-                      style={[typography.metadata, styles.olderUnreadText, { color: colors.textPrimary }]}
-                    >
-                      还有 {olderUnreadCount} 条较早的未读{tab.label}在历史页
-                    </Text>
+                <>
+                  {tab.key === 'message' && messageCache.error ? (
+                    <View style={[styles.olderUnreadBanner, { borderColor: colors.alert }]}>
+                      <Text style={[typography.metadata, { color: colors.alert }]}>
+                        本地私信列表缓存读取失败，服务器最近会话不受影响
+                      </Text>
+                    </View>
+                  ) : null}
+                  {tabFailed && items.length > 0 ? (
                     <Pressable
-                      hitSlop={8}
-                      disabled={markAllMutation.isPending}
-                      onPress={() => handleMarkAllRead(tab.key)}
-                      style={({ pressed }) => [
-                        styles.olderUnreadBtn,
+                      onPress={() => void handleRefresh()}
+                      style={[styles.olderUnreadBanner, { borderColor: colors.alert }]}
+                    >
+                      <Text style={[typography.metadata, { color: colors.alert }]}>
+                        本栏刷新失败，当前显示的是已有数据 · 点击重试
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {olderUnreadCount > 0 && !tabFailed ? (
+                    <View
+                      style={[
+                        styles.olderUnreadBanner,
                         {
-                          backgroundColor: colors.brand,
-                          opacity: pressed || markAllMutation.isPending ? 0.7 : 1,
+                          backgroundColor: `${colors.brand}14`,
+                          borderColor: `${colors.brand}35`,
                         },
                       ]}
                     >
-                      <Text style={styles.olderUnreadBtnText} allowFontScaling={false}>
-                        本栏已读
+                      <Ionicons name="mail-unread-outline" size={16} color={colors.brand} />
+                      <Text
+                        style={[
+                          typography.metadata,
+                          styles.olderUnreadText,
+                          { color: colors.textPrimary },
+                        ]}
+                      >
+                        还有 {olderUnreadCount} 条未读{tab.label}未显示在列表中
                       </Text>
-                    </Pressable>
-                  </View>
-                ) : undefined
+                      <Pressable
+                        hitSlop={8}
+                        disabled={markAllMutation.isPending}
+                        onPress={() => handleMarkAllRead(tab.key)}
+                        style={({ pressed }) => [
+                          styles.olderUnreadBtn,
+                          {
+                            backgroundColor: colors.brand,
+                            opacity: pressed || markAllMutation.isPending ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Text style={styles.olderUnreadBtnText} allowFontScaling={false}>
+                          本栏已读
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </>
               }
               renderItem={({ item }) => (
                 <NotificationRow
@@ -362,27 +417,16 @@ export default function NotificationsScreen() {
                   selected={isTopicSelected(selectedTopicId, item.topicId)}
                 />
               )}
-              onEndReached={() => {
-                if (
-                  canPaginateTab &&
-                  hasNextPage &&
-                  !isFetchingNextPage &&
-                  !isRefetching &&
-                  !isLoading &&
-                  !error
-                ) {
-                  void fetchNextPage({ cancelRefetch: false });
-                }
-              }}
-              onEndReachedThreshold={0.4}
               ListEmptyComponent={
                 (!hasVisited || isLoading) && !data ? (
                   <EmptyState loading title="正在加载提醒..." />
-                ) : error && allNotifications.length === 0 ? (
+                ) : tabFailed ? (
                   <EmptyState
                     icon="cloud-offline-outline"
-                    title="加载提醒失败"
-                    description={error instanceof Error ? error.message : '请稍后重试'}
+                    title={`加载${tab.label}失败`}
+                    description={
+                      error instanceof Error ? error.message : '请检查网络或登录状态后重试'
+                    }
                     actionLabel="重试"
                     onAction={() => void handleRefresh()}
                   />
@@ -396,10 +440,14 @@ export default function NotificationsScreen() {
               }
               ListFooterComponent={
                 <ListFooter
-                  isLoadingMore={canPaginateTab && isFetchingNextPage}
-                  hasMore={canPaginateTab && Boolean(hasNextPage)}
-                  hasItems={items.length > 0}
-                  endLabel="已加载全部提醒"
+                  isLoadingMore={false}
+                  hasMore={false}
+                  hasItems={items.length > 0 && !tabFailed}
+                  endLabel={
+                    tab.key === 'message' && items.some((item) => item.isCachedConversation)
+                      ? '包含本地缓存会话'
+                      : '仅显示接口返回的最近消息'
+                  }
                 />
               }
             />

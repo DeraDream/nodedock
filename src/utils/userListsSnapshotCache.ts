@@ -246,7 +246,7 @@ export function trimNotificationItemForSnapshot(raw: unknown): NotificationItem 
   const actorAvatar = optionalNonEmptyString(candidate.actorAvatar);
   const topicId = optionalPositiveSafeInt(candidate.topicId);
   const topicTitle = optionalNonEmptyString(candidate.topicTitle);
-  const floor = optionalPositiveSafeInt(candidate.floor);
+  const floor = candidate.floor === 0 ? 0 : optionalPositiveSafeInt(candidate.floor);
   const isUnread = typeof candidate.isUnread === 'boolean' ? candidate.isUnread : undefined;
   const tab =
     typeof candidate.tab === 'string' &&
