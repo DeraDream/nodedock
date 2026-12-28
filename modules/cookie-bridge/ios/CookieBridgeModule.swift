@@ -4646,9 +4646,9 @@ final class NSLaunchAuroraWindowManager {
   private var safetyWorkItem: DispatchWorkItem?
 
   /// 舒缓从容的 Apple 原生节奏：每次「粒子拨开 -> 弹性跳出 -> 从容停留 -> 缩回闭合呼吸」完整独立演绎
-  private let minimumDisplayDuration: TimeInterval = 6.20
-  /// 安全兜底上限：即使 JS 未主动通知，也绝不卡住首屏
-  private let maximumSafetyDuration: TimeInterval = 7.00
+  private let minimumDisplayDuration: TimeInterval = 3.54
+  /// 包含 0.46 秒淡出，动画最长约 4 秒。
+  private let maximumSafetyDuration: TimeInterval = 3.54
 
   private init() {}
 
@@ -4666,8 +4666,8 @@ final class NSLaunchAuroraWindowManager {
   func replayForPreview() {
     tearDownImmediate()
     dismissRequested = false
-    presentOverlay(autoDismissAfter: 6.65)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 6.20) { [weak self] in
+    presentOverlay(autoDismissAfter: 3.54)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.54) { [weak self] in
       self?.requestDismissWhenReady()
     }
   }

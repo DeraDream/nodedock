@@ -12,6 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { LiveSvgImage } from '@/components/rich-content/LiveSvgImage';
 import {
   NativeMediaContextMenu,
   runNativeMediaAction,
@@ -30,14 +31,12 @@ import {
   isAnsiTerminalImageUrl,
   stripAnsiControlSequences,
 } from '@/utils/ansiTerminal';
-import { canNativeRasterizeSvg, canNativeRenderAnsiTerminal } from '@/utils/cookieBridge';
+import { canNativeRenderAnsiTerminal } from '@/utils/cookieBridge';
 import { openExternalUrl } from '@/utils/externalLink';
 import { showActionMenu } from '@/utils/moderationActions';
 import {
   buildNodeSeekImageSource,
-  ensureRasterizedSvgUri,
   ensureRenderedAnsiTerminalUri,
-  getCachedRasterizedSvg,
   getCachedRenderedAnsiTerminal,
   isNodeSeekStickerUrl,
   isSvgImageUrl,
@@ -87,13 +86,10 @@ export function BlockImage({
   const isAnsiTerminal = !isSticker && isAnsiTerminalImageUrl(uri);
   const isSvg = !isSticker && !isAnsiTerminal && isSvgImageUrl(uri);
   const useNativeAnsiRender = isAnsiTerminal && canNativeRenderAnsiTerminal();
-  const useNativeSvgRaster = isSvg && canNativeRasterizeSvg();
-  const initialAnsiHit = useNativeAnsiRender ? getCachedRenderedAnsiTerminal(uri) : undefined;
-  const initialSvgHit = useNativeSvgRaster ? getCachedRasterizedSvg(uri) : undefined;
-  const initialNativeHit = initialAnsiHit ?? initialSvgHit;
+  const useLiveSvg = isSvg && Platform.OS !== 'web';
+  const initialNativeHit = useNativeAnsiRender ? getCachedRenderedAnsiTerminal(uri) : undefined;
 
   const [overrideUri, setOverrideUri] = useState<string | null>(initialNativeHit?.uri ?? null);
-  const [svgRasterFallback, setSvgRasterFallback] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -104,13 +100,8 @@ export function BlockImage({
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
-    const hit = useNativeAnsiRender
-      ? getCachedRenderedAnsiTerminal(uri)
-      : useNativeSvgRaster
-        ? getCachedRasterizedSvg(uri)
-        : undefined;
+    const hit = useNativeAnsiRender ? getCachedRenderedAnsiTerminal(uri) : undefined;
     setOverrideUri(hit?.uri ?? null);
-    setSvgRasterFallback(false);
     setRecovering(false);
     setFailed(false);
     setLoaded(false);
@@ -123,10 +114,7 @@ export function BlockImage({
       onMeasure(uri, { width: hit.width, height: hit.height });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uri, cookieVersion, useNativeAnsiRender, useNativeSvgRaster]);
-
-  const shouldLoadImage =
-    isSticker || isAnsiTerminal || (contentImageMode !== 'none' && (autoLoadAllowed || forceLoad));
+  }, [uri, cookieVersion, useNativeAnsiRender]);
 
   useEffect(() => {
     if (!useNativeAnsiRender || overrideUri || failed) {
@@ -148,27 +136,6 @@ export function BlockImage({
       cancelled = true;
     };
   }, [useNativeAnsiRender, overrideUri, failed, uri, retryCount, onMeasure]);
-
-  useEffect(() => {
-    if (!useNativeSvgRaster || !shouldLoadImage || overrideUri || svgRasterFallback) {
-      return;
-    }
-    let cancelled = false;
-    void ensureRasterizedSvgUri(uri).then((res) => {
-      if (cancelled) return;
-      if (res && res.uri) {
-        setOverrideUri(res.uri);
-        if (res.width > 0 && res.height > 0) {
-          onMeasure(uri, { width: res.width, height: res.height });
-        }
-      } else {
-        setSvgRasterFallback(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [useNativeSvgRaster, shouldLoadImage, overrideUri, svgRasterFallback, uri, retryCount, onMeasure]);
 
   const handleLoad = (event: ImageLoadEventData) => {
     setLoaded(true);
@@ -217,7 +184,6 @@ export function BlockImage({
           onPress={() => {
             void Haptics.selectionAsync();
             setOverrideUri(null);
-            setSvgRasterFallback(false);
             setRecovering(false);
             setFailed(false);
             setRetryCount((n) => n + 1);
@@ -345,22 +311,6 @@ export function BlockImage({
     );
   }
 
-  if (useNativeSvgRaster && !overrideUri && !svgRasterFallback) {
-    return (
-      <View
-        style={[
-          styles.svgLoadingBox,
-          {
-            backgroundColor: colors.surface2,
-            borderColor: colors.divider,
-          },
-        ]}
-      >
-        <ActivityIndicator size="small" color={colors.textSecondary} />
-      </View>
-    );
-  }
-
   const effectiveSize = cachedSize ?? initialNativeHit;
   const fullWidthReport = preferFullWidth || isReportStyleImageUrl(uri, isSvg, isAnsiTerminal);
 
@@ -484,15 +434,28 @@ export function BlockImage({
           { opacity: pressed ? 0.92 : 1 },
         ]}
       >
-        <Image
-          key={retryCount}
-          source={source}
-          style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
-          contentFit="contain"
-          transition={180}
-          onLoad={handleLoad}
-          onError={handleError}
-        />
+        {useLiveSvg ? (
+          <LiveSvgImage
+            key={retryCount}
+            uri={uri}
+            style={{ width: '100%', height: '100%' }}
+            onMeasure={(imageUri, size) => {
+              setLoaded(true);
+              if (cachedSize?.width !== size.width || cachedSize.height !== size.height) onMeasure(imageUri, size);
+            }}
+            onError={() => setFailed(true)}
+          />
+        ) : (
+          <Image
+            key={retryCount}
+            source={source}
+            style={{ width: innerWidth, maxWidth: '100%', height: innerHeight }}
+            contentFit="contain"
+            transition={180}
+            onLoad={handleLoad}
+            onError={handleError}
+          />
+        )}
       </Pressable>
     </NativeMediaContextMenu>
   );

@@ -376,12 +376,12 @@ export default function SearchScreen() {
           keyboardShouldPersistTaps="handled"
           refreshControl={discoveryPullRefresh.refreshControl}
         >
-          {/* 1. 最近搜索（优先置顶，横向单行滚动，避免挤占下方空间） */}
+          {/* 1. 最近搜索 */}
           {history.length > 0 ? (
             <View style={styles.section}>
               <View style={[styles.sectionHeaderRow, styles.sectionHeaderPadding]}>
                 <View style={styles.sectionTitleGroup}>
-                  <Ionicons name="time-outline" size={13} color={colors.textSecondary} />
+                  <Ionicons name="time-outline" size={15} color={colors.textSecondary} />
                   <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
                     最近搜索
                   </Text>
@@ -396,15 +396,7 @@ export default function SearchScreen() {
                   <Text style={[typography.metadata, { color: colors.textTertiary }]}>清空</Text>
                 </Pressable>
               </View>
-              <ScrollView
-                horizontal
-                nestedScrollEnabled
-                showsHorizontalScrollIndicator={false}
-                contentInsetAdjustmentBehavior="never"
-                automaticallyAdjustContentInsets={false}
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={styles.historyScrollContent}
-              >
+              <View style={styles.historyWrap}>
                 {history.map((term) => (
                   <Pressable
                     key={term}
@@ -425,7 +417,7 @@ export default function SearchScreen() {
                     </Text>
                   </Pressable>
                 ))}
-              </ScrollView>
+              </View>
             </View>
           ) : null}
 
@@ -433,7 +425,7 @@ export default function SearchScreen() {
           <View style={[styles.section, styles.sectionHorizontalPadding]}>
             <View style={styles.sectionHeaderRow}>
               <View style={styles.sectionTitleGroup}>
-                <Ionicons name="grid-outline" size={13} color={colors.link} />
+                <Ionicons name="grid-outline" size={15} color={colors.link} />
                 <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>热门节点</Text>
               </View>
               <Pressable
@@ -501,7 +493,7 @@ export default function SearchScreen() {
             <View style={styles.sectionHeaderRow}>
               <View style={styles.hotHeaderLeft}>
                 <View style={styles.sectionTitleGroup}>
-                  <Ionicons name="flame" size={13} color={colors.brand} />
+                  <Ionicons name="flame" size={15} color={colors.brand} />
                   <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
                     社区热榜
                   </Text>
@@ -906,16 +898,18 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   sectionTitle: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
-    lineHeight: 16,
+    lineHeight: 19,
   },
   sectionActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
   },
-  historyScrollContent: {
+  historyWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: spacing.lg,
     gap: 6,
   },
@@ -959,8 +953,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chipText: {
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 13.5,
+    lineHeight: 18,
   },
   inlineLoading: {
     paddingVertical: spacing.sm,
@@ -985,19 +979,19 @@ const styles = StyleSheet.create({
   },
   hotRank: {
     width: 16,
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: '700',
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
   hotTopicTitle: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 14.5,
     fontWeight: '400',
-    lineHeight: 18,
+    lineHeight: 19,
   },
   hotReplies: {
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontVariant: ['tabular-nums'],
     minWidth: 22,
     textAlign: 'right',
@@ -1026,8 +1020,8 @@ const styles = StyleSheet.create({
     shadowRadius: 1.5,
   },
   hotKindText: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 15,
   },
   hotKindTextActive: {
     fontWeight: '600',
@@ -1039,8 +1033,8 @@ const styles = StyleSheet.create({
     maxWidth: 46,
   },
   hotNodeBadgeText: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
   },
   hotMoreFooter: {
     flexDirection: 'row',
@@ -1050,7 +1044,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8.5,
   },
   hotMoreText: {
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: '500',
   },
   memberShortcut: {

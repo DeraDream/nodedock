@@ -29,6 +29,7 @@ import {
   type SwipeDirection,
 } from 'react-native-zoom-toolkit';
 
+import { LiveSvgImage } from '@/components/rich-content/LiveSvgImage';
 import {
   detectQRCodeInMedia,
   NativeMediaContextMenu,
@@ -38,13 +39,11 @@ import { imageSizeCache, type ImageSize } from '@/components/rich-content/types'
 import { detectMediaKind } from '@/services/imageSaving';
 import { radius, spacing } from '@/theme/tokens';
 import { isAnsiTerminalImageUrl } from '@/utils/ansiTerminal';
-import { canNativeRasterizeSvg, canNativeRenderAnsiTerminal } from '@/utils/cookieBridge';
+import { canNativeRenderAnsiTerminal } from '@/utils/cookieBridge';
 import { showActionMenu } from '@/utils/moderationActions';
 import {
   buildNodeSeekImageSource,
-  ensureRasterizedSvgUri,
   ensureRenderedAnsiTerminalUri,
-  getCachedRasterizedSvg,
   getCachedRenderedAnsiTerminal,
   isSvgImageUrl,
   useNodeSeekCookieVersion,
@@ -84,11 +83,10 @@ export function ImageGalleryModal({
   const visible = initialIndex !== null && uris.length > 0;
   const activeUri = visible ? (uris[activeIndex] ?? null) : null;
 
-  // 预热画廊中尚未打开过的标签页 ANSI 终端报告与 SVG 报告（支持跨分栏左右翻页查看全部报告图）
+  // 预热画廊中尚未打开过的 ANSI 终端报告。
   useEffect(() => {
     if (!visible) return;
     let cancelled = false;
-    const canSvg = canNativeRasterizeSvg();
     const canAnsi = canNativeRenderAnsiTerminal();
     for (const u of uris) {
       if (canAnsi && isAnsiTerminalImageUrl(u) && !getCachedRenderedAnsiTerminal(u)) {
@@ -100,15 +98,6 @@ export function ImageGalleryModal({
           setSvgRasterTick((n) => n + 1);
         });
         continue;
-      }
-      if (canSvg && isSvgImageUrl(u) && !getCachedRasterizedSvg(u)) {
-        void ensureRasterizedSvgUri(u).then((res) => {
-          if (cancelled || !res) return;
-          if (res.width > 0 && res.height > 0) {
-            onMeasureImage(u, { width: res.width, height: res.height });
-          }
-          setSvgRasterTick((n) => n + 1);
-        });
       }
     }
     return () => {
@@ -191,18 +180,22 @@ export function ImageGalleryModal({
           }}
           style={{ width: size.width, height: size.height }}
         >
-          <Image
-            source={buildNodeSeekImageSource(uri)}
-            style={{ width: size.width, height: size.height }}
-            contentFit="contain"
-            transition={150}
-            onLoad={(e) => {
-              const { width, height } = e.source;
-              if (width > 0 && height > 0) {
-                onMeasureImage(uri, { width, height });
-              }
-            }}
-          />
+          {isSvgImageUrl(uri) && Platform.OS !== 'web' ? (
+            <LiveSvgImage uri={uri} style={{ width: size.width, height: size.height }} onMeasure={onMeasureImage} />
+          ) : (
+            <Image
+              source={buildNodeSeekImageSource(uri)}
+              style={{ width: size.width, height: size.height }}
+              contentFit="contain"
+              transition={150}
+              onLoad={(e) => {
+                const { width, height } = e.source;
+                if (width > 0 && height > 0) {
+                  onMeasureImage(uri, { width, height });
+                }
+              }}
+            />
+          )}
         </NativeMediaContextMenu>
       );
     },
