@@ -1,4 +1,5 @@
 import type { Reply } from '@/api';
+import { projectExpandedReplyTrees } from '@/components/topic-detail/useStableReplyTrees';
 import { buildReplyThreadRows } from '@/utils/replyThreading';
 import {
   createStableReplyTrees,
@@ -23,6 +24,18 @@ function tree(...replies: Reply[]): ReplyTreeSnapshot {
 function ids(trees: ReplyTreeSnapshot[]) {
   return trees.map((item) => item.replies.map((item) => item.id));
 }
+
+describe('自动合并树状回复', () => {
+  it('直接显示后续加载的子回复，同时保留用户手动折叠', () => {
+    const root = reply(1);
+    const child = reply(2, '@user1 #1 hello');
+    const initial = prepareReplyTrees([root]).source;
+    const updated = prepareReplyTrees([root, child]).source;
+    expect(projectExpandedReplyTrees(initial, undefined, new Set()).map((row) => row.floor)).toEqual([1]);
+    expect(projectExpandedReplyTrees(updated, undefined, new Set()).map((row) => row.floor)).toEqual([1, 2]);
+    expect(projectExpandedReplyTrees(updated, undefined, new Set([1])).map((row) => row.floor)).toEqual([1]);
+  });
+});
 
 describe('树状置顶楼层', () => {
   it('原楼层加载前后都保留楼主置顶，折叠父楼不影响顶部副本', () => {

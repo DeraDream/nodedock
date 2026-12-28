@@ -1,9 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { Directory, File, Paths } from 'expo-file-system';
+import { Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 
 import { clearHomeSnapshot } from '@/utils/homeSnapshotCache';
 import { clearUserListsSnapshot } from '@/utils/userListsSnapshotCache';
+import { inspectNativeCacheDirectory } from '../../modules/cookie-bridge';
 
 export interface StorageBreakdown {
   /** expo-image / SDWebImage / Glide 等图片磁盘缓存（字节） */
@@ -44,37 +45,36 @@ function isProtectedCacheEntry(name: string): boolean {
   );
 }
 
-function getEntrySize(entry: Directory | File): number {
-  try {
-    if (entry instanceof File) {
-      return entry.size ?? 0;
-    }
-    if (typeof entry.size === 'number' && entry.size >= 0) {
-      return entry.size;
-    }
-    let total = 0;
-    for (const child of entry.list()) {
-      total += getEntrySize(child);
-    }
-    return total;
-  } catch {
-    return 0;
-  }
-}
+const ESTIMATE_BATCH_SIZE = 500;
+const ESTIMATE_MAX_VALUES = 100_000;
 
-function estimateQueryCache(queryClient?: QueryClient): { bytes: number; count: number } {
-  if (!queryClient) {
-    return { bytes: 0, count: 0 };
-  }
+/** Approximate in-memory JSON size incrementally; large or cyclic values cannot block navigation. */
+export async function estimateQueryCache(queryClient?: QueryClient): Promise<{ bytes: number; count: number }> {
+  if (!queryClient) return { bytes: 0, count: 0 };
   const queries = queryClient.getQueryCache().getAll();
+  const seen = new WeakSet<object>();
+  function* visit(value: unknown): Generator<number> {
+    if (typeof value === 'string') { yield (value.length + 2) * 2; return; }
+    if (typeof value === 'number' || typeof value === 'boolean') { yield String(value).length * 2; return; }
+    if (value === null) { yield 8; return; }
+    if (typeof value !== 'object' || seen.has(value)) { yield 0; return; }
+    seen.add(value);
+    yield 4;
+    for (const key in value) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+      yield Array.isArray(value) ? 2 : (key.length + 4) * 2;
+      try { yield* visit((value as Record<string, unknown>)[key]); } catch { /* Ignore inaccessible values. */ }
+    }
+  }
   let bytes = 0;
+  let visited = 0;
   for (const query of queries) {
-    if (query.state.data !== undefined) {
-      try {
-        bytes += JSON.stringify(query.state.data).length * 2;
-      } catch {
-        // Ignore non-serializable payloads
-      }
+    const iterator = visit(query.state.data);
+    for (const amount of iterator) {
+      bytes += amount;
+      visited += 1;
+      if (visited >= ESTIMATE_MAX_VALUES) return { bytes, count: queries.length };
+      if (visited % ESTIMATE_BATCH_SIZE === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
   return { bytes, count: queries.length };
@@ -97,36 +97,14 @@ export function formatBytes(bytes: number): string {
   return `${value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2)} ${units[unitIndex]}`;
 }
 
-export function inspectAppStorage(queryClient?: QueryClient): StorageBreakdown {
-  let imageCacheBytes = 0;
-  let otherCacheBytes = 0;
-
-  try {
-    const cacheDir = Paths.cache;
-    if (cacheDir.exists) {
-      const entries = cacheDir.list();
-      for (const entry of entries) {
-        if (isProtectedCacheEntry(entry.name)) {
-          continue;
-        }
-        const size = getEntrySize(entry);
-        if (isImageCacheEntry(entry.name)) {
-          imageCacheBytes += size;
-        } else {
-          otherCacheBytes += size;
-        }
-      }
-    }
-  } catch {
-    // Fallback if cache directory cannot be enumerated
-    try {
-      otherCacheBytes = Paths.cache.size ?? 0;
-    } catch {
-      otherCacheBytes = 0;
-    }
-  }
-
-  const { bytes: queryCacheBytes, count: queryCacheCount } = estimateQueryCache(queryClient);
+export async function inspectAppStorage(queryClient?: QueryClient): Promise<StorageBreakdown | null> {
+  const [disk, query] = await Promise.all([
+    inspectNativeCacheDirectory(),
+    estimateQueryCache(queryClient),
+  ]);
+  if (!disk) return null;
+  const { imageCacheBytes, otherCacheBytes } = disk;
+  const { bytes: queryCacheBytes, count: queryCacheCount } = query;
   const clearableBytes = imageCacheBytes + otherCacheBytes + queryCacheBytes;
 
   return {

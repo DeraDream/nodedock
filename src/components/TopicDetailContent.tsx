@@ -663,22 +663,11 @@ export function TopicDetailContent({
   }, [opOnly, opUsername, replies]);
 
   const stableTrees = useStableReplyTrees({
-    scope: `${accountKey}:${topicId}:${anchorPage}:${firstLoadedPage}`,
     enabled: effectiveDisplayMode === 'thread',
     replies,
     opUsername,
     collapsedIds: collapsedThreadIds,
   });
-
-  const revealPendingTree = stableTrees.revealTree;
-  const revealThreadFloor = stableTrees.revealFloor;
-  const handleShowPendingThread = useCallback(
-    (rootId: number) => {
-      const ids = new Set(revealPendingTree(rootId));
-      setCollapsedThreadIds((previous) => new Set([...previous].filter((id) => !ids.has(id))));
-    },
-    [revealPendingTree],
-  );
 
   const displayRows = useMemo<DisplayRow[]>(() => {
     const usedKeys = new Set<string>();
@@ -719,7 +708,6 @@ export function TopicDetailContent({
       viewMode,
       highlightedReplyId,
       collapsedThreadIds,
-      pendingTrees: stableTrees.pending,
       currentUsername: webSession?.username,
     }),
     [
@@ -728,7 +716,6 @@ export function TopicDetailContent({
       viewMode,
       highlightedReplyId,
       collapsedThreadIds,
-      stableTrees.pending,
       webSession?.username,
     ],
   );
@@ -764,11 +751,10 @@ export function TopicDetailContent({
   const [replyViewportHeight, setReplyViewportHeight] = useState(0);
   const jumpTopOffset = replyViewportHeight > 0 ? Math.round(replyViewportHeight * 0.36) : 12;
   const prepareFloorJump = useCallback((floor: number) => {
-    revealThreadFloor(floor);
     if (replies.some((reply) => reply.floor === floor) && !displayRows.some((row) => row.floor === floor)) {
       setCollapsedThreadIds(new Set());
     }
-  }, [displayRows, replies, revealThreadFloor]);
+  }, [displayRows, replies]);
   const {
     requestJumpToFloor,
     handlePromptJumpToFloor,
@@ -845,10 +831,6 @@ export function TopicDetailContent({
     }
     listRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [cancelJump, isTopicPreview, opOnly, reverseReplies, toggleOpOnly, topic?.totalPages]);
-
-  useEffect(() => {
-    if (!activeJump) revealThreadFloor(null);
-  }, [activeJump, revealThreadFloor]);
 
   const { capped: opOnlyCapped, loadMore: loadMoreOpOnly } = useOpOnlyAutoLoad({
     topicId,
@@ -931,14 +913,21 @@ export function TopicDetailContent({
     requestJumpToFloor,
     onViewableItemsChanged: reverseReplies ? () => {} : handleViewableItemsChanged,
   });
+  const notifiedNewRepliesRef = useRef<string | null>(null);
+  const newReplyCount = reading.newReplies?.count;
+  useEffect(() => {
+    const key = `${accountKey}:${topicId}`;
+    if (!newReplyCount || notifiedNewRepliesRef.current === key) return;
+    notifiedNewRepliesRef.current = key;
+    toastInfo(`有 ${newReplyCount} 条新回复`);
+  }, [accountKey, topicId, newReplyCount]);
+
   const trackReadingVisibility = reading.onViewableItemsChanged;
-  const trackTreeVisibility = stableTrees.onViewableItemsChanged;
   const handleReplyViewability = useCallback(
     (info: OnViewableItemsChangedInfo<DisplayRow>) => {
       trackReadingVisibility(info);
-      trackTreeVisibility(info);
     },
-    [trackReadingVisibility, trackTreeVisibility],
+    [trackReadingVisibility],
   );
 
   const listExtra = useMemo(
@@ -1460,16 +1449,6 @@ export function TopicDetailContent({
                     Boolean(item.reply.isChickenLegged) || chickenLeggedReplySet.has(item.reply.id)
                   }
                   threadRow={item.threadRow}
-                  pendingReplyCount={
-                    item.threadRow?.isTreeEnd && item.threadRootId !== undefined
-                      ? (stableTrees.pending.get(item.threadRootId) ?? 0)
-                      : 0
-                  }
-                  onShowPendingReplies={
-                    item.threadRootId === undefined
-                      ? undefined
-                      : () => handleShowPendingThread(item.threadRootId!)
-                  }
                   onToggleThreadCollapse={handleToggleThreadCollapse}
                   isHighlighted={highlightedReplyId === item.reply.id}
                   onReplyToUser={handleReplyToUser}

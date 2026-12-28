@@ -60,6 +60,7 @@ export interface NativeSeekMailState {
 }
 
 interface CookieBridgeNativeModule {
+  inspectCacheDirectory?(): Promise<{ imageCacheBytes: number; otherCacheBytes: number } | null>;
   openTelegramUniversalLink?(url: string): Promise<boolean>;
   syncWebViewCookiesToNative(domain: string): Promise<number>;
   syncNativeCookiesToWebView(domain: string): Promise<number>;
@@ -135,6 +136,14 @@ const nativeModule =
 
 export async function openTelegramUniversalLink(url: string): Promise<boolean> {
   return nativeModule?.openTelegramUniversalLink?.(url) ?? false;
+}
+
+export async function inspectNativeCacheDirectory(): Promise<{ imageCacheBytes: number; otherCacheBytes: number } | null> {
+  try {
+    return (await nativeModule?.inspectCacheDirectory?.()) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function syncWebViewCookies(domain = 'nodeseek.com'): Promise<number> {

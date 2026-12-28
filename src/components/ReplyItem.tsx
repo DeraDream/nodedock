@@ -33,8 +33,6 @@ interface ReplyItemProps {
   isUpvoted?: boolean;
   isChickenLegged?: boolean;
   threadRow?: ReplyThreadRow;
-  pendingReplyCount?: number;
-  onShowPendingReplies?: () => void;
   onToggleThreadCollapse?: (replyId: number) => void;
   isHighlighted?: boolean;
   onReplyToUser?: (username: string, floor?: number) => void;
@@ -86,8 +84,6 @@ function ReplyItemBody({
   isUpvoted = false,
   isChickenLegged = false,
   threadRow,
-  pendingReplyCount = 0,
-  onShowPendingReplies,
   onToggleThreadCollapse,
   isHighlighted = false,
   onReplyToUser,
@@ -127,12 +123,9 @@ function ReplyItemBody({
   const avatarLeft = THREAD_GEOMETRY.avatarLeadingX(depth);
   const ownSpineX = THREAD_GEOMETRY.avatarCenterX(depth);
   const rowTopPad = depth > 0 ? spacing.xs : spacing.md;
-  const showPending = Boolean(
-    threadRow?.isTreeEnd && pendingReplyCount > 0 && onShowPendingReplies,
-  );
   // 操作文字在菜单行内居中，扣掉行内留白后与顶部用户名对齐。
   const actionInset = Math.max(2, (ACTION_ROW_HEIGHT - typography.metadata.lineHeight) / 2);
-  const rowBottomPad = !isTreeEnd ? 3 : showPending ? spacing.lg : spacing.md - actionInset;
+  const rowBottomPad = !isTreeEnd ? 3 : spacing.md - actionInset;
   const avatarMidY = rowTopPad + avatarSize / 2;
   const avatarBottom = rowTopPad + avatarSize;
   const toggleCenterFromBottom = rowBottomPad + (threadRow?.isCollapsed ? 14 : 15);
@@ -434,20 +427,6 @@ function ReplyItemBody({
         ) : null}
       </View>
 
-      {showPending ? (
-        <Pressable
-          hitSlop={4}
-          accessibilityRole="button"
-          accessibilityLabel={`展开新增的 ${pendingReplyCount} 条回复`}
-          onPress={onShowPendingReplies}
-          style={styles.pendingThreadReplies}
-        >
-          <Text style={[styles.pendingThreadRepliesText, { color: colors.brand }]}>
-            新增 {pendingReplyCount} 条回复 · 点击展开
-          </Text>
-        </Pressable>
-      ) : null}
-
       {/* Reddit [-]/[+] collapse toggle sitting right over the spine gap */}
       {threadRow?.hasChildren ? (
         <Pressable
@@ -502,15 +481,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingVertical: 2,
-  },
-  pendingThreadReplies: {
-    position: 'absolute',
-    right: 14,
-    bottom: 0,
-  },
-  pendingThreadRepliesText: {
-    fontSize: 11,
-    lineHeight: 14,
   },
   threadRowRoot: {
     flexDirection: 'row',

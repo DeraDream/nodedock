@@ -1,8 +1,8 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
-import { router, Stack, useFocusEffect } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import { router, Stack } from 'expo-router';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,7 @@ import {
 
 import { SafeScreen } from '@/components/SafeScreen';
 import { NativeStorageScreen } from '@/components/settings/NativeStorageScreen';
+import { useStorageStats } from '@/components/settings/useStorageStats';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useAuth } from '@/store/AuthProvider';
 import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
@@ -29,8 +30,6 @@ import {
   clearOtherCache,
   clearQueryCache,
   formatBytes,
-  inspectAppStorage,
-  type StorageBreakdown,
 } from '@/utils/storageCache';
 import { toastSuccess } from '@/utils/toast';
 
@@ -54,25 +53,13 @@ function LegacyStorageScreen() {
   const { resetTabs } = useHomeTabs();
   const queryClient = useQueryClient();
 
-  const [breakdown, setBreakdown] = useState<StorageBreakdown>(() =>
-    inspectAppStorage(queryClient),
-  );
+  const { breakdown, status: statsStatus, reloadStats } = useStorageStats(queryClient);
   const [cleaning, setCleaning] = useState<CleaningTarget>(null);
   const [resettingApp, setResettingApp] = useState(false);
-
-  const reloadStats = useCallback(() => {
-    setBreakdown(inspectAppStorage(queryClient));
-  }, [queryClient]);
 
   const { refreshControl } = usePullToRefresh({
     onRefresh: reloadStats,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      reloadStats();
-    }, [reloadStats]),
-  );
 
   const segments = useMemo(() => {
     const total = breakdown.imageCacheBytes + breakdown.otherCacheBytes + breakdown.queryCacheBytes;
@@ -191,6 +178,7 @@ function LegacyStorageScreen() {
   };
 
   const canClearAll =
+    statsStatus === 'ready' &&
     (breakdown.clearableBytes > 0 || breakdown.queryCacheCount > 0) &&
     cleaning === null &&
     !resettingApp;
@@ -215,7 +203,7 @@ function LegacyStorageScreen() {
             <View style={{ gap: 2 }}>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>可清理缓存</Text>
               <Text style={[styles.heroBytes, { color: colors.textPrimary }]}>
-                {formatBytes(breakdown.clearableBytes)}
+                {statsStatus === 'loading' ? '正在计算…' : statsStatus === 'error' ? '统计失败' : formatBytes(breakdown.clearableBytes)}
               </Text>
             </View>
           </View>
@@ -251,7 +239,7 @@ function LegacyStorageScreen() {
                 <Text
                   style={[typography.metadata, { color: colors.textPrimary, fontWeight: '600' }]}
                 >
-                  {formatBytes(seg.bytes)}
+                  {statsStatus === 'ready' ? formatBytes(seg.bytes) : '—'}
                 </Text>
               </View>
             ))}
@@ -286,12 +274,18 @@ function LegacyStorageScreen() {
                     { color: canClearAll ? '#FFFFFF' : colors.textTertiary },
                   ]}
                 >
-                  {canClearAll ? '一键清理全部缓存' : '当前无需清理'}
+                  {statsStatus === 'loading' ? '正在计算缓存…' : statsStatus === 'error' ? '暂时无法统计缓存' : canClearAll ? '一键清理全部缓存' : '当前无需清理'}
                 </Text>
               </>
             )}
           </Pressable>
         </View>
+
+        {statsStatus === 'error' ? (
+          <Pressable accessibilityRole="button" onPress={() => void reloadStats()}>
+            <Text style={[typography.body, { color: colors.brand }]}>重新统计</Text>
+          </Pressable>
+        ) : null}
 
         {/* Detailed Breakdown List */}
         <Text
@@ -313,7 +307,7 @@ function LegacyStorageScreen() {
                 <Text
                   style={[typography.metadata, { color: colors.textPrimary, fontWeight: '600' }]}
                 >
-                  {formatBytes(breakdown.imageCacheBytes)}
+                  {statsStatus === 'ready' ? formatBytes(breakdown.imageCacheBytes) : '—'}
                 </Text>
               </View>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
@@ -321,7 +315,7 @@ function LegacyStorageScreen() {
               </Text>
             </View>
             <Pressable
-              disabled={cleaning !== null || breakdown.imageCacheBytes <= 0}
+              disabled={statsStatus !== 'ready' || cleaning !== null || breakdown.imageCacheBytes <= 0}
               onPress={() => void handleClearSingle('image')}
               style={({ pressed }) => [
                 styles.rowActionBtn,
@@ -360,7 +354,7 @@ function LegacyStorageScreen() {
                 <Text
                   style={[typography.metadata, { color: colors.textPrimary, fontWeight: '600' }]}
                 >
-                  {formatBytes(breakdown.otherCacheBytes)}
+                  {statsStatus === 'ready' ? formatBytes(breakdown.otherCacheBytes) : '—'}
                 </Text>
               </View>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
@@ -368,7 +362,7 @@ function LegacyStorageScreen() {
               </Text>
             </View>
             <Pressable
-              disabled={cleaning !== null || breakdown.otherCacheBytes <= 0}
+              disabled={statsStatus !== 'ready' || cleaning !== null || breakdown.otherCacheBytes <= 0}
               onPress={() => void handleClearSingle('other')}
               style={({ pressed }) => [
                 styles.rowActionBtn,
@@ -407,15 +401,15 @@ function LegacyStorageScreen() {
                 <Text
                   style={[typography.metadata, { color: colors.textPrimary, fontWeight: '600' }]}
                 >
-                  {formatBytes(breakdown.queryCacheBytes)}
+                  {statsStatus === 'ready' ? formatBytes(breakdown.queryCacheBytes) : '—'}
                 </Text>
               </View>
               <Text style={[typography.metadata, { color: colors.textSecondary }]}>
-                当前已缓存 {breakdown.queryCacheCount} 条主题与回复接口数据
+                {statsStatus === 'ready' ? `当前已缓存 ${breakdown.queryCacheCount} 条主题与回复接口数据` : '正在获取接口缓存信息'}
               </Text>
             </View>
             <Pressable
-              disabled={cleaning !== null || breakdown.queryCacheCount <= 0}
+              disabled={statsStatus !== 'ready' || cleaning !== null || breakdown.queryCacheCount <= 0}
               onPress={() => void handleClearSingle('query')}
               style={({ pressed }) => [
                 styles.rowActionBtn,

@@ -136,9 +136,16 @@ export function LegacySettingsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setCacheSizeLabel(formatBytes(inspectAppStorage(queryClient).clearableBytes));
+      let active = true;
+      setCacheSizeLabel('计算中...');
+      void inspectAppStorage(queryClient).then((stats) => {
+        if (active) setCacheSizeLabel(stats ? formatBytes(stats.clearableBytes) : '统计失败');
+      }).catch(() => {
+        if (active) setCacheSizeLabel('统计失败');
+      });
       setCurrentAppIcon(getCurrentAppIconAsset());
       void getBackgroundNotificationsEnabled().then(setBgNotifyEnabled);
+      return () => { active = false; };
     }, [queryClient]),
   );
 

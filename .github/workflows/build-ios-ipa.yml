@@ -40,6 +40,8 @@ jobs:
           app="$out/build/Build/Products/Release-iphoneos/NodeDock.app"
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
           test "$version" = "$(node -p "require('./app.json').expo.version")"
+          face_id_usage=$(/usr/libexec/PlistBuddy -c 'Print NSFaceIDUsageDescription' "$app/Info.plist")
+          test -n "$face_id_usage"
           ditto "$app" "$out/Payload/NodeDock.app"
           (cd "$out" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/NodeDock-$version-unsigned.ipa" Payload)
           rm -rf "$out"

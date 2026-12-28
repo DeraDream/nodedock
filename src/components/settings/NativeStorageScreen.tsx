@@ -19,11 +19,12 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
-import { router, Stack, useFocusEffect } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import { router, Stack } from 'expo-router';
+import React, { useMemo, useState } from 'react';
 import { Alert, StyleSheet, Text as RNText, View } from 'react-native';
 
 import { SafeScreen } from '@/components/SafeScreen';
+import { useStorageStats } from '@/components/settings/useStorageStats';
 import {
   getIosNativeFormScreenOptions,
   SettingsIcon,
@@ -46,8 +47,6 @@ import {
   clearOtherCache,
   clearQueryCache,
   formatBytes,
-  inspectAppStorage,
-  type StorageBreakdown,
 } from '@/utils/storageCache';
 import { toastSuccess } from '@/utils/toast';
 
@@ -64,22 +63,10 @@ export function NativeStorageScreen() {
   const { resetTabs } = useHomeTabs();
   const queryClient = useQueryClient();
 
-  const [breakdown, setBreakdown] = useState<StorageBreakdown>(() =>
-    inspectAppStorage(queryClient),
-  );
+  const { breakdown, status: statsStatus, reloadStats } = useStorageStats(queryClient);
   const [cleaning, setCleaning] = useState<CleaningTarget>(null);
   const [resettingApp, setResettingApp] = useState(false);
   const { imageCacheLimitMB } = useDevicePrefs();
-
-  const reloadStats = useCallback(() => {
-    setBreakdown(inspectAppStorage(queryClient));
-  }, [queryClient]);
-
-  useFocusEffect(
-    useCallback(() => {
-      reloadStats();
-    }, [reloadStats]),
-  );
 
   const segments = useMemo(() => {
     const total = breakdown.imageCacheBytes + breakdown.otherCacheBytes + breakdown.queryCacheBytes;
@@ -98,6 +85,7 @@ export function NativeStorageScreen() {
   }, [breakdown, colors.brand]);
 
   const canClearAll =
+    statsStatus === 'ready' &&
     (breakdown.clearableBytes > 0 || breakdown.queryCacheCount > 0) &&
     cleaning === null &&
     !resettingApp;
@@ -197,7 +185,7 @@ export function NativeStorageScreen() {
                 <View style={styles.barHeaderRow}>
                   <RNText style={[styles.barTitle, { color: colors.textPrimary }]}>NodeDock 缓存占用</RNText>
                   <RNText style={[styles.barBytes, { color: colors.textSecondary }]}>
-                    {formatBytes(breakdown.clearableBytes)}
+                    {statsStatus === 'loading' ? '正在计算…' : statsStatus === 'error' ? '统计失败' : formatBytes(breakdown.clearableBytes)}
                   </RNText>
                 </View>
 
@@ -222,7 +210,7 @@ export function NativeStorageScreen() {
                     <View key={seg.key} style={styles.legendItem}>
                       <View style={[styles.legendDot, { backgroundColor: seg.color }]} />
                       <RNText style={[styles.legendLabel, { color: colors.textSecondary }]}>
-                        {seg.label} {formatBytes(seg.bytes)}
+                        {seg.label} {statsStatus === 'ready' ? formatBytes(seg.bytes) : '—'}
                       </RNText>
                     </View>
                   ))}
@@ -249,14 +237,22 @@ export function NativeStorageScreen() {
                 >
                   {cleaning === 'all'
                     ? '正在清理缓存...'
-                    : canClearAll
-                      ? '一键清理全部缓存'
-                      : '当前无需清理'}
+                    : statsStatus === 'loading'
+                      ? '正在计算缓存…'
+                      : statsStatus === 'error'
+                        ? '暂时无法统计缓存'
+                        : canClearAll
+                          ? '一键清理全部缓存'
+                          : '当前无需清理'}
                 </Text>
                 <Spacer />
               </HStack>
             </Button>
           </Section>
+
+          {statsStatus === 'error' ? (
+            <Section><Button onPress={() => void reloadStats()}><Text>重新统计</Text></Button></Section>
+          ) : null}
 
           <Section
             title="图片缓存上限"
@@ -313,7 +309,7 @@ export function NativeStorageScreen() {
           >
             <Button
               onPress={() => void handleClearSingle('image')}
-              modifiers={[disabled(cleaning !== null || breakdown.imageCacheBytes <= 0)]}
+              modifiers={[disabled(statsStatus !== 'ready' || cleaning !== null || breakdown.imageCacheBytes <= 0)]}
             >
               <HStack spacing={12}>
                 <SettingsIconTitle
@@ -328,14 +324,14 @@ export function NativeStorageScreen() {
                     foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                   ]}
                 >
-                  {formatBytes(breakdown.imageCacheBytes)}
+                  {statsStatus === 'ready' ? formatBytes(breakdown.imageCacheBytes) : '—'}
                 </Text>
               </HStack>
             </Button>
 
             <Button
               onPress={() => void handleClearSingle('other')}
-              modifiers={[disabled(cleaning !== null || breakdown.otherCacheBytes <= 0)]}
+              modifiers={[disabled(statsStatus !== 'ready' || cleaning !== null || breakdown.otherCacheBytes <= 0)]}
             >
               <HStack spacing={12}>
                 <SettingsIconTitle
@@ -350,19 +346,19 @@ export function NativeStorageScreen() {
                     foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                   ]}
                 >
-                  {formatBytes(breakdown.otherCacheBytes)}
+                  {statsStatus === 'ready' ? formatBytes(breakdown.otherCacheBytes) : '—'}
                 </Text>
               </HStack>
             </Button>
 
             <Button
               onPress={() => void handleClearSingle('query')}
-              modifiers={[disabled(cleaning !== null || breakdown.queryCacheCount <= 0)]}
+              modifiers={[disabled(statsStatus !== 'ready' || cleaning !== null || breakdown.queryCacheCount <= 0)]}
             >
               <HStack spacing={12}>
                 <SettingsIconTitle
                   title="接口内存缓存"
-                  subtitle={`已缓存 ${breakdown.queryCacheCount} 条主题与回复接口数据`}
+                  subtitle={statsStatus === 'ready' ? `已缓存 ${breakdown.queryCacheCount} 条主题与回复接口数据` : '正在获取接口缓存信息'}
                   systemName="externaldrive.fill.badge.icloud"
                   color="green"
                 />
@@ -372,7 +368,7 @@ export function NativeStorageScreen() {
                     foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                   ]}
                 >
-                  {formatBytes(breakdown.queryCacheBytes)}
+                  {statsStatus === 'ready' ? formatBytes(breakdown.queryCacheBytes) : '—'}
                 </Text>
               </HStack>
             </Button>

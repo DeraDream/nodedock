@@ -23,6 +23,41 @@ public class CookieBridgeModule: Module {
       }
     }
 
+    AsyncFunction("inspectCacheDirectory") { (promise: Promise) in
+      let cacheDirectory = self.appContext?.config.cacheDirectory
+      DispatchQueue.global(qos: .utility).async {
+        guard let root = cacheDirectory,
+              let entries = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]) else {
+          promise.resolve(nil)
+          return
+        }
+        let imagePatterns = ["sdimagecache", "com.hackemist", "image_manager_disk_cache", "expo-image", "expoimage", "fresco"]
+        let protectedPrefixes = ["exponentasset-", "exponentexperiencedata", "com.apple."]
+        let protectedExtensions = [".ttf", ".otf", ".woff", ".woff2"]
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
+        func size(_ url: URL) -> Int64 {
+          guard let values = try? url.resourceValues(forKeys: keys), values.isSymbolicLink != true else { return 0 }
+          if values.isDirectory != true { return Int64(values.fileSize ?? 0) }
+          guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys), options: []) else { return 0 }
+          var total: Int64 = 0
+          for case let child as URL in enumerator {
+            guard let value = try? child.resourceValues(forKeys: keys), value.isSymbolicLink != true, value.isDirectory != true else { continue }
+            total += Int64(value.fileSize ?? 0)
+          }
+          return total
+        }
+        var image: Int64 = 0
+        var other: Int64 = 0
+        for entry in entries {
+          let name = entry.lastPathComponent.lowercased()
+          if protectedPrefixes.contains(where: { name.hasPrefix($0) }) || protectedExtensions.contains(where: { name.hasSuffix($0) }) { continue }
+          let bytes = size(entry)
+          if imagePatterns.contains(where: { name.contains($0) }) { image += bytes } else { other += bytes }
+        }
+        promise.resolve(["imageCacheBytes": image, "otherCacheBytes": other])
+      }
+    }
+
     // Use the associated app only. A normal open would silently launch Safari on failure.
     AsyncFunction("openTelegramUniversalLink") { (raw: String, promise: Promise) in
       guard let url = URL(string: raw), url.scheme == "https", url.host == "t.me",
@@ -2329,6 +2364,7 @@ final class NSAppPrivacyLockController: ObservableObject {
   @Published private(set) var isLocked: Bool = false
   @Published private(set) var isAppSwitcherBlurActive: Bool = false
   @Published private(set) var isEvaluatingBiometrics: Bool = false
+  @Published private(set) var unlockError: String? = nil
 
   private var didBootstrap: Bool = false
   private var shouldAutoPromptOnNextActive: Bool = false
@@ -2504,12 +2540,13 @@ final class NSAppPrivacyLockController: ObservableObject {
 
   func unlock() async {
     guard isLocked, !isEvaluatingBiometrics else { return }
+    unlockError = nil
     let ctx = LAContext()
     ctx.localizedFallbackTitle = "输入密码"
     var authErr: NSError?
     guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &authErr) else {
-      isLocked = false
-      isAppSwitcherBlurActive = false
+      // Authentication being unavailable must never unlock the app.
+      unlockError = "无法进行身份验证，请检查 iPhone 密码和面容 ID 设置后重试。"
       syncShieldWindow()
       return
     }
@@ -2518,7 +2555,7 @@ final class NSAppPrivacyLockController: ObservableObject {
     syncShieldWindow()
     let ok = (try? await ctx.evaluatePolicy(
       .deviceOwnerAuthentication,
-      localizedReason: "验证身份以解锁 ns2"
+      localizedReason: "验证身份以解锁 NodeDock"
     )) ?? false
     isEvaluatingBiometrics = false
 
@@ -2526,6 +2563,7 @@ final class NSAppPrivacyLockController: ObservableObject {
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
       isLocked = false
       isAppSwitcherBlurActive = false
+      unlockError = nil
     }
     syncShieldWindow()
   }
@@ -2551,7 +2589,7 @@ final class NSAppPrivacyLockController: ObservableObject {
     isEvaluatingBiometrics = true
     let ok = (try? await ctx.evaluatePolicy(
       .deviceOwnerAuthentication,
-      localizedReason: enabling ? "验证身份以开启 ns2 隐私锁" : "验证身份以关闭 ns2 隐私锁"
+      localizedReason: enabling ? "验证身份以开启 NodeDock 隐私锁" : "验证身份以关闭 NodeDock 隐私锁"
     )) ?? false
     isEvaluatingBiometrics = false
 
@@ -2679,13 +2717,20 @@ private struct NSAppPrivacyShieldRootView: View {
           }
 
           VStack(spacing: 6) {
-            Text("ns2 已锁定")
+            Text("NodeDock 已锁定")
               .font(.system(size: 20, weight: .bold))
               .foregroundStyle(Color.primary)
 
             Text("通过\(controller.detectedBiometryTitle)解锁以继续浏览")
               .font(.system(size: 14))
               .foregroundStyle(Color.secondary)
+            if let error = controller.unlockError {
+              Text(error)
+                .font(.system(size: 13))
+                .foregroundStyle(Color.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 4)
+            }
           }
 
           Button {
