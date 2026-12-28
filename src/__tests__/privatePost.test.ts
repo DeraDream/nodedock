@@ -88,6 +88,14 @@ it('切换账号时不复用其他账号的帖子可见状态', async () => {
   expect((await web.topics.detail(500001)).isRestricted).toBe(false);
 });
 
+it('强制刷新时会将禁用缓存传给 WebView 兜底', async () => {
+  mockResponse(403, loadFixture('cloudflare-challenge.html'));
+  const fetcher = jest.fn(async () => ({ status: 404, text: html, url: path }));
+  registerWebViewTextFetcher(fetcher);
+  await requestWeb(path, { noCache: true });
+  expect(fetcher).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(Number), true);
+});
+
 it('原生遇到 Cloudflare 质询时，WebView 返回的私有帖 404 也可识别', async () => {
   mockResponse(403, loadFixture('cloudflare-challenge.html'));
   const fetcher = jest.fn(async () => ({ status: 404, text: html, url: path }));

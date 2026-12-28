@@ -237,7 +237,8 @@ async function fetchParsedPostPage(
   }
 
   const noCache = (postPageNoCacheUntil.get(topicId) ?? 0) > now;
-  const promise = (async (): Promise<ParsedNodeSeekPostPage> => {
+  let promise!: Promise<ParsedNodeSeekPostPage>;
+  promise = (async (): Promise<ParsedNodeSeekPostPage> => {
     try {
       let html: string;
       try {
@@ -313,13 +314,14 @@ async function fetchParsedPostPage(
       rememberMembersFromReplies(parsed.repliesPage.items);
       return parsed;
     } catch (err) {
-      postPageCache.delete(cacheKey);
+      if (postPageCache.get(cacheKey)?.promise === promise) postPageCache.delete(cacheKey);
       if (isAbortError(err)) {
         throw err;
       }
       // 游客未过盾时尝试从官方 RSS 缓存中提取摘要兜底
       if (
         normalizedPage === 1 &&
+        !noCache &&
         !hasWebSession() &&
         err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.status === 403)

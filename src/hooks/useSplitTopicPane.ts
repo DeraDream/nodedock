@@ -1,11 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useId, useRef } from 'react';
 
-import { prefetchTopic } from '@/api/readingQueries';
 import type { TopicSummary } from '@/api/types';
 import { useDuoSplitLayout } from '@/hooks/useDuo';
-import { useAuth } from '@/store/AuthProvider';
 import {
   clearSplitSelection,
   getSplitSelection,
@@ -46,8 +43,7 @@ export function useSplitTopicPane(owner: string) {
   const { isSplitMode, width } = useDuoSplitLayout();
   const isFocused = useIsFocused();
   const selection = useSplitSelection(owner);
-  const client = useQueryClient();
-  const { isHydrated, isAuthenticated, accountKey } = useAuth();
+  const openSequence = useRef(0);
 
   useEffect(() => registerSplitOwner(owner), [owner]);
 
@@ -73,12 +69,10 @@ export function useSplitTopicPane(owner: string) {
 
   const openTopic = useCallback(
     (topic: TopicSummary | number, options?: OpenTopicOptions) => {
-      if (isHydrated) {
-        prefetchTopic(client, topic, { isAuthenticated, accountKey });
-      }
       const next: SplitSelection = {
         topicId: typeof topic === 'number' ? topic : topic.id,
         floor: options?.floor ?? null,
+        requestId: ++openSequence.current,
       };
       if (isSplitMode) {
         setSplitSelection(owner, next);
@@ -86,7 +80,7 @@ export function useSplitTopicPane(owner: string) {
       }
       router.push({ pathname: '/topic/[id]', params: buildSplitTopicParams(next, owner) });
     },
-    [client, isHydrated, isAuthenticated, accountKey, isSplitMode, owner],
+    [isSplitMode, owner],
   );
 
   const closeTopic = useCallback(() => clearSplitSelection(owner), [owner]);

@@ -67,6 +67,7 @@ import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
 import { styles } from '@/components/topic-detail/styles';
 import type { DisplayRow } from '@/components/topic-detail/types';
 import { useFloorJump } from '@/components/topic-detail/useFloorJump';
+import { useFreshTopicEntry } from '@/components/topic-detail/useFreshTopicEntry';
 import { useInitialFloorJump } from '@/components/topic-detail/useInitialFloorJump';
 import { useInTopicFind } from '@/components/topic-detail/useInTopicFind';
 import { useOpOnlyAutoLoad, useOpOnlyFilter } from '@/components/topic-detail/useOpOnlyFilter';
@@ -134,7 +135,7 @@ export function TopicDetailContent({
   const { colors, typography, viewMode, replyDisplayMode, setReplyDisplayMode } = useAppTheme();
   const queryClient = useQueryClient();
   const isFocused = useIsFocused();
-  const { hasWebSession, webSession, accountKey, isAuthenticated } = useAuth();
+  const { hasWebSession, webSession, accountKey, isAuthenticated, isHydrated } = useAuth();
   const { recordTopicView } = useBrowsingHistoryActions();
   const {
     eulaAccepted,
@@ -228,7 +229,10 @@ export function TopicDetailContent({
   const composerRef = useRef<TopicComposerBarHandle>(null);
   const listRef = useRef<LegendListRef>(null);
   const headerHeightRef = useRef(0);
-  const [headerMeasuredTopicId, setHeaderMeasuredTopicId] = useState<number | null>(null);
+  const [headerMeasurement, setHeaderMeasurement] = useState<{
+    topicId: number;
+    revision: number;
+  } | null>(null);
   const recordReadingAtYRef = useRef<((scrolledY: number) => void) | null>(null);
   const cancelJumpSnapRef = useRef<(() => void) | null>(null);
 
@@ -256,18 +260,27 @@ export function TopicDetailContent({
   }, [topicId]);
 
   const bottomSafeInset = Math.max(insets.bottom, spacing.sm);
+  const freshEntry = useFreshTopicEntry(
+    queryClient,
+    topicId,
+    accountKey,
+    isAuthenticated,
+    isHydrated,
+  );
+  const entryReady = freshEntry.ready && isFocused;
 
   const {
-    data: topic,
+    data: cachedTopic,
     isLoading: isLoadingTopic,
     isPlaceholderData: isTopicPreview,
     isPaused: isTopicPaused,
     error: topicError,
     refetch: refetchTopic,
-  } = useTopicDetail(topicId);
+  } = useTopicDetail(topicId, entryReady);
+  const topic = entryReady ? cachedTopic : undefined;
 
   const {
-    data: repliesData,
+    data: cachedRepliesData,
     isLoading: isLoadingReplies,
     isFetching: isFetchingReplies,
     isRefetching: isRefetchingReplies,
@@ -279,7 +292,8 @@ export function TopicDetailContent({
     refetch: refetchReplies,
     fetchNextPage,
     fetchPreviousPage,
-  } = useTopicReplies(topicId, anchorPage);
+  } = useTopicReplies(topicId, anchorPage, entryReady);
+  const repliesData = entryReady ? cachedRepliesData : undefined;
 
   const firstLoadedPage = repliesData?.pages[0]?.page ?? anchorPage;
   const lastLoadedPage = repliesData?.pages[repliesData.pages.length - 1]?.page ?? firstLoadedPage;
@@ -287,7 +301,10 @@ export function TopicDetailContent({
   const createReplyMutation = useCreateReply(topicId);
   const editReplyMutation = useEditReply(topicId);
   const editTopicMutation = useEditTopic(topicId);
-  const { data: actionState, refetch: refetchActionState } = useTopicActionState(topicId);
+  const { data: actionState, refetch: refetchActionState } = useTopicActionState(
+    topicId,
+    entryReady,
+  );
   const toggleFavoriteMutation = useToggleFavoriteTopic(topicId);
   const thankTopicMutation = useThankTopic(topicId);
   const dislikeTopicMutation = useDislikeTopic(topicId);
@@ -765,6 +782,7 @@ export function TopicDetailContent({
     clearSnapTimers,
   } = useFloorJump({
     topicId,
+    enabled: entryReady,
     listRef,
     displayRows,
     hasNextPage: Boolean(hasNextPage),
@@ -844,7 +862,13 @@ export function TopicDetailContent({
 
   const treePrefetchProgress = useReplyTreePrefetch({
     topicId,
-    enabled: isFocused && !isTopicUnavailable && effectiveDisplayMode === 'thread' && !activeJump,
+    enabled:
+      entryReady &&
+      Boolean(topic) &&
+      !isTopicPreview &&
+      !isTopicUnavailable &&
+      effectiveDisplayMode === 'thread' &&
+      !activeJump,
     anchorPage,
     lastLoadedPage: repliesData?.pages[repliesData.pages.length - 1]?.page,
     totalPages: topic?.totalPages,
@@ -865,7 +889,8 @@ export function TopicDetailContent({
   );
   const topicReady =
     Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicUnavailable;
-  const headerReady = headerMeasuredTopicId === topicId;
+  const headerReady =
+    headerMeasurement?.topicId === topicId && headerMeasurement.revision === freshEntry.revision;
   const {
     restoreFloor,
     jumpToRestoreFloor,
@@ -898,7 +923,14 @@ export function TopicDetailContent({
   useInitialFloorJump({
     topicId,
     initialFloor,
-    ready: topicReady && !reverseReplies && replies.length > 0 && headerReady,
+    entryRevision: freshEntry.revision,
+    ready:
+      topicReady &&
+      !reverseReplies &&
+      !isLoadingReplies &&
+      !isFetchingReplies &&
+      !repliesError &&
+      headerReady,
     requestJumpToFloor,
   });
 
@@ -1191,8 +1223,8 @@ export function TopicDetailContent({
         const h = e.nativeEvent.layout.height;
         if (h > 0) {
           headerHeightRef.current = h;
-          if (headerMeasuredTopicId !== topicId) {
-            setHeaderMeasuredTopicId(topicId);
+          if (!headerReady) {
+            setHeaderMeasurement({ topicId, revision: freshEntry.revision });
           }
         }
       }}
@@ -1340,7 +1372,19 @@ export function TopicDetailContent({
 
   const mainBody = (
     <>
-      {isTopicModerated ? (
+      {!entryReady ? (
+        freshEntry.error ? (
+          <EmptyState
+            icon="cloud-offline-outline"
+            title="准备刷新失败"
+            description="请稍后重试"
+            actionLabel="重试"
+            onAction={freshEntry.retry}
+          />
+        ) : (
+          <EmptyState loading title="正在刷新主题..." />
+        )
+      ) : isTopicModerated ? (
         <EmptyState
           icon="eye-off-outline"
           title={isAuthorBlocked ? '已屏蔽该作者' : '已隐藏该主题'}

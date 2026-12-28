@@ -51,7 +51,7 @@ export function registerNodeSeekWebActionDriver(driver: WebActionHostDriver | nu
   activeDriver = driver;
   registerWebViewTextFetcher(
     driver
-      ? (url, accept, timeoutMs) => fetchNodeSeekTextViaWebView({ url, accept, timeoutMs })
+      ? (url, accept, timeoutMs, noCache) => fetchNodeSeekTextViaWebView({ url, accept, timeoutMs, noCache })
       : null,
   );
 }
@@ -934,6 +934,7 @@ export async function fetchNodeSeekTextViaWebView(params: {
   url: string;
   accept: string;
   timeoutMs?: number;
+  noCache?: boolean;
 }): Promise<{ status: number; text: string; url: string } | null> {
   const driver = activeDriver;
   if (!driver?.isReady()) return null;
@@ -951,6 +952,7 @@ export async function fetchNodeSeekTextViaWebView(params: {
   const sReqId = JSON.stringify(requestId);
   const sPath = JSON.stringify(parsedPath);
   const sAccept = JSON.stringify(params.accept);
+  const sCacheMode = JSON.stringify(params.noCache ? 'no-store' : 'default');
 
   // 只读请求不排在写操作队列后面：页面已就绪时直接在页面内并发 fetch，避免打开帖子时多个读请求串行等待
   const result = await driver.execute({
@@ -992,6 +994,7 @@ export async function fetchNodeSeekTextViaWebView(params: {
       const response = await window.fetch(targetPath, {
         method: 'GET',
         credentials: 'include',
+        cache: ${sCacheMode},
         headers: { 'Accept': acceptHeader }
       });
       const text = await response.text();

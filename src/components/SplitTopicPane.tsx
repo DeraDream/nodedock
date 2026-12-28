@@ -18,7 +18,7 @@ export function SplitTopicPane({ selection, placeholder }: SplitTopicPaneProps) 
   // 换帖子（或同一个帖子换楼层）时重新挂载，保证每次都按新的楼层定位、草稿和阅读状态不串
   return (
     <TopicDetailContent
-      key={selection.topicId + ':' + (selection.floor ?? 0)}
+      key={`${selection.topicId}:${selection.floor ?? 0}:${selection.requestId ?? 0}`}
       topicId={selection.topicId}
       initialFloor={selection.floor}
       embedded

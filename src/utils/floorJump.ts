@@ -21,6 +21,8 @@ export interface FindFloorOptions {
   hasPreviousPage?: boolean;
   /** 列表下方是否还有未加载的后续分页 */
   hasNextPage?: boolean;
+  /** Do not substitute a different floor for an exact link target. */
+  exactOnly?: boolean;
 }
 
 /**
@@ -56,7 +58,7 @@ export function findRowIndexForFloor(
     return -1;
   }
 
-  if (bestFallbackIndex >= 0) {
+  if (!options?.exactOnly && bestFallbackIndex >= 0) {
     return bestFallbackIndex;
   }
 
@@ -120,6 +122,7 @@ export interface JumpStepInput {
   commentsPerPage?: number;
   /** 非「只看楼主」模式下允许直接按目标页码一步直达，避免长帖连续请求十几页 */
   allowPageJump?: boolean;
+  exactOnly?: boolean;
   isFetching: boolean;
   hasError: boolean;
   /** 这次跳转已经发出的翻页请求数 */
@@ -136,10 +139,15 @@ export function planJumpStep(input: JumpStepInput): JumpStep {
   const maxFetches = input.maxFetches ?? MAX_JUMP_PAGE_FETCHES;
   const spacingMs = input.spacingMs ?? JUMP_FETCH_SPACING_MS;
   if (input.targetFloor <= 0) return { type: 'scroll-top' };
+  // A missing target cannot be declared absent while its page is still loading.
+  if (input.isFetching && !input.floors.some((floor, index) => floor === input.targetFloor && !input.pinnedMask?.[index])) {
+    return { type: 'idle' };
+  }
   const index = findRowIndexForFloor(input.floors, input.targetFloor, {
     pinnedMask: input.pinnedMask,
     hasPreviousPage: input.hasPreviousPage,
     hasNextPage: input.hasNextPage,
+    exactOnly: input.exactOnly,
   });
   if (index >= 0) return { type: 'scroll', index };
   // 出错（含频率限制 / 验证）：立刻放弃，不再重试

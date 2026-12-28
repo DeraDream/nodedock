@@ -21,6 +21,13 @@ describe('选中状态的增删', () => {
     expect(withSelection(a, 'history', sel(7, 3))).toEqual({ search: sel(5), history: sel(7, 3) });
   });
 
+  it('双栏再次点击同一帖子或同一楼层时产生新的打开请求', () => {
+    const first = withSelection({}, 'notifications', { topicId: 5, floor: 10, requestId: 1 });
+    const second = withSelection(first, 'notifications', { topicId: 5, floor: 10, requestId: 2 });
+    expect(second).not.toBe(first);
+    expect(second.notifications.requestId).toBe(2);
+  });
+
   it('无效的帖子 ID 不会被记录', () => {
     const empty = {};
     expect(withSelection(empty, 'search', sel(0))).toBe(empty);

@@ -501,6 +501,7 @@ type WebViewTextFetcher = (
   url: string,
   accept: string,
   timeoutMs: number,
+  noCache?: boolean,
 ) => Promise<{ status: number; text: string; url: string } | null>;
 
 let webViewTextFetcher: WebViewTextFetcher | null = null;
@@ -524,12 +525,13 @@ async function readViaWebView(
   url: string,
   accept: string,
   timeoutMs?: number,
+  noCache = false,
 ): Promise<{ status: number; text: string; url: string } | null> {
   if (Platform.OS === 'web' || !webViewTextFetcher || !isTrustedNodeSeekUrl(url)) {
     return null;
   }
   try {
-    const res = await webViewTextFetcher(url, accept, Math.max(timeoutMs ?? 15_000, 12_000));
+    const res = await webViewTextFetcher(url, accept, Math.max(timeoutMs ?? 15_000, 12_000), noCache);
     if (!res || res.status === 429 || isCloudflareChallengeHtml(res.text, null)) return null;
     return res;
   } catch {
@@ -597,7 +599,7 @@ async function requestWebGetWithFallback(
     path,
     () => requestWebWithMetaOnce(path, options),
     async () => {
-      const viaWebView = await readViaWebView(url, accept, options.timeoutMs);
+      const viaWebView = await readViaWebView(url, accept, options.timeoutMs, options.noCache);
       if (!viaWebView || !isReadableWebResponse('GET', path, viaWebView.status, viaWebView.text)) {
         return null;
       }

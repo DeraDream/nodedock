@@ -1,5 +1,5 @@
 import { NodeSeekApiError } from '@/api/client';
-import { isLotteryTopicTitle, web } from '@/api/web';
+import { invalidatePostPageCache, isLotteryTopicTitle, web } from '@/api/web';
 import {
   fetchNodeSeekJsonViaWebView,
   isNodeSeekWebActionHostMounted,
@@ -90,6 +90,14 @@ describe('web.topics.detail / replies', () => {
     expect(mockRequestWeb.mock.calls[0][0]).toBe('/post-500001-1');
     expect(detail.title).toBe('VPS 推荐 & 测评');
     expect(replies.items).toHaveLength(2);
+  });
+
+  it('强制刷新遇到质询时不使用旧 RSS 摘要冒充详情', async () => {
+    invalidatePostPageCache(500004);
+    mockRequestWeb.mockRejectedValueOnce(challengeError());
+    await expect(web.topics.detail(500004)).rejects.toMatchObject({ code: 'CHALLENGE_REQUIRED' });
+    expect(mockRequestRss).not.toHaveBeenCalled();
+    invalidatePostPageCache();
   });
 
   it('游客遇到质询时从 RSS 兜底主题摘要', async () => {

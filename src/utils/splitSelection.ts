@@ -9,6 +9,8 @@ export interface SplitSelection {
   topicId: number;
   /** 打开后要定位到的楼层；没有时为 null。 */
   floor: number | null;
+  /** Distinguishes repeated user opens of the same selection. */
+  requestId?: number;
 }
 
 export type SplitSelectionMap = Readonly<Record<string, SplitSelection>>;
@@ -23,7 +25,7 @@ export function isSameSelection(
   b: SplitSelection | undefined,
 ): boolean {
   if (!a || !b) return a === b;
-  return a.topicId === b.topicId && a.floor === b.floor;
+  return a.topicId === b.topicId && a.floor === b.floor && a.requestId === b.requestId;
 }
 
 export function withSelection(

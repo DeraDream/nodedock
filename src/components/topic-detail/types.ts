@@ -9,7 +9,7 @@ export interface DisplayRow {
   threadRootId?: number;
 }
 
-export type JumpReason = 'user' | 'restore' | 'auto-restore' | 'reply';
+export type JumpReason = 'user' | 'entry' | 'restore' | 'auto-restore' | 'reply';
 
 export interface PendingJump {
   floor: number;

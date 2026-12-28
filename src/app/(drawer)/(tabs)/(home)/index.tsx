@@ -14,10 +14,11 @@ import { getSplitLeftPaneWidth, HOME_SPLIT_PANE_WIDTH } from '@/utils/splitLayou
 export default function HomeScreen() {
   const { isSplitMode, width } = useDuoSplitLayout();
   const screenOptions = useHeaderlessScreenOptions('首页', isSplitMode);
-  const [selectedTopicId, setSelectedTopicId] = useState<number | null>(null);
+  const [selection, setSelection] = useState<{ id: number; revision: number } | null>(null);
+  const selectedTopicId = selection?.id ?? null;
 
   const handleSelectTopic = useCallback((topic: TopicSummary) => {
-    setSelectedTopicId(topic.id);
+    setSelection((previous) => ({ id: topic.id, revision: (previous?.revision ?? 0) + 1 }));
   }, []);
 
   if (!isSplitMode) {
@@ -39,8 +40,8 @@ export default function HomeScreen() {
           />
         }
         right={
-          selectedTopicId ? (
-            <TopicDetailContent topicId={selectedTopicId} embedded />
+          selection ? (
+            <TopicDetailContent key={`${selection.id}:${selection.revision}`} topicId={selection.id} embedded />
           ) : (
             <SplitDetailPlaceholder tab="home" />
           )

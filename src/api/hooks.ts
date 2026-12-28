@@ -132,20 +132,21 @@ export function useNodeTopics(nodeName: string) {
   });
 }
 
-export function useTopicDetail(topicId: number) {
+export function useTopicDetail(topicId: number, enabled = true) {
   const { isHydrated, isAuthenticated, accountKey } = useAuth();
   const client = useQueryClient();
   return useQuery({
     ...topicOptions(client, topicId, { isAuthenticated, accountKey }),
-    enabled: isHydrated && topicId > 0,
+    placeholderData: undefined,
+    enabled: enabled && isHydrated && topicId > 0,
   });
 }
 
-export function useTopicReplies(topicId: number, anchorPage = 1) {
+export function useTopicReplies(topicId: number, anchorPage = 1, enabled = true) {
   const { isAuthenticated, isHydrated, accountKey } = useAuth();
   return useInfiniteQuery({
     ...replyOptions(topicId, { isAuthenticated, accountKey }, anchorPage),
-    enabled: isHydrated && topicId > 0,
+    enabled: enabled && isHydrated && topicId > 0,
   });
 }
 
@@ -153,12 +154,12 @@ function getTopicRepliesQueryPrefix(topicId: number) {
   return [...queryKeys.topics(), topicId, 'replies'] as const;
 }
 
-export function useTopicActionState(topicId: number) {
+export function useTopicActionState(topicId: number, enabled = true) {
   const { isHydrated, hasWebSession } = useAuth();
   return useQuery({
     queryKey: queryKeys.topicActionState(topicId),
     queryFn: () => topics.actionState(topicId),
-    enabled: isHydrated && hasWebSession && topicId > 0,
+    enabled: enabled && isHydrated && hasWebSession && topicId > 0,
     staleTime: QUERY_STALE_TIME.TOPIC_DETAIL,
   });
 }

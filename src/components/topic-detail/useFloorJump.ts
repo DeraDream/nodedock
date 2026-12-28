@@ -13,6 +13,7 @@ import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
 
 interface FloorJumpOptions {
   topicId: number;
+  enabled?: boolean;
   listRef: RefObject<LegendListRef | null>;
   displayRows: readonly DisplayRow[];
   hasNextPage: boolean;
@@ -46,6 +47,7 @@ interface FloorJumpOptions {
  */
 export function useFloorJump({
   topicId,
+  enabled = true,
   listRef,
   displayRows,
   hasNextPage,
@@ -81,6 +83,14 @@ export function useFloorJump({
   const [retryTick, setRetryTick] = useState(0);
   const [activeJump, setActiveJump] = useState<PendingJump | null>(null);
   const [prevTopicId, setPrevTopicId] = useState(topicId);
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    if (!enabled) {
+      setActiveJump(null);
+      setSettled(null);
+    }
+  }
   if (prevTopicId !== topicId) {
     setPrevTopicId(topicId);
     setActiveJump(null);
@@ -109,7 +119,18 @@ export function useFloorJump({
     };
   }, [clearSnapTimers, topicId]);
 
+  useEffect(() => {
+    if (enabled) return;
+    pendingJumpRef.current = null;
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = null;
+    if (requestFrameRef.current !== null) cancelAnimationFrame(requestFrameRef.current);
+    requestFrameRef.current = null;
+    clearSnapTimers();
+  }, [clearSnapTimers, enabled]);
+
   const resolvePendingJump = useCallback(() => {
+    if (!enabled) return;
     const pending = pendingJumpRef.current;
     if (!pending) return;
     const settle = (outcome: JumpSettled['outcome']) => {
@@ -135,6 +156,7 @@ export function useFloorJump({
       totalPages,
       commentsPerPage,
       allowPageJump: !opOnly && Boolean(onJumpToPage),
+      exactOnly: pending.reason === 'entry',
       isFetching: isFetchingNextPage || isFetchingPreviousPage || isLoadingReplies,
       hasError: Boolean(repliesError),
       fetches: pending.fetches,
@@ -179,7 +201,7 @@ export function useFloorJump({
         const targetIndex = step.index;
         const target = displayRows[targetIndex];
         const shouldAnimate =
-          pending.reason === 'user' || pending.reason === 'restore' || pending.reason === 'reply';
+          pending.reason === 'user' || pending.reason === 'entry' || pending.reason === 'restore' || pending.reason === 'reply';
         settle('found');
         clearSnapTimers();
         listRef.current?.scrollToIndex({
@@ -275,6 +297,10 @@ export function useFloorJump({
           }
           return;
         }
+        if (pending.reason === 'entry') {
+          toastError(`没有找到 #${pending.floor}`, '该楼层可能已删除或不可见');
+          return;
+        }
         if (pending.reason === 'user') {
           if (last) {
             listRef.current?.scrollToIndex({
@@ -297,6 +323,7 @@ export function useFloorJump({
     clearSnapTimers,
     commentsPerPage,
     displayRows,
+    enabled,
     fetchNextPage,
     fetchPreviousPage,
     firstLoadedPage,

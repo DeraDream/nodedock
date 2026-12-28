@@ -6,6 +6,8 @@ interface InitialFloorJumpOptions {
   topicId: number;
   /** 路由带来的目标楼层；没有时不做事。 */
   initialFloor: number | null;
+  /** A new entry must retry the target even if the same topic was opened before. */
+  entryRevision?: number;
   /** 主题和第一批回复已加载，可以开始跳转。 */
   ready: boolean;
   requestJumpToFloor: (floor: number, reason: JumpReason) => void;
@@ -18,15 +20,16 @@ interface InitialFloorJumpOptions {
 export function useInitialFloorJump({
   topicId,
   initialFloor,
+  entryRevision = 0,
   ready,
   requestJumpToFloor,
 }: InitialFloorJumpOptions): void {
   const jumpedKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!ready || !initialFloor || initialFloor <= 0) return;
-    const targetKey = `${topicId}:${initialFloor}`;
+    const targetKey = `${entryRevision}:${topicId}:${initialFloor}`;
     if (jumpedKeyRef.current === targetKey) return;
     jumpedKeyRef.current = targetKey;
-    requestJumpToFloor(initialFloor, 'user');
-  }, [initialFloor, ready, requestJumpToFloor, topicId]);
+    requestJumpToFloor(initialFloor, 'entry');
+  }, [entryRevision, initialFloor, ready, requestJumpToFloor, topicId]);
 }

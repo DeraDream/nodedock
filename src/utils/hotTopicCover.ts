@@ -283,7 +283,7 @@ function setCachedCover(topicId: number, uri: string | null) {
 }
 
 /**
- * 为「今日热议」列表异步提取各热帖的首张正文配图（带内存缓存 + 并发节流 + 详情页缓存预热）。
+ * 为「今日热议」列表异步提取各热帖的首张正文配图（带内存缓存和并发节流）。
  */
 export function useHotTopicCovers(
   hotTopics: readonly TopicSummary[],
@@ -333,7 +333,6 @@ export function useHotTopicCovers(
         const createdLookup: Promise<string | null> = topics
           .get(topicId)
           .then((detail) => {
-            queryClient.setQueryData(queryKeys.topic(topicId), detail);
             const cover = extractCoverImageFromTopicDetail(detail);
             setCachedCover(topicId, cover);
             return cover;
