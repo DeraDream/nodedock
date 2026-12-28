@@ -47,6 +47,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { ReplyItem } from '@/components/ReplyItem';
+import { TopicLinkContext } from '@/components/rich-content/TopicLinkContext';
 import { SafeScreen } from '@/components/SafeScreen';
 import { TopicHeaderBackdrop } from '@/components/TopicHeaderBackdrop';
 import { createHeaderTitleModeStore, TopicHeaderTitle } from '@/components/TopicHeaderTitle';
@@ -760,7 +761,14 @@ export function TopicDetailContent({
     toggleOpOnly();
   }, [anchorPage, opOnly, reverseReplies, toggleOpOnly]);
 
-  const jumpTopOffset = embedded ? 12 : 8;
+  const [replyViewportHeight, setReplyViewportHeight] = useState(0);
+  const jumpTopOffset = replyViewportHeight > 0 ? Math.round(replyViewportHeight * 0.36) : 12;
+  const prepareFloorJump = useCallback((floor: number) => {
+    revealThreadFloor(floor);
+    if (replies.some((reply) => reply.floor === floor) && !displayRows.some((row) => row.floor === floor)) {
+      setCollapsedThreadIds(new Set());
+    }
+  }, [displayRows, replies, revealThreadFloor]);
   const {
     requestJumpToFloor,
     handlePromptJumpToFloor,
@@ -790,8 +798,13 @@ export function TopicDetailContent({
     topOffset: jumpTopOffset,
     flashHighlightReply,
     promptFloor,
-    onPrepareJump: revealThreadFloor,
+    onPrepareJump: prepareFloorJump,
   });
+
+  const topicLinkContext = useMemo(() => ({
+    topicId,
+    jumpToFloor: (floor: number) => requestJumpToFloor(floor, 'user'),
+  }), [topicId, requestJumpToFloor]);
 
   useEffect(() => {
     if (!retryJump || repliesError || isFetchingReplies) return;
@@ -1380,6 +1393,7 @@ export function TopicDetailContent({
         <LegendList
           key={topicId}
           ref={listRef}
+          onLayout={(event) => setReplyViewportHeight(event.nativeEvent.layout.height)}
           style={[styles.replyList, viewMode === 'card' && { backgroundColor: colors.canvas }]}
           data={displayRows}
           extraData={listExtra}
@@ -1754,7 +1768,9 @@ export function TopicDetailContent({
           embeddedBackLabel={embeddedBackLabel}
           onTopicMore={handleTopicMore}
         />
-        <View style={styles.embeddedBody}>{mainBody}</View>
+        <View style={styles.embeddedBody}>
+          <TopicLinkContext.Provider value={topicLinkContext}>{mainBody}</TopicLinkContext.Provider>
+        </View>
       </View>
     );
   }
@@ -1801,7 +1817,7 @@ export function TopicDetailContent({
         onFind={handleOpenFind}
         onShowOutline={handleShowOutline}
       />
-      {mainBody}
+      <TopicLinkContext.Provider value={topicLinkContext}>{mainBody}</TopicLinkContext.Provider>
       {useFrostedIosHeader ? (
         <TopicHeaderBackdrop
           visibility={headerBackdropVisibility}

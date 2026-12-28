@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
   Pressable,
@@ -40,6 +40,7 @@ import {
   showRegularLinkActions,
 } from '@/components/rich-content/mentions';
 import { StardustCard } from '@/components/rich-content/StardustCard';
+import { TopicLinkContext } from '@/components/rich-content/TopicLinkContext';
 import { VoteCard } from '@/components/rich-content/VoteCard';
 import {
   extractMarkdownImageUris,
@@ -107,6 +108,7 @@ function StickerInlineContent({
   style?: RichContentProps['style'];
 }) {
   const { colors, typography } = useAppTheme();
+  const topicContext = useContext(TopicLinkContext);
   useNodeSeekCookieVersion();
   const bodySize = typography.body.fontSize ?? 16;
   const bodyLineHeight = typography.body.lineHeight ?? 25;
@@ -139,7 +141,7 @@ function StickerInlineContent({
                       <Text
                         key={idx}
                         style={{ color: colors.link, textDecorationLine: 'underline' }}
-                        onPress={() => openRichContentLink(token.url)}
+                        onPress={() => openRichContentLink(token.url, topicContext)}
                       >
                         {token.text}
                       </Text>
@@ -719,6 +721,7 @@ function MarkdownSegment({
   renderers,
   onImagePress,
 }: MarkdownSegmentProps) {
+  const topicContext = useContext(TopicLinkContext);
   if (!markdown) return null;
   return (
     <EnrichedMarkdownText
@@ -735,7 +738,7 @@ function MarkdownSegment({
       onLinkPress={({ url }) => {
         const mention = mentionFromUrl(url);
         if (mention) openMention(mention);
-        else openRichContentLink(url);
+        else openRichContentLink(url, topicContext);
       }}
       onLinkLongPress={({ url }) => {
         const mention = mentionFromUrl(url);

@@ -1,10 +1,14 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 
+import { fetchMemberProfileDetail } from '@/api/account';
 import { DEFAULT_API_HOST } from '@/api/config';
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
+import type { TopicLinkContextValue } from '@/components/rich-content/TopicLinkContext';
 import { openExternalUrl } from '@/utils/externalLink';
 import { parseStardustReceiptUrl } from '@/utils/stardustMarker';
 import { openStardustPaymentFlow } from '@/utils/stardustPayment';
+import { toastError } from '@/utils/toast';
 import { isDirectPlayableVideoUrl, openNativeOrFallbackVideo } from '@/utils/videoPlayer';
 
 function safeDecodeURIComponent(value: string): string | null {
@@ -23,7 +27,12 @@ function parseHashFloor(hash = ''): string | undefined {
   return floor > 0 ? String(floor) : undefined;
 }
 
-function tryOpenNodeSeekPath(pathname: string, search = '', hash = ''): boolean {
+function tryOpenNodeSeekPath(
+  pathname: string,
+  search = '',
+  hash = '',
+  topicContext?: TopicLinkContextValue | null,
+): boolean {
   // 网页私信使用 hash 路由，参数位于 # 之后而不是 URL 的 search 中。
   if (/^\/notification\/?$/i.test(pathname)) {
     const match = /^#\/message\?(.*)$/i.exec(hash);
@@ -56,6 +65,10 @@ function tryOpenNodeSeekPath(pathname: string, search = '', hash = ''): boolean 
     pathname.match(/^\/(?:post|t)\/(\d+)(?:\/|$)/i);
   if (topicMatch) {
     const hashFloor = parseHashFloor(hash);
+    if (hashFloor && topicContext && Number(topicMatch[1]) === topicContext.topicId) {
+      topicContext.jumpToFloor(Number(hashFloor));
+      return true;
+    }
     const pageNum = topicMatch[2] ? Number(topicMatch[2]) : undefined;
     const pageStartFloor =
       !hashFloor && pageNum && pageNum > 1 ? String((pageNum - 1) * 10 + 1) : undefined;
@@ -80,22 +93,36 @@ function tryOpenNodeSeekPath(pathname: string, search = '', hash = ''): boolean 
     return true;
   }
 
+  // NodeSeek member lookup links use the username in the t query parameter.
+  if (/^\/member\/?$/i.test(pathname)) {
+    const username = new URLSearchParams(search).get('t')?.trim();
+    if (username) {
+      openMemberQuickCard({ username, verifyExists: true });
+      return true;
+    }
+  }
+
   // NodeSeek user space route: /space/31037 or /user/... or /member/...
   const memberMatch = pathname.match(/^\/(?:space|user|member|u)\/([^/?#]+)(?:\/|$)/i);
   if (memberMatch) {
     const username = safeDecodeURIComponent(memberMatch[1]);
     if (!username) return false;
-    router.push({
-      pathname: '/member/[username]',
-      params: { username },
-    });
+    if (/^\d+$/.test(username)) {
+      const uid = Number(username);
+      if (!Number.isSafeInteger(uid) || uid <= 0) return false;
+      void fetchMemberProfileDetail(uid, { summaryOnly: true })
+        .then((member) => openMemberQuickCard({ username: member.username, uid: member.uid }))
+        .catch(() => toastError('读取用户资料失败，请稍后重试'));
+    } else {
+      openMemberQuickCard({ username, verifyExists: true });
+    }
     return true;
   }
 
   return false;
 }
 
-function tryOpenNodeSeekInternalUrl(url: string): boolean {
+function tryOpenNodeSeekInternalUrl(url: string, topicContext?: TopicLinkContextValue | null): boolean {
   const trimmed = url.trim();
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     const hashIdx = trimmed.indexOf('#');
@@ -104,7 +131,7 @@ function tryOpenNodeSeekInternalUrl(url: string): boolean {
     const qIdx = withoutHash.indexOf('?');
     const pathname = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
     const search = qIdx >= 0 ? withoutHash.slice(qIdx) : '';
-    return tryOpenNodeSeekPath(pathname, search, hash);
+    return tryOpenNodeSeekPath(pathname, search, hash, topicContext);
   }
 
   try {
@@ -117,13 +144,13 @@ function tryOpenNodeSeekInternalUrl(url: string): boolean {
       return false;
     }
 
-    return tryOpenNodeSeekPath(parsed.pathname, parsed.search, parsed.hash);
+    return tryOpenNodeSeekPath(parsed.pathname, parsed.search, parsed.hash, topicContext);
   } catch {
     return false;
   }
 }
 
-export function openRichContentLink(url: string) {
+export function openRichContentLink(url: string, topicContext?: TopicLinkContextValue | null) {
   void Haptics.selectionAsync();
   const trimmed = url.trim();
   if (!trimmed) return;
@@ -136,7 +163,7 @@ export function openRichContentLink(url: string) {
     return;
   }
 
-  if (tryOpenNodeSeekInternalUrl(trimmed)) {
+  if (tryOpenNodeSeekInternalUrl(trimmed, topicContext)) {
     return;
   }
 

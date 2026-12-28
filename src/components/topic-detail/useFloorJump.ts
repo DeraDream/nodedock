@@ -68,6 +68,10 @@ export function useFloorJump({
   onPrepareJump,
 }: FloorJumpOptions) {
   const pendingJumpRef = useRef<PendingJump | null>(null);
+  const displayRowsRef = useRef(displayRows);
+  useEffect(() => {
+    displayRowsRef.current = displayRows;
+  }, [displayRows]);
   const lastFetchAtRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestFrameRef = useRef<number | null>(null);
@@ -189,8 +193,10 @@ export function useFloorJump({
         snapTimersRef.current = snapDelays.map((delayMs) =>
           setTimeout(() => {
             if (pendingJumpRef.current) return;
+            const currentIndex = displayRowsRef.current.findIndex((row) => row.rowKey === target.rowKey);
+            if (currentIndex < 0) return;
             listRef.current?.scrollToIndex({
-              index: targetIndex,
+              index: currentIndex,
               animated: false,
               viewPosition: 0,
               viewOffset: topOffset,
@@ -325,7 +331,7 @@ export function useFloorJump({
         requestFrameRef.current = null;
       }
     };
-  }, [resolvePendingJump, retryTick]);
+  }, [activeJump, resolvePendingJump, retryTick]);
 
   const requestJumpToFloor = useCallback(
     (floor: number, reason: JumpReason) => {
@@ -336,12 +342,8 @@ export function useFloorJump({
       }
       pendingJumpRef.current = { floor, reason, fetches: 0 };
       setActiveJump({ floor, reason, fetches: 0 });
-      requestFrameRef.current = requestAnimationFrame(() => {
-        requestFrameRef.current = null;
-        resolvePendingJump();
-      });
     },
-    [clearSnapTimers, resolvePendingJump, onPrepareJump],
+    [clearSnapTimers, onPrepareJump],
   );
 
   /** 取消正在进行的跳转（已发出的那一页请求会照常完成）。 */

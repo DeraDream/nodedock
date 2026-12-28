@@ -1,7 +1,9 @@
 import { QueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 
+import * as account from '@/api/account';
 import { queryKeys } from '@/api/queryKeys';
+import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { openRichContentLink } from '@/components/rich-content/linkHandler';
 import { resolveHasVisited } from '@/hooks/useHasVisitedScreen';
 import {
@@ -42,6 +44,10 @@ import {
   USER_LISTS_STALE_UPDATED_AT,
   type UserListsSnapshotKeyBuilders,
 } from '@/utils/userListsSnapshotCache';
+
+jest.mock('@/components/MemberQuickCardModal', () => ({ openMemberQuickCard: jest.fn() }));
+jest.mock('@/utils/externalLink', () => ({ openExternalUrl: jest.fn() }));
+jest.mock('@/utils/toast', () => ({ toastError: jest.fn() }));
 
 const KEY_BUILDERS: UserListsSnapshotKeyBuilders = {
   memberTopicsKey: (username) => queryKeys.memberTopics(username),
@@ -325,6 +331,57 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
       });
     } finally {
       pushSpy.mockRestore();
+    }
+  });
+
+  it('jumps within the current topic without pushing a new screen', () => {
+    const pushSpy = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const jumpToFloor = jest.fn();
+    try {
+      const context = { topicId: 12345, jumpToFloor };
+      openRichContentLink('https://www.nodeseek.com/post-12345-1#9', context);
+      openRichContentLink('/post-12345-1#9', context);
+      expect(jumpToFloor).toHaveBeenCalledTimes(2);
+      expect(jumpToFloor).toHaveBeenCalledWith(9);
+      expect(pushSpy).not.toHaveBeenCalled();
+      openRichContentLink('https://www.nodeseek.com/post-54321-1#9', context);
+      expect(pushSpy).toHaveBeenCalledWith({ pathname: '/topic/[id]', params: { id: '54321', floor: '9' } });
+      expect(jumpToFloor).toHaveBeenCalledTimes(2);
+    } finally {
+      pushSpy.mockRestore();
+    }
+  });
+
+  it('opens NodeSeek member query links in the quick card', () => {
+    const quickCard = jest.mocked(openMemberQuickCard);
+    quickCard.mockClear();
+    openRichContentLink('https://www.nodeseek.com/member?t=%E9%85%92%E7%A5%9E');
+    expect(quickCard).toHaveBeenCalledWith({ username: '酒神', verifyExists: true });
+    quickCard.mockClear();
+    openRichContentLink('/member?x=1&t=alice%2520bob');
+    expect(quickCard).toHaveBeenCalledWith({ username: 'alice%20bob', verifyExists: true });
+    quickCard.mockClear();
+    openRichContentLink('/member?q=alice');
+    expect(quickCard).not.toHaveBeenCalled();
+  });
+
+  it('opens member path links in the quick card, resolving numeric IDs', async () => {
+    const quickCard = jest.mocked(openMemberQuickCard);
+    quickCard.mockClear();
+    openRichContentLink('/user/%E9%85%92%E7%A5%9E');
+    expect(quickCard).toHaveBeenCalledWith({ username: '酒神', verifyExists: true });
+
+    const fetchSpy = jest.spyOn(account, 'fetchMemberProfileDetail').mockResolvedValue({
+      uid: 123, username: '酒神',
+    } as Awaited<ReturnType<typeof account.fetchMemberProfileDetail>>);
+    try {
+      quickCard.mockClear();
+      openRichContentLink('/space/123');
+      await Promise.resolve();
+      expect(fetchSpy).toHaveBeenCalledWith(123, { summaryOnly: true });
+      expect(quickCard).toHaveBeenCalledWith({ username: '酒神', uid: 123 });
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 
