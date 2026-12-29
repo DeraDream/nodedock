@@ -40,13 +40,13 @@ import {
   type Reply,
   type TopicDetail,
 } from '@/api';
-import { replyOptions } from '@/api/readingQueries';
 import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { EditContentModal, type EditContentModalTarget } from '@/components/EditContentModal';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
 import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { ReplyItem } from '@/components/ReplyItem';
+import { MemberBadgeRefreshContext } from '@/components/UserMetaBadges';
 import { TopicLinkContext } from '@/components/rich-content/TopicLinkContext';
 import { SafeScreen } from '@/components/SafeScreen';
 import { TopicHeaderBackdrop } from '@/components/TopicHeaderBackdrop';
@@ -66,9 +66,11 @@ import { StardustTransferSheet } from '@/components/StardustTransferSheet';
 import { TopicToolbars } from '@/components/topic-detail/TopicToolbars';
 import { styles } from '@/components/topic-detail/styles';
 import type { DisplayRow } from '@/components/topic-detail/types';
+import { hasFreshTopicEntry } from '@/components/topic-detail/freshTopicEntry';
 import { useFloorJump } from '@/components/topic-detail/useFloorJump';
 import { useFreshTopicEntry } from '@/components/topic-detail/useFreshTopicEntry';
 import { useInitialFloorJump } from '@/components/topic-detail/useInitialFloorJump';
+import { useNewReplyTail } from '@/components/topic-detail/useNewReplyTail';
 import { useInTopicFind } from '@/components/topic-detail/useInTopicFind';
 import { useOpOnlyAutoLoad, useOpOnlyFilter } from '@/components/topic-detail/useOpOnlyFilter';
 import { useReadingPosition } from '@/components/topic-detail/useReadingPosition';
@@ -230,10 +232,7 @@ export function TopicDetailContent({
   const composerRef = useRef<TopicComposerBarHandle>(null);
   const listRef = useRef<LegendListRef>(null);
   const headerHeightRef = useRef(0);
-  const [headerMeasurement, setHeaderMeasurement] = useState<{
-    topicId: number;
-    revision: number;
-  } | null>(null);
+  const [headerMeasurement, setHeaderMeasurement] = useState<{ topicId: number } | null>(null);
   const recordReadingAtYRef = useRef<((scrolledY: number) => void) | null>(null);
   const cancelJumpSnapRef = useRef<(() => void) | null>(null);
 
@@ -267,18 +266,21 @@ export function TopicDetailContent({
     accountKey,
     isAuthenticated,
     isHydrated,
+    anchorPage,
   );
   const entryReady = freshEntry.ready && isFocused;
+  const showCachedEntry = isFocused && (entryReady || freshEntry.canShowCached);
 
   const {
     data: cachedTopic,
     isLoading: isLoadingTopic,
+    isFetching: isFetchingTopic,
     isPlaceholderData: isTopicPreview,
     isPaused: isTopicPaused,
     error: topicError,
     refetch: refetchTopic,
   } = useTopicDetail(topicId, entryReady);
-  const topic = entryReady ? cachedTopic : undefined;
+  const topic = showCachedEntry ? cachedTopic : undefined;
 
   const {
     data: cachedRepliesData,
@@ -294,7 +296,17 @@ export function TopicDetailContent({
     fetchNextPage,
     fetchPreviousPage,
   } = useTopicReplies(topicId, anchorPage, entryReady);
-  const repliesData = entryReady ? cachedRepliesData : undefined;
+  const repliesData = showCachedEntry ? cachedRepliesData : undefined;
+  useNewReplyTail({
+    topicId,
+    anchorPage,
+    pages: repliesData?.pages,
+    isRefetching: isRefetchingReplies,
+    isFetching: isFetchingReplies,
+    hasNextPage: Boolean(hasNextPage),
+    error: repliesError,
+    fetchNextPage,
+  });
 
   const firstLoadedPage = repliesData?.pages[0]?.page ?? anchorPage;
   const lastLoadedPage = repliesData?.pages[repliesData.pages.length - 1]?.page ?? firstLoadedPage;
@@ -302,10 +314,11 @@ export function TopicDetailContent({
   const createReplyMutation = useCreateReply(topicId);
   const editReplyMutation = useEditReply(topicId);
   const editTopicMutation = useEditTopic(topicId);
-  const { data: actionState, refetch: refetchActionState } = useTopicActionState(
+  const { data: cachedActionState, refetch: refetchActionState } = useTopicActionState(
     topicId,
     entryReady,
   );
+  const actionState = showCachedEntry ? cachedActionState : undefined;
   const toggleFavoriteMutation = useToggleFavoriteTopic(topicId);
   const thankTopicMutation = useThankTopic(topicId);
   const dislikeTopicMutation = useDislikeTopic(topicId);
@@ -315,22 +328,12 @@ export function TopicDetailContent({
   const { refreshControl, refreshing, feedback, clearFeedback } = usePullToRefresh({
     onRefresh: async () => {
       invalidatePostPageCache(topicId);
-      // 清空此帖所有评论分页缓存，从进入详情时的起始页重新加载。
+      // Retain the visible pages and UI state while refreshing; inactive anchors
+      // are marked stale so they cannot later reuse pre-refresh replies.
       const repliesPrefix = [...queryKeys.topics(), topicId, 'replies'];
       await queryClient.cancelQueries({ queryKey: repliesPrefix });
-      for (const query of queryClient.getQueryCache().findAll({ queryKey: repliesPrefix })) {
-        query.reset();
-      }
-      const initialPage = computeInitialAnchorPage(initialFloor);
-      setReverseReplies(false);
-      setAnchorPage(initialPage);
-      setCollapsedThreadIds(new Set());
-      const tasks: Promise<unknown>[] = [
-        refetchTopic(),
-        queryClient.fetchInfiniteQuery(
-          replyOptions(topicId, { isAuthenticated, accountKey }, initialPage),
-        ),
-      ];
+      await queryClient.invalidateQueries({ queryKey: repliesPrefix, refetchType: 'none' });
+      const tasks: Promise<unknown>[] = [refetchTopic(), refetchReplies()];
       if (hasWebSession) {
         tasks.push(refetchActionState());
       }
@@ -899,8 +902,7 @@ export function TopicDetailContent({
   );
   const topicReady =
     Boolean(topic) && !isTopicPreview && topic?.id === topicId && !isTopicUnavailable;
-  const headerReady =
-    headerMeasurement?.topicId === topicId && headerMeasurement.revision === freshEntry.revision;
+  const headerReady = headerMeasurement?.topicId === topicId;
   const {
     restoreFloor,
     jumpToRestoreFloor,
@@ -935,12 +937,22 @@ export function TopicDetailContent({
     initialFloor,
     entryRevision: freshEntry.revision,
     ready:
+      entryReady &&
       topicReady &&
       !reverseReplies &&
       !isLoadingReplies &&
+      !isFetchingTopic &&
       !isFetchingReplies &&
+      !topicError &&
       !repliesError &&
-      headerReady,
+      headerReady &&
+      hasFreshTopicEntry(
+        queryClient,
+        freshEntry.baseline,
+        topicId,
+        freshEntry.scope,
+        isAuthenticated,
+      ),
     requestJumpToFloor,
   });
 
@@ -1239,11 +1251,27 @@ export function TopicDetailContent({
         if (h > 0) {
           headerHeightRef.current = h;
           if (!headerReady) {
-            setHeaderMeasurement({ topicId, revision: freshEntry.revision });
+            setHeaderMeasurement({ topicId });
           }
         }
       }}
     >
+      {freshEntry.error || topicError ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (freshEntry.error) freshEntry.retry();
+            else if (isChallengeRequiredError(topicError))
+              openChallengeVerificationPage(`/post-${topicId}-1`);
+            else void refetchTopic();
+          }}
+          style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}
+        >
+          <Text style={[typography.metadata, { color: colors.textSecondary }]}>
+            更新失败，当前显示缓存内容 · 点击重试
+          </Text>
+        </Pressable>
+      ) : null}
       <TopicHeader
         topic={topic}
         reactions={
@@ -1387,7 +1415,7 @@ export function TopicDetailContent({
 
   const mainBody = (
     <>
-      {!entryReady ? (
+      {!entryReady && !topic ? (
         freshEntry.error ? (
           <EmptyState
             icon="cloud-offline-outline"
@@ -1446,9 +1474,7 @@ export function TopicDetailContent({
           data={displayRows}
           extraData={listExtra}
           keyExtractor={(item) => item.rowKey}
-          maintainVisibleContentPosition={
-            effectiveDisplayMode === 'thread' || Boolean(hasPreviousPage)
-          }
+          maintainVisibleContentPosition
           onViewableItemsChanged={handleReplyViewability}
           viewabilityConfig={VIEWABILITY_CONFIG}
           estimatedItemSize={132}
@@ -1807,7 +1833,11 @@ export function TopicDetailContent({
           onTopicMore={handleTopicMore}
         />
         <View style={styles.embeddedBody}>
-          <TopicLinkContext.Provider value={topicLinkContext}>{mainBody}</TopicLinkContext.Provider>
+          <MemberBadgeRefreshContext.Provider value={freshEntry.badgeRefreshScope}>
+            <TopicLinkContext.Provider value={topicLinkContext}>
+              {mainBody}
+            </TopicLinkContext.Provider>
+          </MemberBadgeRefreshContext.Provider>
         </View>
       </View>
     );
@@ -1855,7 +1885,9 @@ export function TopicDetailContent({
         onFind={handleOpenFind}
         onShowOutline={handleShowOutline}
       />
-      <TopicLinkContext.Provider value={topicLinkContext}>{mainBody}</TopicLinkContext.Provider>
+      <MemberBadgeRefreshContext.Provider value={freshEntry.badgeRefreshScope}>
+        <TopicLinkContext.Provider value={topicLinkContext}>{mainBody}</TopicLinkContext.Provider>
+      </MemberBadgeRefreshContext.Provider>
       {useFrostedIosHeader ? (
         <TopicHeaderBackdrop
           visibility={headerBackdropVisibility}

@@ -2,6 +2,7 @@ interface BadgeJob {
   username: string;
   uid?: number;
   subscribers: number;
+  refreshScopes: Set<string>;
 }
 
 const BADGE_REFRESH_INTERVAL_MS = 5 * 60_000;
@@ -13,7 +14,7 @@ export function createMemberBadgeQueue(
 ) {
   const pending = new Map<string, BadgeJob>();
   const waiting = new Map<string, BadgeJob>();
-  const recentlyFetched = new Map<string, number>();
+  const recentlyFetched = new Map<string, { at: number; refreshScopes: Set<string> }>();
   let running = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resumeAt = 0;
@@ -32,7 +33,7 @@ export function createMemberBadgeQueue(
         void fetchBadge(job.username, job.uid)
           .then(() => {
             recentlyFetched.delete(key);
-            recentlyFetched.set(key, Date.now());
+            recentlyFetched.set(key, { at: Date.now(), refreshScopes: new Set(job.refreshScopes) });
             if (recentlyFetched.size > MAX_RECENT_LOOKUPS) {
               const oldest = recentlyFetched.keys().next().value;
               if (oldest !== undefined) recentlyFetched.delete(oldest);
@@ -55,21 +56,26 @@ export function createMemberBadgeQueue(
     );
   }
 
-  return (username: string, uid?: number) => {
+  return (username: string, uid?: number, refreshScope?: string) => {
     const key = username.trim().toLowerCase();
     if (!key) return () => {};
     const lastFetched = recentlyFetched.get(key);
-    if (lastFetched !== undefined && Date.now() - lastFetched < BADGE_REFRESH_INTERVAL_MS) {
+    if (
+      lastFetched !== undefined &&
+      Date.now() - lastFetched.at < BADGE_REFRESH_INTERVAL_MS &&
+      (!refreshScope || lastFetched.refreshScopes.has(refreshScope))
+    ) {
       return () => {};
     }
     let job = pending.get(key);
     if (!job) {
-      job = { username: username.trim(), uid, subscribers: 0 };
+      job = { username: username.trim(), uid, subscribers: 0, refreshScopes: new Set() };
       pending.set(key, job);
       waiting.set(key, job);
     } else if (uid && !job.uid) {
       job.uid = uid;
     }
+    if (refreshScope) job.refreshScopes.add(refreshScope);
     job.subscribers += 1;
     schedule();
     return () => {

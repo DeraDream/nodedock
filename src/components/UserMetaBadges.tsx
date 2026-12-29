@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback } from 'react';
+import React, { createContext, useCallback, useContext } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchMemberProfileDetail } from '@/api/account';
@@ -10,6 +10,8 @@ import { createMemberBadgeQueue } from '@/utils/memberBadgeQueue';
 import { getUserTagColorPreset, useUserTag } from '@/store/userTagsStore';
 import { memberLevelColors } from '@/theme/memberLevel';
 import { useAppTheme } from '@/theme/ThemeProvider';
+
+export const MemberBadgeRefreshContext = createContext<string | undefined>(undefined);
 
 const refreshBadge = createMemberBadgeQueue(async (username, uid) => {
   const memberId = uid || getCachedMemberMeta(username)?.uid;
@@ -45,11 +47,12 @@ export function UserMetaBadges({
   const { colors } = useAppTheme();
   const cachedMeta = useCachedMemberMeta(username);
   const userTag = useUserTag(username);
+  const refreshScope = useContext(MemberBadgeRefreshContext);
   useFocusEffect(
     useCallback(() => {
       if (!showTrustMeta || !fetchEnabled || !username?.trim()) return;
-      return refreshBadge(username, uid);
-    }, [fetchEnabled, showTrustMeta, uid, username]),
+      return refreshBadge(username, uid, refreshScope);
+    }, [fetchEnabled, refreshScope, showTrustMeta, uid, username]),
   );
 
   const rank = showTrustMeta && Number.isFinite(cachedMeta?.rank) ? cachedMeta?.rank : undefined;
