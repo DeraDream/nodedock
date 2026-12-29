@@ -32,7 +32,9 @@ export function useFreshTopicEntry(
   const [baseline, setBaseline] = useState<TopicEntryRefreshBaseline | null>(null);
   const suspendedKeyRef = useRef<string | null>(null);
   const readyKeyRef = useRef(readyKey);
-  readyKeyRef.current = readyKey;
+  useEffect(() => {
+    readyKeyRef.current = readyKey;
+  }, [readyKey]);
   const anchorPageRef = useRef(anchorPage);
   useEffect(() => {
     anchorPageRef.current = anchorPage;

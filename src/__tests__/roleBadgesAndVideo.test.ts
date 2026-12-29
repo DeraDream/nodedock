@@ -44,11 +44,13 @@ describe('Role badges & direct video playback helpers', () => {
 
   it('uses official role display_text and deduplicates it against HTML and older role keys', () => {
     const html = '<span class="nsk-badge role-tag role-agency"><span>交易中介</span></span>';
-    expect(extractAuthorBadgesFromHtml(html, [{ name: 'agency', display_text: '交易中介' }]))
-      .toEqual(['交易中介']);
+    expect(
+      extractAuthorBadgesFromHtml(html, [{ name: 'agency', display_text: '交易中介' }]),
+    ).toEqual(['交易中介']);
     expect(extractAuthorBadgesFromHtml(html, [{ name: 'agency' }])).toEqual(['交易中介']);
-    expect(extractAuthorBadgesFromHtml(null, [{ name: 'custom', display_text: '自定义身份' }]))
-      .toEqual(['自定义身份']);
+    expect(
+      extractAuthorBadgesFromHtml(null, [{ name: 'custom', display_text: '自定义身份' }]),
+    ).toEqual(['自定义身份']);
     expect(resolveAuthorBadgeVisual('agency')).toEqual(resolveAuthorBadgeVisual('交易中介'));
   });
 
@@ -81,7 +83,11 @@ describe('Role badges & direct video playback helpers', () => {
           {
             commentId: 101,
             floorIndex: 1,
-            poster: { uid: 2, name: 'ns_dev', roles: ['dev', { name: 'agency', display_text: '交易中介' }] },
+            poster: {
+              uid: 2,
+              name: 'ns_dev',
+              roles: ['dev', { name: 'agency', display_text: '交易中介' }],
+            },
             markdown: '1楼回复',
           },
         ],
