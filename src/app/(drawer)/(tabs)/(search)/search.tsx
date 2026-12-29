@@ -84,13 +84,16 @@ function extractTopicId(query: string): number {
   return urlMatch ? Number(urlMatch[1]) : 0;
 }
 
-export default function SearchScreen() {
+export default function SearchScreen({
+  selectionSearch = false,
+}: { selectionSearch?: boolean } = {}) {
   const { colors, viewMode } = useAppTheme();
   const { accountKey, isHydrated } = useAuth();
   const { isFocused, hasVisited } = useHasVisitedScreen();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   const splitPane = useSplitTopicPane(useSplitOwnerKey('search'));
   const searchBarRef = useRef<SearchBarCommands | null>(null);
+  const searchBarInteracted = useRef(false);
   const [inputText, setInputText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('sumup');
@@ -112,10 +115,18 @@ export default function SearchScreen() {
     }
   }
   useEffect(() => {
-    if (appliedDeepLinkQuery?.trim()) {
-      searchBarRef.current?.setText(appliedDeepLinkQuery.trim());
-    }
-  }, [appliedDeepLinkQuery]);
+    const query = appliedDeepLinkQuery?.trim();
+    if (!query) return;
+    searchBarRef.current?.setText(query);
+    if (!selectionSearch) return;
+    // Native navigation can attach or recreate the search bar after the first effect.
+    const timers = [150, 500, 1000].map((delay) =>
+      setTimeout(() => {
+        if (!searchBarInteracted.current) searchBarRef.current?.setText(query);
+      }, delay),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [appliedDeepLinkQuery, selectionSearch]);
 
   // Track keyboard height purely for bottom padding — avoid iOS automaticallyAdjustKeyboardInsets,
   // which can auto-scroll contentOffset down when a native UISearchBar outside the ScrollView focuses.
@@ -819,7 +830,12 @@ export default function SearchScreen() {
 
   return (
     <SafeScreen>
-      <Stack.Screen options={getIosNativeFormScreenOptions('搜索', colors.isDark)} />
+      <Stack.Screen
+        options={{
+          ...getIosNativeFormScreenOptions('搜索', colors.isDark),
+          ...(selectionSearch ? { headerBackButtonDisplayMode: 'minimal' } : {}),
+        }}
+      />
       <Stack.SearchBar
         ref={searchBarRef}
         placeholder="搜索主题、帖子 ID、节点或用户"
@@ -827,6 +843,12 @@ export default function SearchScreen() {
         autoCapitalize="none"
         obscureBackground={false}
         hideWhenScrolling={false}
+        onFocus={() => {
+          if (selectionSearch && !searchBarInteracted.current && appliedDeepLinkQuery?.trim()) {
+            searchBarRef.current?.setText(appliedDeepLinkQuery.trim());
+          }
+          searchBarInteracted.current = true;
+        }}
         onChangeText={(event) => {
           const text = event.nativeEvent.text;
           setInputText(text);

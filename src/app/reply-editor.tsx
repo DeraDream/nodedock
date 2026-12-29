@@ -157,10 +157,12 @@ export default function ReplyEditorScreen() {
 
   if (!session) return null;
   return (
-    <SafeScreen>
+    <SafeScreen style={{ backgroundColor: colors.card }}>
       <Stack.Screen
         options={{
           title: session.mode === 'edit' ? '编辑回复' : '回复',
+          headerStyle: { backgroundColor: colors.card },
+          contentStyle: { backgroundColor: colors.card },
           gestureEnabled: !uploading,
           ...(Platform.OS !== 'ios'
             ? {
