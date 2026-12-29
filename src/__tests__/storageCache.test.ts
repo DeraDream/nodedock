@@ -8,9 +8,20 @@ jest.mock('@/utils/homeSnapshotCache', () => ({ clearHomeSnapshot: jest.fn() }))
 jest.mock('@/utils/userListsSnapshotCache', () => ({ clearUserListsSnapshot: jest.fn() }));
 
 describe('storage statistics', () => {
-  it('uses asynchronous native disk statistics and estimates the query cache', async () => {
-    jest.mocked(inspectNativeCacheDirectory).mockResolvedValue({ imageCacheBytes: 100, otherCacheBytes: 50 });
+  const clients: QueryClient[] = [];
+  const createClient = () => {
     const client = new QueryClient();
+    clients.push(client);
+    return client;
+  };
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.clear();
+  });
+  it('uses asynchronous native disk statistics and estimates the query cache', async () => {
+    jest
+      .mocked(inspectNativeCacheDirectory)
+      .mockResolvedValue({ imageCacheBytes: 100, otherCacheBytes: 50 });
+    const client = createClient();
     client.setQueryData(['topic'], { title: 'hello', replies: [1, 2] });
     const result = await inspectAppStorage(client);
     expect(result?.imageCacheBytes).toBe(100);
@@ -22,16 +33,19 @@ describe('storage statistics', () => {
 
   it('reports unavailable disk stats instead of incorrectly showing zero', async () => {
     jest.mocked(inspectNativeCacheDirectory).mockResolvedValue(null);
-    expect(await inspectAppStorage(new QueryClient())).toBeNull();
+    expect(await inspectAppStorage(createClient())).toBeNull();
   });
 
   it('yields during large query estimates and handles cycles', async () => {
-    const client = new QueryClient();
+    const client = createClient();
     const cyclic: Record<string, unknown> = { rows: Array.from({ length: 2000 }, (_, i) => i) };
     cyclic.self = cyclic;
     client.setQueryData(['large'], cyclic);
     let finished = false;
-    const resultPromise = estimateQueryCache(client).then((result) => { finished = true; return result; });
+    const resultPromise = estimateQueryCache(client).then((result) => {
+      finished = true;
+      return result;
+    });
     expect(finished).toBe(false);
     const result = await resultPromise;
     expect(result.count).toBe(1);

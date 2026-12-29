@@ -51,10 +51,7 @@ import { useModeration } from '@/store/ModerationProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
-import {
-  isChallengeRequiredError,
-  openChallengeVerificationPage,
-} from '@/utils/challengeRecovery';
+import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { formatCount } from '@/utils/format';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';

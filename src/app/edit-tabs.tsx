@@ -263,8 +263,7 @@ function DraggableTabRow({
           style={({ pressed }) => [
             styles.sortPill,
             {
-              backgroundColor:
-                nodeSortMode === 'postTime' ? `${colors.brand}18` : colors.surface2,
+              backgroundColor: nodeSortMode === 'postTime' ? `${colors.brand}18` : colors.surface2,
               borderColor: nodeSortMode === 'postTime' ? `${colors.brand}45` : colors.divider,
               opacity: pressed ? 0.65 : 1,
             },
@@ -544,8 +543,7 @@ export default function EditTabsScreen() {
         >
           {draftTabs.map((tab) => {
             const isPinned = tab.key === LATEST_FEED_TAB.key;
-            const canToggleSort =
-              tab.type === 'node' && supportsNodeSortToggle(tab.nodeName);
+            const canToggleSort = tab.type === 'node' && supportsNodeSortToggle(tab.nodeName);
             return (
               <DraggableTabRow
                 key={tab.key}

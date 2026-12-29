@@ -111,6 +111,7 @@ describe('homeSnapshotCache', () => {
       seededFeed: true,
       seededTrending: true,
     });
+    queryClient.clear();
   });
 });
 

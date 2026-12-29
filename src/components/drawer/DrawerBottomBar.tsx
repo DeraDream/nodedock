@@ -24,12 +24,7 @@ export function DrawerBottomBar({
   onOpenAppearanceSheet,
 }: DrawerBottomBarProps) {
   return (
-    <View
-      style={[
-        styles.bottomBarWrap,
-        { paddingBottom: Math.max(bottomInset, 10) },
-      ]}
-    >
+    <View style={[styles.bottomBarWrap, { paddingBottom: Math.max(bottomInset, 10) }]}>
       <View style={styles.bottomBar}>
         <Pressable
           hitSlop={8}
@@ -74,10 +69,7 @@ export function DrawerBottomBar({
                     onSelectViewMode(item.key);
                   }
                 }}
-                style={[
-                  styles.personaOption,
-                  selected && { backgroundColor: colors.textPrimary },
-                ]}
+                style={[styles.personaOption, selected && { backgroundColor: colors.textPrimary }]}
               >
                 <Text
                   style={[

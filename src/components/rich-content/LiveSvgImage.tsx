@@ -35,9 +35,14 @@ export function LiveSvgImage({ uri, style, onMeasure, onError }: LiveSvgImagePro
         onShouldStartLoadWithRequest={(request) => request.url === 'about:blank'}
         onMessage={(event) => {
           try {
-            const data = JSON.parse(event.nativeEvent.data) as { width?: number; height?: number; error?: boolean };
+            const data = JSON.parse(event.nativeEvent.data) as {
+              width?: number;
+              height?: number;
+              error?: boolean;
+            };
             if (data.error) onError?.();
-            else if (data.width && data.height) onMeasure(uri, { width: data.width, height: data.height });
+            else if (data.width && data.height)
+              onMeasure(uri, { width: data.width, height: data.height });
           } catch {
             // Ignore unrelated messages.
           }

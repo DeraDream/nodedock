@@ -57,7 +57,11 @@ export function AvatarImage({
 
   const syncResolvedUri = uri ? getCachedResolvedAvatarUri(uri) : undefined;
   const needsPreResolve = Boolean(
-    uri && !syncResolvedUri && !overrideUri && !current?.preResolveDone && shouldPreResolveAvatarOnIos(uri),
+    uri &&
+    !syncResolvedUri &&
+    !overrideUri &&
+    !current?.preResolveDone &&
+    shouldPreResolveAvatarOnIos(uri),
   );
 
   useEffect(() => {

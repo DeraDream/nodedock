@@ -213,9 +213,7 @@ export function parseNodeSeekTempScript(html: string): NodeSeekTempScriptRoot | 
 
   let root: NodeSeekTempScriptRoot | null = null;
 
-  const tempMatch = html.match(
-    /<script[^>]*\bid=["']temp-script["'][^>]*>([\s\S]*?)<\/script>/i,
-  );
+  const tempMatch = html.match(/<script[^>]*\bid=["']temp-script["'][^>]*>([\s\S]*?)<\/script>/i);
   if (tempMatch?.[1]) {
     const rawText = tempMatch[1].trim();
     const jsonText = rawText.startsWith('{') ? rawText : decodeBase64Utf8Permissive(rawText);
@@ -327,13 +325,16 @@ export function cleanNodeSeekContentHtml(rawHtml?: string | null): string {
       '<p><strong>$1</strong></p>',
     )
     // Unwrap NodeSeek external redirect links /jump?to=...
-    .replace(/href=(["'])(?:https?:\/\/www\.nodeseek\.com)?\/jump\?to=([^"'&]+)[^"']*\1/gi, (_m, q: string, encoded: string) => {
-      try {
-        return `href=${q}${decodeURIComponent(encoded)}${q}`;
-      } catch {
-        return _m;
-      }
-    })
+    .replace(
+      /href=(["'])(?:https?:\/\/www\.nodeseek\.com)?\/jump\?to=([^"'&]+)[^"']*\1/gi,
+      (_m, q: string, encoded: string) => {
+        try {
+          return `href=${q}${decodeURIComponent(encoded)}${q}`;
+        } catch {
+          return _m;
+        }
+      },
+    )
     // Normalize relative src="/..." and href="/..."
     .replace(/\b(src|href)=(["'])(\/(?!\/)[^"']*)\2/gi, `$1=$2${DEFAULT_API_HOST}$3$2`);
 
@@ -427,10 +428,7 @@ export function replaceNodeSeekStickerTokens(
   );
 }
 
-export function cleanNodeSeekMarkdown(
-  rawMd?: string | null,
-  renderedHtml?: string | null,
-): string {
+export function cleanNodeSeekMarkdown(rawMd?: string | null, renderedHtml?: string | null): string {
   if (!rawMd) return '';
   // 保护 ```ansi / ~~~ansi 终端代码块内的原始 ESC(\u001b) 与退格(\u0008)控制序列，供原生离线 xterm 渲染彩色终端报告图
   const ansiBlocks: string[] = [];
@@ -616,7 +614,8 @@ export function parseWebUserFromHtml(html: string): ParsedNodeSeekUser | null {
   const uidMatch = cardHtml.match(/href=["']\/space\/(\d+)["']/i);
   const avatarMatch = cardHtml.match(/<img[^>]*\bsrc=["']([^"']*\/avatar\/[^"']+)["']/i);
 
-  const username = stripHtml(usernameMatch?.[1]) || avatarMatch?.[1]?.match(/alt=["']([^"']+)["']/i)?.[1];
+  const username =
+    stripHtml(usernameMatch?.[1]) || avatarMatch?.[1]?.match(/alt=["']([^"']+)["']/i)?.[1];
   if (!username) {
     return null;
   }
@@ -1051,11 +1050,7 @@ export function extractAuthorBadgesFromHtml(
       } else if (entry && typeof entry === 'object') {
         const obj = entry as { title?: unknown; name?: unknown };
         const text =
-          typeof obj.title === 'string'
-            ? obj.title
-            : typeof obj.name === 'string'
-              ? obj.name
-              : '';
+          typeof obj.title === 'string' ? obj.title : typeof obj.name === 'string' ? obj.name : '';
         pushBadge(normalizeRoleBadgeToken(text));
       }
     }
@@ -1263,9 +1258,7 @@ export function parseNodeSeekPostPageHtml(
         content: cleanedMd || stripHtml(renderedHtml),
         rawMarkdown: typeof c.markdown === 'string' ? c.markdown : undefined,
         contentRendered: renderedHtml || undefined,
-        created: parseIsoOrDateToUnixSeconds(
-          c.time?.createdDate ?? c.time?.createdDateFormated,
-        ),
+        created: parseIsoOrDateToUnixSeconds(c.time?.createdDate ?? c.time?.createdDateFormated),
         createdText: c.time?.createdDateRel,
         editedText: c.time?.editedDateRel || (c.time?.editedDate ? '已编辑' : undefined),
         isMe: Boolean(c.poster?.isMe),
@@ -1285,9 +1278,7 @@ export function parseNodeSeekPostPageHtml(
         member: {
           id: uid,
           username: c.poster?.name || (uid ? `uid_${uid}` : 'NodeSeek'),
-          avatar: normalizeAvatarUrl(
-            c.poster?.avatar ?? (uid ? `/avatar/${uid}.png` : undefined),
-          ),
+          avatar: normalizeAvatarUrl(c.poster?.avatar ?? (uid ? `/avatar/${uid}.png` : undefined)),
           badges: mergedBadges,
         },
       };
@@ -1372,10 +1363,10 @@ export function parseNodeSeekPostPageHtml(
 
   // 2. Fallback pure DOM parsing (for restricted pages or HTML without temp-script)
   const titleMatch =
+    html.match(/<a[^>]*\bclass=["'][^"']*\bpost-title-link\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i) ??
     html.match(
-      /<a[^>]*\bclass=["'][^"']*\bpost-title-link\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i,
+      /<div[^>]*\bclass=["'][^"']*\bpost-title\b[^"']*["'][^>]*>[\s\S]*?<h1>([\s\S]*?)<\/h1>/i,
     ) ??
-    html.match(/<div[^>]*\bclass=["'][^"']*\bpost-title\b[^"']*["'][^>]*>[\s\S]*?<h1>([\s\S]*?)<\/h1>/i) ??
     html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i) ??
     html.match(/<title>([\s\S]*?)<\/title>/i);
 
@@ -1480,9 +1471,7 @@ export function parseNodeSeekPostPageHtml(
       member: {
         id: uid,
         username: stripHtml(authorMatch?.[1]) || (uid ? `uid_${uid}` : 'NodeSeek'),
-        avatar: normalizeAvatarUrl(
-          avatarMatch?.[1] ?? (uid ? `/avatar/${uid}.png` : undefined),
-        ),
+        avatar: normalizeAvatarUrl(avatarMatch?.[1] ?? (uid ? `/avatar/${uid}.png` : undefined)),
         badges: replyBadges,
       },
     };
@@ -1496,10 +1485,9 @@ export function parseNodeSeekPostPageHtml(
   const detail: TopicDetail = {
     id: topicId,
     title,
-    content:
-      stripHtml(renderedOp) ||
-      (restrictedMessage ? `🔒 ${restrictedMessage}` : ''),
-    contentRendered: renderedOp || (restrictedMessage ? `<p>🔒 ${restrictedMessage}</p>` : undefined),
+    content: stripHtml(renderedOp) || (restrictedMessage ? `🔒 ${restrictedMessage}` : ''),
+    contentRendered:
+      renderedOp || (restrictedMessage ? `<p>🔒 ${restrictedMessage}</p>` : undefined),
     url: `${DEFAULT_API_HOST}/post-${topicId}-1`,
     replies: replies.length,
     created: parseIsoOrDateToUnixSeconds(opTimeMatch?.[1]),
@@ -1512,9 +1500,7 @@ export function parseNodeSeekPostPageHtml(
         opAvatarMatch?.[1] ?? (opUid ? `/avatar/${opUid}.png` : undefined),
       ),
     },
-    node: opCat
-      ? { name: opCat.name, title: opCat.title }
-      : { name: 'daily', title: '日常' },
+    node: opCat ? { name: opCat.name, title: opCat.title } : { name: 'daily', title: '日常' },
   };
 
   return {
@@ -1657,7 +1643,8 @@ export function parseNodeSeekMemberFromSpaceHtml(
       username: name,
       avatar: normalizeAvatarUrl(`/avatar/${uid}.png`),
       bio: typeof candidateObj.bio === 'string' ? candidateObj.bio : undefined,
-      tagline: rank !== undefined ? `Lv.${rank}${coin !== undefined ? ` · 鸡腿 ${coin}` : ''}` : undefined,
+      tagline:
+        rank !== undefined ? `Lv.${rank}${coin !== undefined ? ` · 鸡腿 ${coin}` : ''}` : undefined,
       created:
         typeof candidateObj.created_at === 'string'
           ? parseIsoOrDateToUnixSeconds(candidateObj.created_at)
@@ -1685,8 +1672,7 @@ export function parseNodeSeekMemberFromSpaceHtml(
     .replace(/的个人空间|的主页/g, '')
     .trim();
 
-  const resolvedName =
-    rawTitle && rawTitle !== 'NodeSeek' ? rawTitle : usernameOrUid;
+  const resolvedName = rawTitle && rawTitle !== 'NodeSeek' ? rawTitle : usernameOrUid;
 
   if (!uid && resolvedName === usernameOrUid && !html.includes('nsk-body')) {
     return null;

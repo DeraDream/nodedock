@@ -193,7 +193,10 @@ export default function InAppBrowserScreen() {
         <View style={styles.titleCenter}>
           <Text
             numberOfLines={1}
-            style={[typography.body, { color: colors.textPrimary, fontWeight: '600', fontSize: 15 }]}
+            style={[
+              typography.body,
+              { color: colors.textPrimary, fontWeight: '600', fontSize: 15 },
+            ]}
           >
             {pageTitle || hostLabel}
           </Text>

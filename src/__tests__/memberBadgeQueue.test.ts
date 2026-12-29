@@ -8,7 +8,7 @@ describe('member badge lookups', () => {
     jest.useRealTimers();
   });
 
-  it('shares simultaneous lookups, uses a supplied UID and refreshes again on revisit', async () => {
+  it('shares simultaneous lookups and refreshes again after the cooldown', async () => {
     const fetch = jest.fn(async () => {});
     const subscribe = createMemberBadgeQueue(fetch);
     const leave = subscribe('Alice');
@@ -17,6 +17,10 @@ describe('member badge lookups', () => {
     await jest.advanceTimersByTimeAsync(200);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith('Alice', 42);
+    subscribe('Alice', 42);
+    await jest.advanceTimersByTimeAsync(200);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
     subscribe('Alice', 42);
     await jest.advanceTimersByTimeAsync(200);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -49,6 +53,16 @@ describe('member badge lookups', () => {
     finish[2]();
     await jest.advanceTimersByTimeAsync(500);
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('allows a failed lookup to be retried without the success cooldown', async () => {
+    const fetch = jest.fn(async () => {}).mockRejectedValueOnce(new Error('network'));
+    const subscribe = createMemberBadgeQueue(fetch);
+    subscribe('Alice', 1);
+    await jest.advanceTimersByTimeAsync(200);
+    subscribe('Alice', 1);
+    await jest.advanceTimersByTimeAsync(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('pauses after rate limiting rather than hammering the profile API', async () => {

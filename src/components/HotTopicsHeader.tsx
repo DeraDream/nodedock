@@ -365,11 +365,7 @@ export function HotTopicsHeader({ getBackgroundUri, onSelectTopic }: HotTopicsHe
   const [activeIndex, setActiveIndex] = useState(0);
 
   const { data, isLoading, isRefetching } = useTrendingTopics(12);
-  const {
-    enabled: imageServiceEnabled,
-    useCustomServer,
-    getTopicImageUrl,
-  } = useImageService();
+  const { enabled: imageServiceEnabled, useCustomServer, getTopicImageUrl } = useImageService();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
   useNodeSeekCookieVersion();
 
@@ -589,7 +585,8 @@ export function HotTopicsHeader({ getBackgroundUri, onSelectTopic }: HotTopicsHe
             </View>
           ))
         : hotTopics.map(({ topic, rank }, index) => {
-            const customUri = getBackgroundUri?.(topic, index) ?? getTopicImageUrl(topic.id) ?? undefined;
+            const customUri =
+              getBackgroundUri?.(topic, index) ?? getTopicImageUrl(topic.id) ?? undefined;
             const bgUri = customUri ?? (smartCoverEnabled ? extractedCovers[topic.id] : undefined);
             const posterEnabled =
               Boolean(getBackgroundUri) ||

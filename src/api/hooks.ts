@@ -176,6 +176,8 @@ export function useToggleFavoriteTopic(topicId: number) {
     onMutate: async ({ currentlyCollected }) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<TopicActionState>(key);
+      // Do not create optimistic state without a previous value to restore on failure.
+      if (!previous) return { previous };
       queryClient.setQueryData<TopicActionState>(key, (prev) => ({
         ...prev,
         once: prev?.once,

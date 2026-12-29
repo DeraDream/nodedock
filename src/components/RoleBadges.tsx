@@ -125,11 +125,7 @@ export function RoleBadges({ badges, skipPro = false, onCover = false }: RoleBad
             ]}
           >
             <Text
-              style={[
-                styles.text,
-                onCover ? styles.textCover : null,
-                { color: palette.fg },
-              ]}
+              style={[styles.text, onCover ? styles.textCover : null, { color: palette.fg }]}
               numberOfLines={1}
               allowFontScaling={false}
             >

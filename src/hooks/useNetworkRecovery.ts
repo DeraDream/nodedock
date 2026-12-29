@@ -3,7 +3,7 @@ import * as Network from 'expo-network';
 import { useEffect, useRef } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { NodeSeekApiError } from '@/api';
+import { canRecoverFailedQuery } from '@/utils/networkRecoveryPolicy';
 
 function isNetworkOnline(state: Network.NetworkState): boolean {
   return Boolean(state.isConnected) && state.isInternetReachable !== false;
@@ -50,13 +50,7 @@ function isRecoverableFailedQuery(query: Query): boolean {
   if (query.state.status !== 'error') return false;
   if (query.state.fetchStatus === 'fetching') return false;
 
-  const error = query.state.error;
-  if (error instanceof NodeSeekApiError) {
-    if (error.code === 'UNAUTHORIZED' || error.code === 'RATE_LIMITED') {
-      return false;
-    }
-  }
-  return true;
+  return canRecoverFailedQuery(query.state.error);
 }
 
 const FOLLOW_UP_DELAYS_MS = [500, 1500];

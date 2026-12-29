@@ -24,6 +24,8 @@ jobs:
           export PATH="$RUNNER_TEMP/nodedock-tools/node_modules/.bin:$PATH"
           echo "$RUNNER_TEMP/nodedock-tools/node_modules/.bin" >> "$GITHUB_PATH"
           pnpm install --frozen-lockfile
+      - name: Check types, lint, formatting and tests
+        run: pnpm run check
       - name: Generate iOS workspace
         run: |
           xcodebuild -version

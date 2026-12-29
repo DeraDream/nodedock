@@ -57,9 +57,34 @@ describe('planJumpStep', () => {
   });
 
   it('等待刷新后再判断目标楼层，精确链接不跳到其他楼层', () => {
-    expect(planJumpStep({ ...base, floors: [8, 9], targetFloor: 10, hasNextPage: false, isFetching: true, exactOnly: true })).toEqual({ type: 'idle' });
-    expect(planJumpStep({ ...base, floors: [8, 9, 10], targetFloor: 10, hasNextPage: false, exactOnly: true })).toEqual({ type: 'scroll', index: 2 });
-    expect(planJumpStep({ ...base, floors: [8, 9, 11], targetFloor: 10, hasNextPage: false, exactOnly: true })).toEqual({ type: 'give-up', reason: 'end' });
+    expect(
+      planJumpStep({
+        ...base,
+        floors: [8, 9],
+        targetFloor: 10,
+        hasNextPage: false,
+        isFetching: true,
+        exactOnly: true,
+      }),
+    ).toEqual({ type: 'idle' });
+    expect(
+      planJumpStep({
+        ...base,
+        floors: [8, 9, 10],
+        targetFloor: 10,
+        hasNextPage: false,
+        exactOnly: true,
+      }),
+    ).toEqual({ type: 'scroll', index: 2 });
+    expect(
+      planJumpStep({
+        ...base,
+        floors: [8, 9, 11],
+        targetFloor: 10,
+        hasNextPage: false,
+        exactOnly: true,
+      }),
+    ).toEqual({ type: 'give-up', reason: 'end' });
   });
 
   it('相邻请求至少间隔 700ms', () => {

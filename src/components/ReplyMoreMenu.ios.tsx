@@ -42,11 +42,7 @@ export function ReplyMoreMenu({
   const { colors } = useAppTheme();
   const username = reply.member.username;
   const isFullyThanked = isUpvoted && isChickenLegged;
-  const reactionMenuLabel = isUpvoted
-    ? '加鸡腿'
-    : isChickenLegged
-      ? '点赞'
-      : '点赞 / 加鸡腿';
+  const reactionMenuLabel = isUpvoted ? '加鸡腿' : isChickenLegged ? '点赞' : '点赞 / 加鸡腿';
 
   return (
     <Host style={styles.host} colorScheme={colors.isDark ? 'dark' : 'light'}>
@@ -79,11 +75,7 @@ export function ReplyMoreMenu({
           ) : null}
 
           {onCopyReply ? (
-            <Button
-              label="复制内容"
-              systemImage="doc.on.doc"
-              onPress={() => onCopyReply(reply)}
-            />
+            <Button label="复制内容" systemImage="doc.on.doc" onPress={() => onCopyReply(reply)} />
           ) : null}
 
           {canEdit && onEditReply ? (
@@ -116,11 +108,7 @@ export function ReplyMoreMenu({
           {onReportReply ? (
             <Menu label="举报此回复" systemImage="exclamationmark.bubble">
               {REPORT_REASONS.map((reason) => (
-                <Button
-                  key={reason}
-                  label={reason}
-                  onPress={() => onReportReply(reply, reason)}
-                />
+                <Button key={reason} label={reason} onPress={() => onReportReply(reply, reason)} />
               ))}
             </Menu>
           ) : null}

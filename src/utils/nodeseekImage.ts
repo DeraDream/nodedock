@@ -24,8 +24,7 @@ import {
 
 export { getCachedNodeSeekCookieHeader, setCachedNodeSeekCookieHeader };
 
-const IMAGE_ACCEPT_HEADER =
-  'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
+const IMAGE_ACCEPT_HEADER = 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
 const NODESEEK_REFERER = `${DEFAULT_API_HOST}/`;
 
 let inflightRefresh: Promise<string> | null = null;
@@ -361,9 +360,7 @@ export function normalizeSvgMarkup(rawSvg: string): string {
       else if (op === '-') val = lhs - rhs;
       else if (op === '*') val = lhs * rhs;
       else if (op === '/' && rhs !== 0) val = lhs / rhs;
-      return val !== null && Number.isFinite(val)
-        ? String(Math.round(val * 1000) / 1000)
-        : _m;
+      return val !== null && Number.isFinite(val) ? String(Math.round(val * 1000) / 1000) : _m;
     },
   );
 
@@ -375,11 +372,14 @@ export function normalizeSvgMarkup(rawSvg: string): string {
   const baseFontSize =
     fontSizeMatch && Number(fontSizeMatch[1]) > 0 ? Number(fontSizeMatch[1]) : 14;
   const chWidth = baseFontSize * 0.6;
-  svg = svg.replace(/(?<![A-Za-z])(-?\d+(?:\.\d+)?)(ch|em)\b/gi, (_m, numStr: string, unit: string) => {
-    const factor = unit.toLowerCase() === 'ch' ? chWidth : baseFontSize;
-    const px = Math.round(Number(numStr) * factor * 100) / 100;
-    return `${px}px`;
-  });
+  svg = svg.replace(
+    /(?<![A-Za-z])(-?\d+(?:\.\d+)?)(ch|em)\b/gi,
+    (_m, numStr: string, unit: string) => {
+      const factor = unit.toLowerCase() === 'ch' ? chWidth : baseFontSize;
+      const px = Math.round(Number(numStr) * factor * 100) / 100;
+      return `${px}px`;
+    },
+  );
 
   // 6. Ensure <svg> open tag has explicit width/height if only viewBox is present
   svg = svg.replace(/<svg\b([^>]*)>/i, (openTag, attrs: string) => {

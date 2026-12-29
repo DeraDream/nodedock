@@ -31,9 +31,15 @@ describe('自动合并树状回复', () => {
     const child = reply(2, '@user1 #1 hello');
     const initial = prepareReplyTrees([root]).source;
     const updated = prepareReplyTrees([root, child]).source;
-    expect(projectExpandedReplyTrees(initial, undefined, new Set()).map((row) => row.floor)).toEqual([1]);
-    expect(projectExpandedReplyTrees(updated, undefined, new Set()).map((row) => row.floor)).toEqual([1, 2]);
-    expect(projectExpandedReplyTrees(updated, undefined, new Set([1])).map((row) => row.floor)).toEqual([1]);
+    expect(
+      projectExpandedReplyTrees(initial, undefined, new Set()).map((row) => row.floor),
+    ).toEqual([1]);
+    expect(
+      projectExpandedReplyTrees(updated, undefined, new Set()).map((row) => row.floor),
+    ).toEqual([1, 2]);
+    expect(
+      projectExpandedReplyTrees(updated, undefined, new Set([1])).map((row) => row.floor),
+    ).toEqual([1]);
   });
 });
 

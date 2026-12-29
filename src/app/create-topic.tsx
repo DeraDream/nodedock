@@ -19,12 +19,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  ENABLE_IMAGE_UPLOAD,
-  useAllNodes,
-  useCreateTopic,
-  NodeSeekApiError,
-} from '@/api';
+import { ENABLE_IMAGE_UPLOAD, useAllNodes, useCreateTopic, NodeSeekApiError } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
 import { EmptyState } from '@/components/EmptyState';
 import { LinkInsertModal } from '@/components/LinkInsertModal';
@@ -59,6 +54,7 @@ import {
   type EditorMutation,
 } from '@/utils/markdownEditorActions';
 import { promptEulaConsent } from '@/utils/moderationActions';
+import { isUnconfirmedSubmission } from '@/utils/submissionOutcome';
 import {
   insertNodeSeekStickerToken,
   type NodeSeekStickerItem,
@@ -157,7 +153,9 @@ export default function CreateTopicScreen() {
         const node =
           initialNodeParam ??
           QUICK_NODES.find((item) => item.name === draft.nodeName) ??
-          (draft.nodeName ? { name: draft.nodeName, title: draft.nodeTitle || draft.nodeName } : null);
+          (draft.nodeName
+            ? { name: draft.nodeName, title: draft.nodeTitle || draft.nodeName }
+            : null);
         if (node) setSelectedNode(node);
         setSyntax(draft.syntax);
         toastSuccess('已恢复上次未发布的草稿', { iosIcon: 'doc.text.fill' });
@@ -473,7 +471,12 @@ export default function CreateTopicScreen() {
     } catch (err) {
       submittingRef.current = false;
       setIsSubmitting(false);
-      if (
+      if (isUnconfirmedSubmission(err)) {
+        Alert.alert(
+          '发布结果未确认',
+          '网络中断或请求超时，主题可能已经发布。请先检查个人主题列表，确认后再决定是否重试，避免重复发帖。',
+        );
+      } else if (
         err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
       ) {
@@ -935,7 +938,9 @@ export default function CreateTopicScreen() {
           initialLabel={linkInitialLabel}
           onClose={() => setLinkModalOpen(false)}
           onConfirm={(label, url) => {
-            commitBodyMutation(insertLink(contentRef.current, bodySelectionRef.current, label, url));
+            commitBodyMutation(
+              insertLink(contentRef.current, bodySelectionRef.current, label, url),
+            );
           }}
         />
       </KeyboardAvoidingView>

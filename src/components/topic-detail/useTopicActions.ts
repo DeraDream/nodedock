@@ -130,6 +130,7 @@ export function useTopicActions({
   const queryClient = useQueryClient();
   const pendingChickenLegs = useRef(new Set<number>());
   const pendingTopicReaction = useRef(false);
+  const pendingFavorite = useRef(false);
 
   const handleOpenEditReply = useCallback(
     (reply: Reply, floor: number) => {
@@ -466,11 +467,13 @@ export function useTopicActions({
   };
 
   const handleToggleFavorite = async () => {
+    if (pendingFavorite.current || toggleFavoriteMutation.isPending) return;
     if (!hasWebSession) {
       promptWebLoginForAction('收藏主题');
       return;
     }
     const nextCollected = !isCollected;
+    pendingFavorite.current = true;
     void Haptics.selectionAsync();
     try {
       await toggleFavoriteMutation.mutateAsync({
@@ -486,6 +489,8 @@ export function useTopicActions({
         nextCollected ? '收藏失败' : '取消收藏失败',
         err instanceof Error ? err.message : '请稍后重试',
       );
+    } finally {
+      pendingFavorite.current = false;
     }
   };
 

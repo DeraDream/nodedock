@@ -15,7 +15,7 @@ export interface CachedMemberMeta {
   updatedAt: number;
 }
 
-/** 7 天有效期，上限 600 条（超出按最近更新时间淘汰），零主动批量请求以彻底规避 429 限流 */
+/** 持久化缓存保留 7 天、最多 600 条；用户徽章的刷新由限速队列单独控制。 */
 export const MEMBER_META_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MEMBER_META_CACHE_MAX_ENTRIES = 600;
 
@@ -54,8 +54,7 @@ export function parseMemberMetaCache(raw: string | null, nowMs = Date.now()): Me
       const updatedAt = typeof item.updatedAt === 'number' ? item.updatedAt : 0;
       if (!updatedAt || nowMs - updatedAt > MEMBER_META_CACHE_TTL_MS) continue;
       const hasUsefulField =
-        typeof item.rank === 'number' ||
-        (typeof item.created === 'number' && item.created > 0);
+        typeof item.rank === 'number' || (typeof item.created === 'number' && item.created > 0);
       if (!hasUsefulField) continue;
       entries.push([
         key,
@@ -190,7 +189,11 @@ export function getCachedMemberMeta(
 }
 
 export function formatJoinDays(createdUnixSec?: number, nowMs = Date.now()): string | null {
-  if (typeof createdUnixSec !== 'number' || !Number.isFinite(createdUnixSec) || createdUnixSec <= 0) {
+  if (
+    typeof createdUnixSec !== 'number' ||
+    !Number.isFinite(createdUnixSec) ||
+    createdUnixSec <= 0
+  ) {
     return null;
   }
   const diffMs = nowMs - createdUnixSec * 1000;

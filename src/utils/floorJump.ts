@@ -140,7 +140,10 @@ export function planJumpStep(input: JumpStepInput): JumpStep {
   const spacingMs = input.spacingMs ?? JUMP_FETCH_SPACING_MS;
   if (input.targetFloor <= 0) return { type: 'scroll-top' };
   // A missing target cannot be declared absent while its page is still loading.
-  if (input.isFetching && !input.floors.some((floor, index) => floor === input.targetFloor && !input.pinnedMask?.[index])) {
+  if (
+    input.isFetching &&
+    !input.floors.some((floor, index) => floor === input.targetFloor && !input.pinnedMask?.[index])
+  ) {
     return { type: 'idle' };
   }
   const index = findRowIndexForFloor(input.floors, input.targetFloor, {

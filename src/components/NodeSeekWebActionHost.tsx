@@ -34,8 +34,7 @@ function isNodeSeekUrl(rawUrl: string): boolean {
     const parsed = new URL(rawUrl);
     const host = parsed.hostname.toLowerCase();
     return (
-      parsed.protocol === 'https:' &&
-      (host === 'nodeseek.com' || host.endsWith('.nodeseek.com'))
+      parsed.protocol === 'https:' && (host === 'nodeseek.com' || host.endsWith('.nodeseek.com'))
     );
   } catch {
     return false;
@@ -134,7 +133,11 @@ export function NodeSeekWebActionHost() {
                 break;
               }
             }
-            resolve({ ok: false, reason: 'page_load_timeout', message: '页面加载超时，请稍后重试' });
+            resolve({
+              ok: false,
+              reason: 'page_load_timeout',
+              message: '页面加载超时，请稍后重试',
+            });
           }, timeoutMs);
 
           loadWaitersRef.current.add({ resolve, timer });
@@ -160,7 +163,11 @@ export function NodeSeekWebActionHost() {
       isReady: () => true,
       prewarm: (url: string) => {
         if (!isNodeSeekUrl(url)) return;
-        if (activeWriteCountRef.current > 0 || pendingCallsRef.current.size > 0 || isLoadingRef.current) {
+        if (
+          activeWriteCountRef.current > 0 ||
+          pendingCallsRef.current.size > 0 ||
+          isLoadingRef.current
+        ) {
           return;
         }
         if (loadedUrlRef.current && stripHash(loadedUrlRef.current) === stripHash(url)) return;
@@ -197,8 +204,7 @@ export function NodeSeekWebActionHost() {
 
           if (!canReuseCurrent) {
             let loadOutcome:
-              | { ok: true; url: string }
-              | { ok: false; reason: string; message?: string };
+              { ok: true; url: string } | { ok: false; reason: string; message?: string };
 
             const canWaitOnInFlight =
               !task.forceReload &&
@@ -209,19 +215,22 @@ export function NodeSeekWebActionHost() {
 
             if (canWaitOnInFlight) {
               loadOutcome = await new Promise((resolve) => {
-                const timer = setTimeout(() => {
-                  for (const w of loadWaitersRef.current) {
-                    if (w.resolve === resolve) {
-                      loadWaitersRef.current.delete(w);
-                      break;
+                const timer = setTimeout(
+                  () => {
+                    for (const w of loadWaitersRef.current) {
+                      if (w.resolve === resolve) {
+                        loadWaitersRef.current.delete(w);
+                        break;
+                      }
                     }
-                  }
-                  resolve({
-                    ok: false,
-                    reason: 'page_load_timeout',
-                    message: '页面加载超时，请稍后重试',
-                  });
-                }, Math.min(14_000, task.timeoutMs));
+                    resolve({
+                      ok: false,
+                      reason: 'page_load_timeout',
+                      message: '页面加载超时，请稍后重试',
+                    });
+                  },
+                  Math.min(14_000, task.timeoutMs),
+                );
                 loadWaitersRef.current.add({ resolve, timer });
               });
             } else if (isReadOnlyShared && activeWriteCountRef.current > 0) {

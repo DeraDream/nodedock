@@ -93,6 +93,7 @@ import { spacing } from '@/theme/tokens';
 import { promptEulaConsent } from '@/utils/moderationActions';
 import { getReplyCardEdges } from '@/utils/replyCardLayout';
 import { extractQueryDataIds } from '@/utils/refreshResult';
+import { isUnconfirmedSubmission } from '@/utils/submissionOutcome';
 import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
 import { orderReplyRows } from '@/utils/replyOrder';
 import { mergeReplyPages } from '@/utils/mergeReplyPages';
@@ -1182,7 +1183,12 @@ export function TopicDetailContent({
         setReplyJumpTick((tick) => tick + 1);
       })();
     } catch (err) {
-      if (
+      if (isUnconfirmedSubmission(err)) {
+        Alert.alert(
+          '回复结果未确认',
+          '网络中断或请求超时，回复可能已经发布。请先刷新帖子检查最新回复，确认后再决定是否重试，避免重复回复。',
+        );
+      } else if (
         err instanceof NodeSeekApiError &&
         (err.code === 'CHALLENGE_REQUIRED' || err.code === 'UNAUTHORIZED')
       ) {

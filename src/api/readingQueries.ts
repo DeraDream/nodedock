@@ -1,8 +1,4 @@
-import {
-  infiniteQueryOptions,
-  queryOptions,
-  type QueryClient,
-} from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, type QueryClient } from '@tanstack/react-query';
 
 import { nodes, topics } from '@/api/api';
 import { QUERY_STALE_TIME } from '@/api/config';
@@ -15,11 +11,7 @@ export interface ReadScope {
   accountKey: string;
 }
 
-export function topicOptions(
-  client: QueryClient,
-  topicId: number,
-  { accountKey }: ReadScope,
-) {
+export function topicOptions(client: QueryClient, topicId: number, { accountKey }: ReadScope) {
   return queryOptions({
     queryKey: queryKeys.topic(topicId),
     queryFn: ({ signal }): Promise<TopicDetail> => topics.get(topicId, signal),
@@ -29,18 +21,13 @@ export function topicOptions(
   });
 }
 
-export function replyOptions(
-  topicId: number,
-  { isAuthenticated }: ReadScope,
-  anchorPage = 1,
-) {
+export function replyOptions(topicId: number, { isAuthenticated }: ReadScope, anchorPage = 1) {
   const safeAnchorPage = Math.max(1, Math.floor(anchorPage));
   return infiniteQueryOptions({
     queryKey: queryKeys.topicReplies(topicId, isAuthenticated, safeAnchorPage),
     queryFn: ({ pageParam, signal }) => topics.replies(topicId, pageParam, signal),
     initialPageParam: safeAnchorPage,
-    getPreviousPageParam: (firstPage) =>
-      firstPage.page > 1 ? firstPage.page - 1 : undefined,
+    getPreviousPageParam: (firstPage) => (firstPage.page > 1 ? firstPage.page - 1 : undefined),
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     staleTime: QUERY_STALE_TIME.REPLIES,
   });

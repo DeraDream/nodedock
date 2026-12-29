@@ -91,8 +91,7 @@ export async function getQuietHoursSettings(): Promise<QuietHoursSettings> {
   ]);
 
   const settings: QuietHoursSettings = {
-    enabled:
-      quietRaw === null ? DEFAULT_QUIET_HOURS_SETTINGS.enabled : quietRaw === '1',
+    enabled: quietRaw === null ? DEFAULT_QUIET_HOURS_SETTINGS.enabled : quietRaw === '1',
     startMinutes: parseQuietMinutes(startRaw, DEFAULT_QUIET_START_MINUTES),
     endMinutes: parseQuietMinutes(endRaw, DEFAULT_QUIET_END_MINUTES),
   };
@@ -439,8 +438,7 @@ export function useNotificationResponseHandler(): void {
       }
 
       const data = response.notification.request.content.data as
-        | { route?: string; homeTab?: string }
-        | undefined;
+        { route?: string; homeTab?: string } | undefined;
       if (typeof data?.route === 'string' && data.route.startsWith('/')) {
         clearPendingTimer();
       }

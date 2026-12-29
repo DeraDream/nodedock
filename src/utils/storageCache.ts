@@ -49,21 +49,39 @@ const ESTIMATE_BATCH_SIZE = 500;
 const ESTIMATE_MAX_VALUES = 100_000;
 
 /** Approximate in-memory JSON size incrementally; large or cyclic values cannot block navigation. */
-export async function estimateQueryCache(queryClient?: QueryClient): Promise<{ bytes: number; count: number }> {
+export async function estimateQueryCache(
+  queryClient?: QueryClient,
+): Promise<{ bytes: number; count: number }> {
   if (!queryClient) return { bytes: 0, count: 0 };
   const queries = queryClient.getQueryCache().getAll();
   const seen = new WeakSet<object>();
   function* visit(value: unknown): Generator<number> {
-    if (typeof value === 'string') { yield (value.length + 2) * 2; return; }
-    if (typeof value === 'number' || typeof value === 'boolean') { yield String(value).length * 2; return; }
-    if (value === null) { yield 8; return; }
-    if (typeof value !== 'object' || seen.has(value)) { yield 0; return; }
+    if (typeof value === 'string') {
+      yield (value.length + 2) * 2;
+      return;
+    }
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      yield String(value).length * 2;
+      return;
+    }
+    if (value === null) {
+      yield 8;
+      return;
+    }
+    if (typeof value !== 'object' || seen.has(value)) {
+      yield 0;
+      return;
+    }
     seen.add(value);
     yield 4;
     for (const key in value) {
       if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
       yield Array.isArray(value) ? 2 : (key.length + 4) * 2;
-      try { yield* visit((value as Record<string, unknown>)[key]); } catch { /* Ignore inaccessible values. */ }
+      try {
+        yield* visit((value as Record<string, unknown>)[key]);
+      } catch {
+        /* Ignore inaccessible values. */
+      }
     }
   }
   let bytes = 0;
@@ -74,7 +92,8 @@ export async function estimateQueryCache(queryClient?: QueryClient): Promise<{ b
       bytes += amount;
       visited += 1;
       if (visited >= ESTIMATE_MAX_VALUES) return { bytes, count: queries.length };
-      if (visited % ESTIMATE_BATCH_SIZE === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (visited % ESTIMATE_BATCH_SIZE === 0)
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
   return { bytes, count: queries.length };
@@ -97,7 +116,9 @@ export function formatBytes(bytes: number): string {
   return `${value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2)} ${units[unitIndex]}`;
 }
 
-export async function inspectAppStorage(queryClient?: QueryClient): Promise<StorageBreakdown | null> {
+export async function inspectAppStorage(
+  queryClient?: QueryClient,
+): Promise<StorageBreakdown | null> {
   const [disk, query] = await Promise.all([
     inspectNativeCacheDirectory(),
     estimateQueryCache(queryClient),

@@ -482,11 +482,11 @@ function convertHtmlTableToMarkdown(tableHtml: string): string {
         .replace(/<br\s*\/?>/gi, ' / ')
         .replace(HTML_LINKED_IMG_TAG_REGEX, (t) => convertHtmlLinkedImgTag(t))
         .replace(HTML_IMG_TAG_REGEX, (t) => convertHtmlImgTag(t))
-        .replace(HTML_ANCHOR_TAG_REGEX, (t, inner: string) => convertHtmlAnchorTag(t, inner) ?? inner);
-      const cellText = stripHtml(cellInner)
-        .replace(/\s+/g, ' ')
-        .replace(/\|/g, '\\|')
-        .trim();
+        .replace(
+          HTML_ANCHOR_TAG_REGEX,
+          (t, inner: string) => convertHtmlAnchorTag(t, inner) ?? inner,
+        );
+      const cellText = stripHtml(cellInner).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim();
       cells.push(cellText || ' ');
     }
     if (cells.length > 0) {
@@ -919,14 +919,11 @@ function normalizeInlineHtmlAndCodeReports(source: string): string {
     },
   );
 
-  const masked = withAnsiImages.replace(
-    /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g,
-    (codeChunk) => {
-      const idx = codeSegments.length;
-      codeSegments.push(codeChunk);
-      return `\u0000CODE_SEG_${idx}\u0000`;
-    },
-  );
+  const masked = withAnsiImages.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`/g, (codeChunk) => {
+    const idx = codeSegments.length;
+    codeSegments.push(codeChunk);
+    return `\u0000CODE_SEG_${idx}\u0000`;
+  });
 
   // Normalize raw HTML tags frequently written directly inside NodeSeek Markdown posts
   const normalized = masked

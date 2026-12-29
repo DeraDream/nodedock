@@ -202,14 +202,14 @@ export function BlockImage({
         </Pressable>
         <Pressable
           hitSlop={8}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              const ansiSrc = isAnsiTerminal ? getAnsiTerminalSource(uri) : undefined;
-              const externalTarget = ansiSrc ? extractReportUrlFromAnsi(ansiSrc) : uri;
-              if (externalTarget) {
-                void openExternalUrl(externalTarget);
-              }
-            }}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            const ansiSrc = isAnsiTerminal ? getAnsiTerminalSource(uri) : undefined;
+            const externalTarget = ansiSrc ? extractReportUrlFromAnsi(ansiSrc) : uri;
+            if (externalTarget) {
+              void openExternalUrl(externalTarget);
+            }
+          }}
           accessibilityRole="button"
           accessibilityLabel="在浏览器中打开图片"
         >
@@ -370,8 +370,7 @@ export function BlockImage({
     );
   }
 
-  const actionUri =
-    overrideUri && /^https?:\/\//i.test(overrideUri) ? overrideUri : uri;
+  const actionUri = overrideUri && /^https?:\/\//i.test(overrideUri) ? overrideUri : uri;
 
   const handleFallbackLongPress = () => {
     if (Platform.OS === 'ios' || isSmall) return;
@@ -385,8 +384,7 @@ export function BlockImage({
         ? [
             {
               label: `保存全部 ${allUris.length} 张`,
-              onPress: () =>
-                runNativeMediaAction({ action: 'saveAll', uri: actionUri, allUris }),
+              onPress: () => runNativeMediaAction({ action: 'saveAll', uri: actionUri, allUris }),
             },
           ]
         : []),
@@ -441,7 +439,8 @@ export function BlockImage({
             style={{ width: '100%', height: '100%' }}
             onMeasure={(imageUri, size) => {
               setLoaded(true);
-              if (cachedSize?.width !== size.width || cachedSize.height !== size.height) onMeasure(imageUri, size);
+              if (cachedSize?.width !== size.width || cachedSize.height !== size.height)
+                onMeasure(imageUri, size);
             }}
             onError={() => setFailed(true)}
           />

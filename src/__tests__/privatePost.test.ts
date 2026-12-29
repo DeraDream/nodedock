@@ -93,7 +93,12 @@ it('强制刷新时会将禁用缓存传给 WebView 兜底', async () => {
   const fetcher = jest.fn(async () => ({ status: 404, text: html, url: path }));
   registerWebViewTextFetcher(fetcher);
   await requestWeb(path, { noCache: true });
-  expect(fetcher).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(Number), true);
+  expect(fetcher).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.any(String),
+    expect.any(Number),
+    true,
+  );
 });
 
 it('原生遇到 Cloudflare 质询时，WebView 返回的私有帖 404 也可识别', async () => {

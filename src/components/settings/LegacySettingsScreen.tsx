@@ -62,14 +62,8 @@ export function LegacySettingsScreen() {
     contentImageMode,
     setContentImageMode,
   } = useAppTheme();
-  const {
-    isAuthenticated,
-    hasWebSession,
-    webSessionExpired,
-    authMode,
-    webSession,
-    logout,
-  } = useAuth();
+  const { isAuthenticated, hasWebSession, webSessionExpired, authMode, webSession, logout } =
+    useAuth();
   const { hasVisited } = useHasVisitedScreen();
   const { data: rawMember } = useCurrentMember({ enabled: hasVisited });
   const member = matchMemberForUsername(rawMember, webSession?.username);
@@ -138,14 +132,18 @@ export function LegacySettingsScreen() {
     useCallback(() => {
       let active = true;
       setCacheSizeLabel('计算中...');
-      void inspectAppStorage(queryClient).then((stats) => {
-        if (active) setCacheSizeLabel(stats ? formatBytes(stats.clearableBytes) : '统计失败');
-      }).catch(() => {
-        if (active) setCacheSizeLabel('统计失败');
-      });
+      void inspectAppStorage(queryClient)
+        .then((stats) => {
+          if (active) setCacheSizeLabel(stats ? formatBytes(stats.clearableBytes) : '统计失败');
+        })
+        .catch(() => {
+          if (active) setCacheSizeLabel('统计失败');
+        });
       setCurrentAppIcon(getCurrentAppIconAsset());
       void getBackgroundNotificationsEnabled().then(setBgNotifyEnabled);
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }, [queryClient]),
   );
 
@@ -167,13 +165,17 @@ export function LegacySettingsScreen() {
         const result = await enableBackgroundNotifications();
         if (!result.granted) {
           setBgNotifyEnabled(false);
-          Alert.alert('未开启系统通知权限', '请在系统设置中允许 NodeDock 发送通知后再开启此功能。', [
-            { text: '取消', style: 'cancel' },
-            {
-              text: '前往系统设置',
-              onPress: () => void Linking.openSettings(),
-            },
-          ]);
+          Alert.alert(
+            '未开启系统通知权限',
+            '请在系统设置中允许 NodeDock 发送通知后再开启此功能。',
+            [
+              { text: '取消', style: 'cancel' },
+              {
+                text: '前往系统设置',
+                onPress: () => void Linking.openSettings(),
+              },
+            ],
+          );
           return;
         }
         setBgNotifyEnabled(true);

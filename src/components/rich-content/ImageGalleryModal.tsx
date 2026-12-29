@@ -181,7 +181,11 @@ export function ImageGalleryModal({
           style={{ width: size.width, height: size.height }}
         >
           {isSvgImageUrl(uri) && Platform.OS !== 'web' ? (
-            <LiveSvgImage uri={uri} style={{ width: size.width, height: size.height }} onMeasure={onMeasureImage} />
+            <LiveSvgImage
+              uri={uri}
+              style={{ width: size.width, height: size.height }}
+              onMeasure={onMeasureImage}
+            />
           ) : (
             <Image
               source={buildNodeSeekImageSource(uri)}

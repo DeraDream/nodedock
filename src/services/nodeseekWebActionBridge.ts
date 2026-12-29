@@ -51,7 +51,8 @@ export function registerNodeSeekWebActionDriver(driver: WebActionHostDriver | nu
   activeDriver = driver;
   registerWebViewTextFetcher(
     driver
-      ? (url, accept, timeoutMs, noCache) => fetchNodeSeekTextViaWebView({ url, accept, timeoutMs, noCache })
+      ? (url, accept, timeoutMs, noCache) =>
+          fetchNodeSeekTextViaWebView({ url, accept, timeoutMs, noCache })
       : null,
   );
 }
@@ -102,10 +103,7 @@ async function executeWriteTaskWithSessionRecovery(
   return firstResult;
 }
 
-function throwForBridgeFailure(
-  result: WebActionBridgeResult,
-  fallbackMessage: string,
-): never {
+function throwForBridgeFailure(result: WebActionBridgeResult, fallbackMessage: string): never {
   const reason = result.reason || '';
   const msg = (result.message || '').trim();
 
@@ -119,11 +117,11 @@ function throwForBridgeFailure(
 
   if (reason === 'login_required' || result.statusCode === 401) {
     notifyWebSessionExpired();
-    throw new NodeSeekApiError(
-      msg || '登录状态已失效，请重新登录 NodeSeek',
-      401,
-      'UNAUTHORIZED',
-    );
+    throw new NodeSeekApiError(msg || '登录状态已失效，请重新登录 NodeSeek', 401, 'UNAUTHORIZED');
+  }
+
+  if (result.statusCode === 429) {
+    throw new NodeSeekApiError(msg || '请求过于频繁，请稍后再试', 429, 'RATE_LIMITED');
   }
 
   if (reason === 'editor_not_found') {
@@ -139,6 +137,13 @@ function throwForBridgeFailure(
     result.statusCode && result.statusCode >= 400 ? result.statusCode : 400,
     'API_ERROR',
   );
+}
+
+function throwForSubmissionFailure(result: WebActionBridgeResult, fallbackMessage: string): never {
+  if (result.reason === 'submit_timeout' || result.reason === 'network_error') {
+    throw new NodeSeekApiError('网络中断或请求超时，提交结果尚未确认', 0, 'NETWORK_ERROR');
+  }
+  throwForBridgeFailure(result, fallbackMessage);
 }
 
 /**
@@ -481,7 +486,7 @@ true;
   void syncWebViewCookies('nodeseek.com');
 
   if (!result.ok) {
-    throwForBridgeFailure(result, '发表回复失败');
+    throwForSubmissionFailure(result, '发表回复失败');
   }
 
   const rawCommentId = result.data?.commentId ?? result.data?.id;
@@ -789,7 +794,7 @@ true;
   void syncWebViewCookies('nodeseek.com');
 
   if (!result.ok) {
-    throwForBridgeFailure(result, '发布主题失败');
+    throwForSubmissionFailure(result, '发布主题失败');
   }
 
   const data = (result.data ?? {}) as Record<string, unknown>;
@@ -956,13 +961,13 @@ export async function fetchNodeSeekTextViaWebView(params: {
 
   // 只读请求不排在写操作队列后面：页面已就绪时直接在页面内并发 fetch，避免打开帖子时多个读请求串行等待
   const result = await driver.execute({
-      requestId,
-      targetUrl: `${DEFAULT_API_HOST}/`,
-      reuseAnyNodeSeekPage: true,
-      readOnlyShared: true,
-      timeoutMs,
-      refreshAfterSuccess: false,
-      buildScript: (_id, budgetMs) => `
+    requestId,
+    targetUrl: `${DEFAULT_API_HOST}/`,
+    reuseAnyNodeSeekPage: true,
+    readOnlyShared: true,
+    timeoutMs,
+    refreshAfterSuccess: false,
+    buildScript: (_id, budgetMs) => `
 (function() {
   const requestId = ${sReqId};
   const targetPath = ${sPath};
@@ -1010,7 +1015,7 @@ export async function fetchNodeSeekTextViaWebView(params: {
 })();
 true;
 `,
-    });
+  });
 
   if (!result.ok || !result.data) return null;
   void syncWebViewCookies('nodeseek.com');
@@ -1541,7 +1546,10 @@ true;
       return;
     }
 
-    if (!/\/new-discussion|[/?&]edit/i.test(followEditUrl) || /\/post-\d+/i.test(new URL(followEditUrl).pathname)) {
+    if (
+      !/\/new-discussion|[/?&]edit/i.test(followEditUrl) ||
+      /\/post-\d+/i.test(new URL(followEditUrl).pathname)
+    ) {
       throw new NodeSeekApiError('未能进入编辑页面，已取消提交', 400, 'API_ERROR');
     }
 

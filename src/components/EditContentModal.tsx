@@ -45,12 +45,7 @@ interface EditContentModalProps {
   onSubmit: (payload: { title?: string; content: string }) => void;
 }
 
-export function EditContentModal({
-  target,
-  submitting,
-  onClose,
-  onSubmit,
-}: EditContentModalProps) {
+export function EditContentModal({ target, submitting, onClose, onSubmit }: EditContentModalProps) {
   const { colors, typography } = useAppTheme();
   const insets = useSafeAreaInsets();
   const bodyInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -146,8 +141,8 @@ export function EditContentModal({
 
   const isDirty = Boolean(
     target &&
-      (draftContent !== (target.initialContent ?? '') ||
-        (isTopicMode && draftTitle !== (target.initialTitle ?? ''))),
+    (draftContent !== (target.initialContent ?? '') ||
+      (isTopicMode && draftTitle !== (target.initialTitle ?? ''))),
   );
 
   // iOS convention (Mail / Notes): confirm before discarding unsaved changes.
@@ -183,12 +178,7 @@ export function EditContentModal({
       presentationStyle="pageSheet"
       onRequestClose={requestClose}
     >
-      <View
-        style={[
-          styles.root,
-          { backgroundColor: colors.card, paddingBottom: keyboardHeight },
-        ]}
-      >
+      <View style={[styles.root, { backgroundColor: colors.card, paddingBottom: keyboardHeight }]}>
         {/* Native-styled iOS 26 Modal Sheet Grabber + Capsule Toolbar Header */}
         {Platform.OS === 'ios' ? (
           <View style={styles.grabberWrap}>

@@ -4,8 +4,17 @@ import { queryKeys } from '@/api/queryKeys';
 import { prepareFreshTopicEntry } from '@/components/topic-detail/freshTopicEntry';
 
 describe('fresh topic entry', () => {
-  it('cancels and clears the selected topic and all its cached reply pages before opening', async () => {
+  const clients: QueryClient[] = [];
+  const createClient = () => {
     const client = new QueryClient();
+    clients.push(client);
+    return client;
+  };
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.clear();
+  });
+  it('cancels and clears the selected topic and all its cached reply pages before opening', async () => {
+    const client = createClient();
     const detail = queryKeys.topic(42);
     const replies = queryKeys.topicReplies(42, true);
     const laterReplies = queryKeys.topicReplies(42, true, 3);
@@ -17,13 +26,19 @@ describe('fresh topic entry', () => {
     client.setQueryData(action, { liked: true });
     client.setQueryData(other, { title: 'unrelated' });
     let aborted = false;
-    const pending = client.fetchQuery({
-      queryKey: detail,
-      staleTime: 0,
-      queryFn: ({ signal }) => new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')); });
-      }),
-    }).catch(() => undefined);
+    const pending = client
+      .fetchQuery({
+        queryKey: detail,
+        staleTime: 0,
+        queryFn: ({ signal }) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => {
+              aborted = true;
+              reject(new Error('aborted'));
+            });
+          }),
+      })
+      .catch(() => undefined);
     const invalidate = jest.fn(() => expect(aborted).toBe(true));
     expect(await prepareFreshTopicEntry(client, 42, invalidate)).toBe(true);
     await pending;
@@ -36,7 +51,7 @@ describe('fresh topic entry', () => {
   });
 
   it('refetches even when the same topic was just opened and remains fresh in React Query', async () => {
-    const client = new QueryClient();
+    const client = createClient();
     const invalidate = jest.fn();
     const fetchTopic = jest.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('updated');
     const options = { queryKey: queryKeys.topic(42), queryFn: fetchTopic, staleTime: 300_000 };
@@ -49,7 +64,7 @@ describe('fresh topic entry', () => {
   });
 
   it('does not clear caches or start an entry after the screen closes', async () => {
-    const client = new QueryClient();
+    const client = createClient();
     client.setQueryData(queryKeys.topic(42), 'old');
     const invalidate = jest.fn();
     expect(await prepareFreshTopicEntry(client, 42, invalidate, () => false)).toBe(false);

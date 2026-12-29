@@ -19,8 +19,10 @@ export async function prepareFreshTopicEntry(
   ]);
   if (!isCurrent()) return false;
   invalidatePostPageCache(topicId);
-  for (const query of client.getQueryCache().findAll({ queryKey: detailKey, exact: true })) query.reset();
+  for (const query of client.getQueryCache().findAll({ queryKey: detailKey, exact: true }))
+    query.reset();
   for (const query of client.getQueryCache().findAll({ queryKey: repliesKey })) query.reset();
-  for (const query of client.getQueryCache().findAll({ queryKey: actionKey, exact: true })) query.reset();
+  for (const query of client.getQueryCache().findAll({ queryKey: actionKey, exact: true }))
+    query.reset();
   return true;
 }

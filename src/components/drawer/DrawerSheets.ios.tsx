@@ -33,7 +33,11 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 
 import { AvatarImage } from '@/components/AvatarImage';
-import { SettingsIcon, SettingsIconTitle, SettingsLinkRow } from '@/components/settings/SettingsRows';
+import {
+  SettingsIcon,
+  SettingsIconTitle,
+  SettingsLinkRow,
+} from '@/components/settings/SettingsRows';
 import type { ThemeMode, ViewMode } from '@/theme/ThemeProvider';
 import {
   ACCENT_COLOR_PRESETS,
@@ -89,10 +93,7 @@ export function DrawerAccountSheet({
         >
           <Toolbar>
             <Form
-              modifiers={[
-                navigationTitle('账号管理'),
-                navigationBarTitleDisplayMode('inline'),
-              ]}
+              modifiers={[navigationTitle('账号管理'), navigationBarTitleDisplayMode('inline')]}
             >
               {isAuthenticated ? (
                 <Section>
@@ -311,9 +312,7 @@ export function DrawerAppearanceSheet({
                       <HStack spacing={12}>
                         <Image systemName="circle.fill" size={18} color={swatchHex} />
                         <Text
-                          modifiers={[
-                            foregroundStyle({ type: 'hierarchical', style: 'primary' }),
-                          ]}
+                          modifiers={[foregroundStyle({ type: 'hierarchical', style: 'primary' })]}
                         >
                           {preset.label}
                         </Text>

@@ -32,9 +32,13 @@ export function useStorageStats(queryClient: QueryClient) {
       if (generation.current === request) setStatus('error');
     }
   }, [queryClient]);
-  useFocusEffect(useCallback(() => {
-    void reloadStats();
-    return () => { generation.current += 1; };
-  }, [reloadStats]));
+  useFocusEffect(
+    useCallback(() => {
+      void reloadStats();
+      return () => {
+        generation.current += 1;
+      };
+    }, [reloadStats]),
+  );
   return { breakdown, status, reloadStats };
 }

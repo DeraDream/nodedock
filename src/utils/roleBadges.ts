@@ -1,12 +1,5 @@
 export type RoleBadgeTone =
-  | 'admin'
-  | 'mod'
-  | 'dev'
-  | 'vendor'
-  | 'bot'
-  | 'warning'
-  | 'muted'
-  | 'neutral';
+  'admin' | 'mod' | 'dev' | 'vendor' | 'bot' | 'warning' | 'muted' | 'neutral';
 
 export interface ResolvedBadgeVisual {
   label: string;

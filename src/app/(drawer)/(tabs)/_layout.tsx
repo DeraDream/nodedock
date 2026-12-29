@@ -125,80 +125,83 @@ export default function TabsLayout() {
       ]}
     >
       <NativeTabs
-      hidden={isTabBarHidden}
-      minimizeBehavior={
-        SUPPORTS_TAB_BAR_MINIMIZE ? (autoMinimizeTabBar ? 'onScrollDown' : 'never') : undefined
-      }
-      labelVisibilityMode="labeled"
-      tintColor={activeColor}
-      backgroundColor={useLiquidGlass ? undefined : colors.tabBarBg}
-      blurEffect={useLiquidGlass ? undefined : 'none'}
-      shadowColor={useLiquidGlass ? undefined : colors.divider}
-      disableTransparentOnScrollEdge={!useLiquidGlass}
-      indicatorColor={colors.surface2}
-      iconColor={{ default: inactiveColor, selected: activeColor }}
-      labelStyle={{
-        default: { color: inactiveColor, fontSize: 10, fontWeight: '400' },
-        selected: { color: activeColor, fontSize: 10, fontWeight: '500' },
-      }}
-    >
-      <NativeTabs.Trigger
-        name="(home)"
-        contentStyle={contentStyle}
-        listeners={{
-          tabPress: () => {
-            if (isOnHomeRootRef.current) {
-              emitHomeTabRetap();
-            }
-          },
+        hidden={isTabBarHidden}
+        minimizeBehavior={
+          SUPPORTS_TAB_BAR_MINIMIZE ? (autoMinimizeTabBar ? 'onScrollDown' : 'never') : undefined
+        }
+        labelVisibilityMode="labeled"
+        tintColor={activeColor}
+        backgroundColor={useLiquidGlass ? undefined : colors.tabBarBg}
+        blurEffect={useLiquidGlass ? undefined : 'none'}
+        shadowColor={useLiquidGlass ? undefined : colors.divider}
+        disableTransparentOnScrollEdge={!useLiquidGlass}
+        indicatorColor={colors.surface2}
+        iconColor={{ default: inactiveColor, selected: activeColor }}
+        labelStyle={{
+          default: { color: inactiveColor, fontSize: 10, fontWeight: '400' },
+          selected: { color: activeColor, fontSize: 10, fontWeight: '500' },
         }}
       >
-        <NativeTabs.Trigger.Label>首页</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          renderingMode="template"
-          sf={{ default: 'house', selected: 'house.fill' }}
-          src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="home-outline" />}
-        />
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger
+          name="(home)"
+          contentStyle={contentStyle}
+          listeners={{
+            tabPress: () => {
+              if (isOnHomeRootRef.current) {
+                emitHomeTabRetap();
+              }
+            },
+          }}
+        >
+          <NativeTabs.Trigger.Label>首页</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon
+            renderingMode="template"
+            sf={{ default: 'house', selected: 'house.fill' }}
+            src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="home-outline" />}
+          />
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="(nodes)" contentStyle={contentStyle}>
-        <NativeTabs.Trigger.Label>节点</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          renderingMode="template"
-          sf={{ default: 'square.grid.2x2', selected: 'square.grid.2x2.fill' }}
-          src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="grid-outline" />}
-        />
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="(nodes)" contentStyle={contentStyle}>
+          <NativeTabs.Trigger.Label>节点</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon
+            renderingMode="template"
+            sf={{ default: 'square.grid.2x2', selected: 'square.grid.2x2.fill' }}
+            src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="grid-outline" />}
+          />
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="(notifications)" contentStyle={contentStyle}>
-        <NativeTabs.Trigger.Label>消息</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          renderingMode="template"
-          sf={{ default: 'bell', selected: 'bell.fill' }}
-          src={
-            <NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="notifications-outline" />
-          }
-        />
-        <NativeTabs.Trigger.Badge hidden={!unreadBadge}>{unreadBadge}</NativeTabs.Trigger.Badge>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="(notifications)" contentStyle={contentStyle}>
+          <NativeTabs.Trigger.Label>消息</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon
+            renderingMode="template"
+            sf={{ default: 'bell', selected: 'bell.fill' }}
+            src={
+              <NativeTabs.Trigger.VectorIcon
+                family={RefinedIonicons}
+                name="notifications-outline"
+              />
+            }
+          />
+          <NativeTabs.Trigger.Badge hidden={!unreadBadge}>{unreadBadge}</NativeTabs.Trigger.Badge>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="(me)" contentStyle={contentStyle}>
-        <NativeTabs.Trigger.Label>我的</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          renderingMode="template"
-          sf={{ default: 'person', selected: 'person.fill' }}
-          src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="person-outline" />}
-        />
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="(me)" contentStyle={contentStyle}>
+          <NativeTabs.Trigger.Label>我的</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon
+            renderingMode="template"
+            sf={{ default: 'person', selected: 'person.fill' }}
+            src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="person-outline" />}
+          />
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="(search)" role="search" contentStyle={contentStyle}>
-        <NativeTabs.Trigger.Label>搜索</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          renderingMode="template"
-          sf="magnifyingglass"
-          src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="search-outline" />}
-        />
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="(search)" role="search" contentStyle={contentStyle}>
+          <NativeTabs.Trigger.Label>搜索</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon
+            renderingMode="template"
+            sf="magnifyingglass"
+            src={<NativeTabs.Trigger.VectorIcon family={RefinedIonicons} name="search-outline" />}
+          />
+        </NativeTabs.Trigger>
       </NativeTabs>
     </Animated.View>
   );

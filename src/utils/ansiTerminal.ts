@@ -52,9 +52,7 @@ export function stripAnsiControlSequences(ansi: string): string {
 
 export function extractReportUrlFromAnsi(ansi: string): string | undefined {
   const plain = stripAnsiControlSequences(ansi);
-  const checkPlaceMatch = plain.match(
-    /https?:\/\/report\.check\.place\/[A-Za-z0-9/_-]+\.svg\b/i,
-  );
+  const checkPlaceMatch = plain.match(/https?:\/\/report\.check\.place\/[A-Za-z0-9/_-]+\.svg\b/i);
   if (checkPlaceMatch) return checkPlaceMatch[0];
   const anyUrlMatch = plain.match(/报告链接[：:]\s*(https?:\/\/[^\s]+)/i);
   return anyUrlMatch?.[1];

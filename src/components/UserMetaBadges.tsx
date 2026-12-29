@@ -32,7 +32,7 @@ export interface UserMetaBadgesProps {
 
 /**
  * 在用户昵称旁静默渲染：
- * 1. 先展示已有等级与注册天数，每次挂载、切换用户或重新进入页面时主动更新；
+ * 1. 先展示已有等级与注册天数，再按需更新（短时间内避免重复查询）；
  * 2. 本地自定义用户备注标签（如 `靠谱卖家` / `谨慎交易` 彩色胶囊）。
  */
 export function UserMetaBadges({

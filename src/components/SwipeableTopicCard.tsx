@@ -18,10 +18,7 @@ import { useModeration } from '@/store/ModerationProvider';
 import { useReadLater } from '@/store/readLater';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing } from '@/theme/tokens';
-import {
-  NativeTopicContextMenuView,
-  type NativeTopicMenuActionType,
-} from '@/utils/cookieBridge';
+import { NativeTopicContextMenuView, type NativeTopicMenuActionType } from '@/utils/cookieBridge';
 import { toastError, toastSuccess } from '@/utils/toast';
 
 type BaseTopicCardProps = React.ComponentProps<typeof TopicCard>;
@@ -55,7 +52,10 @@ export function SwipeableTopicCard(props: SwipeableTopicCardProps) {
   return <SwipeableTopicCardInner key={props.topic.id} {...props} />;
 }
 
-function SwipeableTopicCardInner({ alwaysAllowSwipe = false, ...cardProps }: SwipeableTopicCardProps) {
+function SwipeableTopicCardInner({
+  alwaysAllowSwipe = false,
+  ...cardProps
+}: SwipeableTopicCardProps) {
   const { topic, onPress, onLongPress } = cardProps;
   const { viewMode } = useAppTheme();
   const { listSwipeActions } = useDevicePrefs();
@@ -63,6 +63,7 @@ function SwipeableTopicCardInner({ alwaysAllowSwipe = false, ...cardProps }: Swi
 
   const swipeRef = useRef<SwipeableMethods | null>(null);
   const menuCooldownUntilRef = useRef(0);
+  const favoritePendingRef = useRef(false);
   const queryClient = useQueryClient();
   const { hasWebSession } = useAuth();
   const { isInReadLater, toggle } = useReadLater();
@@ -87,6 +88,7 @@ function SwipeableTopicCardInner({ alwaysAllowSwipe = false, ...cardProps }: Swi
   const isCollected = cachedActionState?.isCollected ?? false;
 
   const handleFavorite = useCallback(async () => {
+    if (favoritePendingRef.current) return;
     closeSwipe();
     if (!hasWebSession) {
       toastError('收藏需要先登录 NodeSeek');
@@ -94,6 +96,7 @@ function SwipeableTopicCardInner({ alwaysAllowSwipe = false, ...cardProps }: Swi
     }
     const currentlyCollected =
       queryClient.getQueryData<TopicActionState>(actionStateKey)?.isCollected ?? false;
+    favoritePendingRef.current = true;
     try {
       const nextCollected = await topicsApi.toggleFavorite(topic.id, currentlyCollected);
       queryClient.setQueryData<TopicActionState>(actionStateKey, (prev) => ({
@@ -112,6 +115,7 @@ function SwipeableTopicCardInner({ alwaysAllowSwipe = false, ...cardProps }: Swi
         err instanceof Error ? err.message : undefined,
       );
     } finally {
+      favoritePendingRef.current = false;
       void queryClient.invalidateQueries({ queryKey: actionStateKey });
       void queryClient.invalidateQueries({ queryKey: queryKeys.favoriteTopics() });
     }
@@ -251,29 +255,30 @@ function SwipeableTopicCardInner({ alwaysAllowSwipe = false, ...cardProps }: Swi
   const useNativeContextMenu = Boolean(NativeTopicContextMenuView && !onLongPress);
   const isCardMode = viewMode === 'card';
 
-  const cardElement = useNativeContextMenu && NativeTopicContextMenuView ? (
-    <NativeTopicContextMenuView
-      inReadLater={inReadLater}
-      isCollected={isCollected}
-      isRead={isRead}
-      isCardMode={isCardMode}
-      menuEnabled
-      onMenuVisibilityChange={(e) => {
-        menuCooldownUntilRef.current = e.nativeEvent.visible
-          ? Number.MAX_SAFE_INTEGER
-          : Date.now() + 260;
-      }}
-      onMenuAction={(e) => handleNativeMenuAction(e.nativeEvent.action)}
-    >
-      <TopicCard {...cardProps} onPress={handleGuardedPress} />
-    </NativeTopicContextMenuView>
-  ) : (
-    <TopicCard
-      {...cardProps}
-      onPress={handleGuardedPress}
-      onLongPress={handleFallbackLongPress}
-    />
-  );
+  const cardElement =
+    useNativeContextMenu && NativeTopicContextMenuView ? (
+      <NativeTopicContextMenuView
+        inReadLater={inReadLater}
+        isCollected={isCollected}
+        isRead={isRead}
+        isCardMode={isCardMode}
+        menuEnabled
+        onMenuVisibilityChange={(e) => {
+          menuCooldownUntilRef.current = e.nativeEvent.visible
+            ? Number.MAX_SAFE_INTEGER
+            : Date.now() + 260;
+        }}
+        onMenuAction={(e) => handleNativeMenuAction(e.nativeEvent.action)}
+      >
+        <TopicCard {...cardProps} onPress={handleGuardedPress} />
+      </NativeTopicContextMenuView>
+    ) : (
+      <TopicCard
+        {...cardProps}
+        onPress={handleGuardedPress}
+        onLongPress={handleFallbackLongPress}
+      />
+    );
 
   const [actionsMounted, setActionsMounted] = useState(false);
 

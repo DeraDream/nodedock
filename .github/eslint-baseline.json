@@ -1,0 +1,21 @@
+{
+  "src/app/(drawer)/(tabs)/(home,nodes,notifications,me,search)/image-service.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/app/(drawer)/(tabs)/_layout.tsx|react-hooks/refs|2": 1,
+  "src/app/edit-tabs.tsx|react-hooks/immutability|2": 7,
+  "src/app/nodeimage-config.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/app/web-signin.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/components/Base64DecodeModal.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/components/EditContentModal.tsx|react-hooks/set-state-in-effect|2": 2,
+  "src/components/LiquidGlassTabBar.tsx|react-hooks/immutability|2": 4,
+  "src/components/MemberProfileContent.tsx|react-hooks/exhaustive-deps|1": 1,
+  "src/components/MemberQuickCardModal.tsx|react-hooks/set-state-in-effect|2": 2,
+  "src/components/TopicDetailContent.tsx|react-hooks/exhaustive-deps|1": 1,
+  "src/components/TopicDetailContent.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/components/app-icon-picker.tsx|@typescript-eslint/no-require-imports|1": 2,
+  "src/components/rich-content/ContentImages.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/components/rich-content/ImageGalleryModal.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/components/rich-content/NativeMediaContextMenu.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/components/settings/legacy/AppearanceSection.tsx|react-hooks/set-state-in-effect|2": 1,
+  "src/utils/hotTopicCover.ts|react-hooks/set-state-in-effect|2": 1,
+  "src/utils/nodeseekImage.ts|react-hooks/set-state-in-effect|2": 1
+}

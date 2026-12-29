@@ -4,12 +4,16 @@ interface BadgeJob {
   subscribers: number;
 }
 
-/** Share only pending requests. A later visit always refreshes even a cached rank. */
+const BADGE_REFRESH_INTERVAL_MS = 5 * 60_000;
+const MAX_RECENT_LOOKUPS = 600;
+
+/** Share pending requests and avoid repeatedly refreshing the same user during short visits. */
 export function createMemberBadgeQueue(
   fetchBadge: (username: string, uid?: number) => Promise<unknown>,
 ) {
   const pending = new Map<string, BadgeJob>();
   const waiting = new Map<string, BadgeJob>();
+  const recentlyFetched = new Map<string, number>();
   let running = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resumeAt = 0;
@@ -26,6 +30,14 @@ export function createMemberBadgeQueue(
         waiting.delete(key);
         running += 1;
         void fetchBadge(job.username, job.uid)
+          .then(() => {
+            recentlyFetched.delete(key);
+            recentlyFetched.set(key, Date.now());
+            if (recentlyFetched.size > MAX_RECENT_LOOKUPS) {
+              const oldest = recentlyFetched.keys().next().value;
+              if (oldest !== undefined) recentlyFetched.delete(oldest);
+            }
+          })
           .catch((error) => {
             // Keep the previous badge on failure. Pause all lookups on rate limits/challenges.
             if (error?.code === 'RATE_LIMITED' || error?.code === 'CHALLENGE_REQUIRED') {
@@ -46,6 +58,10 @@ export function createMemberBadgeQueue(
   return (username: string, uid?: number) => {
     const key = username.trim().toLowerCase();
     if (!key) return () => {};
+    const lastFetched = recentlyFetched.get(key);
+    if (lastFetched !== undefined && Date.now() - lastFetched < BADGE_REFRESH_INTERVAL_MS) {
+      return () => {};
+    }
     let job = pending.get(key);
     if (!job) {
       job = { username: username.trim(), uid, subscribers: 0 };

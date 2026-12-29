@@ -41,7 +41,11 @@ export default function HomeScreen() {
         }
         right={
           selection ? (
-            <TopicDetailContent key={`${selection.id}:${selection.revision}`} topicId={selection.id} embedded />
+            <TopicDetailContent
+              key={`${selection.id}:${selection.revision}`}
+              topicId={selection.id}
+              embedded
+            />
           ) : (
             <SplitDetailPlaceholder tab="home" />
           )

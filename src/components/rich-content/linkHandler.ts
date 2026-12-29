@@ -122,7 +122,10 @@ function tryOpenNodeSeekPath(
   return false;
 }
 
-function tryOpenNodeSeekInternalUrl(url: string, topicContext?: TopicLinkContextValue | null): boolean {
+function tryOpenNodeSeekInternalUrl(
+  url: string,
+  topicContext?: TopicLinkContextValue | null,
+): boolean {
   const trimmed = url.trim();
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
     const hashIdx = trimmed.indexOf('#');

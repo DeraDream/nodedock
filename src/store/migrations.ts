@@ -68,7 +68,9 @@ async function migrateSecureKey(oldKey: string, newKey: string): Promise<boolean
       await rawSetSecure(newKey, oldVal);
       const verifiedVal = await rawGetSecure(newKey);
       if (verifiedVal !== oldVal) {
-        logger.warn(`[migrations] SecureStore read-back mismatch for "${newKey}", keeping "${oldKey}"`);
+        logger.warn(
+          `[migrations] SecureStore read-back mismatch for "${newKey}", keeping "${oldKey}"`,
+        );
         return false;
       }
     }
@@ -93,7 +95,9 @@ async function migratePrefKey(oldKey: string, newKey: string): Promise<boolean> 
       await AsyncStorage.setItem(newKey, oldVal);
       const verifiedVal = await AsyncStorage.getItem(newKey);
       if (verifiedVal !== oldVal) {
-        logger.warn(`[migrations] AsyncStorage read-back mismatch for "${newKey}", keeping "${oldKey}"`);
+        logger.warn(
+          `[migrations] AsyncStorage read-back mismatch for "${newKey}", keeping "${oldKey}"`,
+        );
         return false;
       }
     }

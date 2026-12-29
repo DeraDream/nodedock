@@ -54,7 +54,9 @@ function LegacyAboutScreen() {
           </Text>
         </View>
 
-        <Text style={[typography.sectionHeader, styles.sectionTitle, { color: colors.textSecondary }]}>
+        <Text
+          style={[typography.sectionHeader, styles.sectionTitle, { color: colors.textSecondary }]}
+        >
           鸣谢
         </Text>
         <View style={[styles.card, { backgroundColor: colors.card, paddingVertical: 4 }]}>

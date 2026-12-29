@@ -29,10 +29,7 @@ import {
   resolvePeerCoverPreset,
   resolveProfileCover,
 } from '@/utils/profileCoverTheme';
-import {
-  isNodesListScrollMounted,
-  supportsTabBarMinimize,
-} from '@/utils/tabBarScrollSync';
+import { isNodesListScrollMounted, supportsTabBarMinimize } from '@/utils/tabBarScrollSync';
 import { compileTitleFilters } from '@/utils/titleFilter';
 import {
   buildUserListsSnapshot,
@@ -188,9 +185,7 @@ describe('userListsSnapshotCache (NodeDock adaptations)', () => {
     const raw = JSON.stringify(built);
     const parsed = parseUserListsSnapshot(raw, now + 1000);
     expect(parsed).not.toBeNull();
-    expect(
-      parseUserListsSnapshot(raw, now + USER_LISTS_SNAPSHOT_MAX_AGE_MS + 1000),
-    ).toBeNull();
+    expect(parseUserListsSnapshot(raw, now + USER_LISTS_SNAPSHOT_MAX_AGE_MS + 1000)).toBeNull();
 
     const qc = new QueryClient();
     const wrongOutcome = seedUserListsSnapshotToQueryClient(
@@ -212,6 +207,7 @@ describe('userListsSnapshotCache (NodeDock adaptations)', () => {
     expect(qc.getQueryState(KEY_BUILDERS.notificationsKey)?.dataUpdatedAt).toBe(
       USER_LISTS_STALE_UPDATED_AT,
     );
+    qc.clear();
   });
 });
 
@@ -296,9 +292,7 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
       hiddenTopics: [{ id: 404, hiddenAt: 1 }],
       hiddenReplyIds: [],
     });
-    setTitleFilterSnapshot(
-      compileTitleFilters([{ pattern: 'AFF推广', createdAt: 1 }]),
-    );
+    setTitleFilterSnapshot(compileTitleFilters([{ pattern: 'AFF推广', createdAt: 1 }]));
 
     expect(isTopicModeratedSnapshot(1, 'SPAMMER', '普通标题')).toBe(true);
     expect(isTopicModeratedSnapshot(404, 'normal', '普通标题')).toBe(true);
@@ -345,7 +339,10 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
       expect(jumpToFloor).toHaveBeenCalledWith(9);
       expect(pushSpy).not.toHaveBeenCalled();
       openRichContentLink('https://www.nodeseek.com/post-54321-1#9', context);
-      expect(pushSpy).toHaveBeenCalledWith({ pathname: '/topic/[id]', params: { id: '54321', floor: '9' } });
+      expect(pushSpy).toHaveBeenCalledWith({
+        pathname: '/topic/[id]',
+        params: { id: '54321', floor: '9' },
+      });
       expect(jumpToFloor).toHaveBeenCalledTimes(2);
     } finally {
       pushSpy.mockRestore();
@@ -372,7 +369,8 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
     expect(quickCard).toHaveBeenCalledWith({ username: '酒神', verifyExists: true });
 
     const fetchSpy = jest.spyOn(account, 'fetchMemberProfileDetail').mockResolvedValue({
-      uid: 123, username: '酒神',
+      uid: 123,
+      username: '酒神',
     } as Awaited<ReturnType<typeof account.fetchMemberProfileDetail>>);
     try {
       quickCard.mockClear();

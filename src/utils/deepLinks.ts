@@ -1,7 +1,4 @@
-import {
-  parseNodeSeekTopicLink,
-  resolveTopicLinkInitialFloor,
-} from '@/utils/nodeseekLinks';
+import { parseNodeSeekTopicLink, resolveTopicLinkInitialFloor } from '@/utils/nodeseekLinks';
 
 /**
  * 把外部打开 App 的地址（系统分享扩展、快捷指令、其他 App）换成 App 内路由。
@@ -37,7 +34,11 @@ function splitAppUrl(raw: string): { host: string; path: string; params: URLSear
   if (match) {
     if (match[1].toLowerCase() === 'https' && match[2].toLowerCase() === 'go.yforward7.top') {
       if (!match[3].startsWith('/topic/')) return null;
-      return { host: 'topic', path: match[3].slice('/topic'.length), params: new URLSearchParams(match[4] ?? '') };
+      return {
+        host: 'topic',
+        path: match[3].slice('/topic'.length),
+        params: new URLSearchParams(match[4] ?? ''),
+      };
     }
     if (match[1].toLowerCase() !== APP_SCHEME) return null;
     return {
