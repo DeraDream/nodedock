@@ -19,7 +19,7 @@
       "icon": "./assets/app-icons/dark-1.png",
       "bundleIdentifier": "com.dododook.nodedock",
       "associatedDomains": ["applinks:go.yforward7.top"],
-      "buildNumber": "35",
+      "buildNumber": "36",
       "supportsTablet": false,
       "infoPlist": {
         "CFBundleDevelopmentRegion": "zh-Hans",

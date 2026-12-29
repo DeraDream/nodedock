@@ -1,6 +1,6 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { Image, type ImageContentFit, type ImageStyle } from 'expo-image';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -42,7 +42,7 @@ export function AvatarImage({
   iconName = 'person',
   iconColor,
   contentFit = 'cover',
-  transition = 140,
+  transition = 0,
 }: AvatarImageProps) {
   const uri = rawUri ? sanitizePersistedSessionAvatarUrl(rawUri) : rawUri;
   const { colors } = useAppTheme();
@@ -88,6 +88,27 @@ export function AvatarImage({
     };
   }, [needsPreResolve, stateKey, uri]);
 
+  const effectiveUri = overrideUri ?? syncResolvedUri ?? uri;
+  const nextSource = effectiveUri
+    ? effectiveUri.startsWith('data:') || effectiveUri.startsWith('file:')
+      ? { uri: effectiveUri, cacheKey: effectiveUri }
+      : buildNodeSeekImageSource(effectiveUri)
+    : null;
+  // Keep the native image source stable across unrelated list/refresh renders while
+  // still picking up changes to resolved URIs or authentication headers.
+  const sourceUri = nextSource?.uri;
+  const sourceCacheKey = nextSource?.cacheKey;
+  const sourceHeaders = JSON.stringify(nextSource?.headers ?? null);
+  const source = useMemo(() => {
+    if (!sourceUri) return null;
+    const headers: Record<string, string> | null = JSON.parse(sourceHeaders);
+    return {
+      uri: sourceUri,
+      ...(sourceCacheKey ? { cacheKey: sourceCacheKey } : {}),
+      ...(headers ? { headers } : {}),
+    };
+  }, [sourceUri, sourceCacheKey, sourceHeaders]);
+
   if (!uri || failed) {
     return (
       <View
@@ -117,16 +138,10 @@ export function AvatarImage({
     );
   }
 
-  const effectiveUri = overrideUri ?? syncResolvedUri ?? uri;
-  const source =
-    effectiveUri.startsWith('data:') || effectiveUri.startsWith('file:')
-      ? { uri: effectiveUri, cacheKey: effectiveUri }
-      : buildNodeSeekImageSource(effectiveUri);
-
   return (
     <Image
       source={source}
-      recyclingKey={effectiveUri}
+      recyclingKey={effectiveUri ?? undefined}
       style={style}
       contentFit={contentFit}
       transition={transition}

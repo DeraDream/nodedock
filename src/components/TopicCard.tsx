@@ -131,7 +131,6 @@ export function TopicCard({
               { backgroundColor: colors.surface2 },
             ]}
             iconSize={12}
-            transition={150}
           />
 
           <Text
