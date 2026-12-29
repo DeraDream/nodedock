@@ -17,6 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
@@ -178,7 +179,7 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
   if (target?.mode === 'reply') {
     return (
       <Modal visible transparent animationType="fade" onRequestClose={requestClose}>
-        <View style={{ flex: 1 }}>
+        <GestureHandlerRootView style={{ flex: 1 }}>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={requestClose}
@@ -194,7 +195,7 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
             autoFocus
             useGlass={Platform.OS === 'ios' && isLiquidGlassAvailable()}
           />
-        </View>
+        </GestureHandlerRootView>
       </Modal>
     );
   }

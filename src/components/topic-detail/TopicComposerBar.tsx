@@ -92,6 +92,7 @@ export interface TopicComposerBarProps {
   onLoadMoreReplies?: () => void;
   isSubmittingReply: boolean;
   bottomSafeInset: number;
+  topInset?: number;
   onHasDraftChange?: (hasDraft: boolean) => void;
   onRequestCloseComposer: () => void;
   onOpenComposer: () => void;
@@ -193,6 +194,7 @@ export function TopicComposerBar({
   onLoadMoreReplies,
   isSubmittingReply,
   bottomSafeInset,
+  topInset = 0,
   onHasDraftChange,
   onRequestCloseComposer,
   onOpenComposer,
@@ -843,6 +845,7 @@ export function TopicComposerBar({
             replySelectionRef.current = selection;
           }}
           useGlass={useLiquidGlass}
+          topInset={topInset}
         />
         {modals}
       </>

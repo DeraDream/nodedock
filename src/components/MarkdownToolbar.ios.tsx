@@ -577,6 +577,14 @@ export function MarkdownToolbar(props: MarkdownToolbarProps) {
   const bottomSafeInset = Math.max(insets.bottom, spacing.sm);
   const isPad = Platform.OS === 'ios' && Platform.isPad;
 
+  if (props.placement === 'inline') {
+    return (
+      <View style={styles.inlineToolbar}>
+        <IosFloatingBarBody {...props} keyboardVisible={keyboardVisible} />
+      </View>
+    );
+  }
+
   if (!isPad) {
     return (
       <IphoneAnimatedFloatingToolbar
@@ -598,6 +606,10 @@ export function MarkdownToolbar(props: MarkdownToolbarProps) {
 }
 
 const styles = StyleSheet.create({
+  inlineToolbar: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
   floatingOverlay: {
     position: 'absolute',
     left: 0,

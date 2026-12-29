@@ -1,6 +1,6 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassView } from 'expo-glass-effect';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   Pressable,
@@ -11,10 +11,13 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  runOnJS,
   useAnimatedKeyboard,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +26,7 @@ import { ENABLE_IMAGE_UPLOAD } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
 import { LinkInsertModal } from '@/components/LinkInsertModal';
 import { MarkdownToolbar, type MarkdownFormatAction } from '@/components/MarkdownToolbar';
+import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { RichContent } from '@/components/RichContent';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
@@ -35,7 +39,7 @@ import {
   type EditorSelection,
 } from '@/utils/markdownEditorActions';
 import { insertNodeSeekStickerToken } from '@/utils/nodeseekStickers';
-import { calculateReplyEditorLayout } from '@/utils/replyEditorLayout';
+import { calculateReplyEditorLayout, shouldCollapseReplyEditor } from '@/utils/replyEditorLayout';
 
 export interface UnifiedReplyEditorProps {
   value: string;
@@ -49,7 +53,14 @@ export interface UnifiedReplyEditorProps {
   autoFocus?: boolean;
   inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
   onSelectionChange?: (selection: EditorSelection) => void;
+  /** Bottom edge of the native navigation bar, in screen coordinates. */
+  topInset?: number;
 }
+
+const EDITOR_TABS = [
+  { key: 'edit', label: '编辑' },
+  { key: 'preview', label: '预览' },
+] as const;
 
 /** A single mounted input and animated container shared by compact and expanded modes. */
 export function UnifiedReplyEditor({
@@ -58,12 +69,13 @@ export function UnifiedReplyEditor({
   onClose,
   onSubmit,
   submitting = false,
-  submitLabel = '发送',
+  submitLabel = '发布',
   onMention,
   useGlass = false,
   autoFocus = false,
   inputRef: externalInputRef,
   onSelectionChange,
+  topInset = 0,
 }: UnifiedReplyEditorProps) {
   const { colors } = useAppTheme();
   const { height: screenHeight } = useWindowDimensions();
@@ -79,7 +91,7 @@ export function UnifiedReplyEditor({
   const [history, setHistory] = useState<string[]>([value]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [inputSelection, setInputSelection] = useState<EditorSelection | undefined>();
-  const [viewport, setViewport] = useState({ height: screenHeight, bottomGap: 0 });
+  const [viewport, setViewport] = useState({ height: screenHeight, bottomGap: 0, top: 0 });
   const viewportRef = useRef<React.ComponentRef<typeof View>>(null);
   const selectionRef = useRef<EditorSelection | null>(null);
   const valueRef = useRef(value);
@@ -98,20 +110,70 @@ export function UnifiedReplyEditor({
     calculateReplyEditorLayout({
       screenHeight,
       viewportHeight: viewport.height,
+      viewportTop: viewport.top,
+      topInset: Math.max(insets.top, topInset),
       bottomGap: viewport.bottomGap,
       safeBottom: insets.bottom,
       keyboardHeight: keyboard.height.value,
       progress: progress.value,
     }),
   );
-  const setExpandedMode = (next: boolean) => {
-    if (!next) {
-      setPreview(false);
-      setStickers(false);
-    }
-    setExpanded(next);
-    progress.set(withTiming(next ? 1 : 0, { duration: 280 }));
-  };
+  const setExpandedMode = useCallback(
+    (next: boolean) => {
+      if (!next) {
+        setPreview(false);
+        setStickers(false);
+      }
+      setExpanded(next);
+      progress.set(withTiming(next ? 1 : 0, { duration: 280 }));
+    },
+    [progress],
+  );
+
+  const dragGesture = Gesture.Pan()
+    .enabled(expanded && !submitting)
+    .activeOffsetY(6)
+    .onUpdate((event) => {
+      const input = {
+        screenHeight,
+        viewportHeight: viewport.height,
+        viewportTop: viewport.top,
+        topInset: Math.max(insets.top, topInset),
+        bottomGap: viewport.bottomGap,
+        safeBottom: insets.bottom,
+        keyboardHeight: keyboard.height.value,
+        progress: 0,
+      };
+      const compact = calculateReplyEditorLayout(input).height;
+      const full = calculateReplyEditorLayout({ ...input, progress: 1 }).height;
+      const travel = Math.max(1, full - compact);
+      progress.set(Math.max(0, Math.min(1, 1 - Math.max(0, event.translationY) / travel)));
+    })
+    .onEnd((event) => {
+      const input = {
+        screenHeight,
+        viewportHeight: viewport.height,
+        viewportTop: viewport.top,
+        topInset: Math.max(insets.top, topInset),
+        bottomGap: viewport.bottomGap,
+        safeBottom: insets.bottom,
+        keyboardHeight: keyboard.height.value,
+        progress: 0,
+      };
+      const travel = Math.max(
+        1,
+        calculateReplyEditorLayout({ ...input, progress: 1 }).height -
+          calculateReplyEditorLayout(input).height,
+      );
+      if (shouldCollapseReplyEditor(event.translationY, event.velocityY, travel)) {
+        runOnJS(setExpandedMode)(false);
+      } else {
+        progress.set(withSpring(1, { damping: 23, stiffness: 230 }));
+      }
+    })
+    .onFinalize((_event, success) => {
+      if (!success) progress.set(withSpring(1, { damping: 23, stiffness: 230 }));
+    });
   const commit = (next: string, selection?: EditorSelection) => {
     valueRef.current = next;
     onChange(next);
@@ -157,9 +219,11 @@ export function UnifiedReplyEditor({
             if (height <= 0) return;
             const bottomGap = Math.max(0, screenHeight - y - height);
             setViewport((prev) =>
-              Math.abs(prev.height - height) < 1 && Math.abs(prev.bottomGap - bottomGap) < 1
+              Math.abs(prev.height - height) < 1 &&
+              Math.abs(prev.bottomGap - bottomGap) < 1 &&
+              Math.abs(prev.top - y) < 1
                 ? prev
-                : { height, bottomGap },
+                : { height, bottomGap, top: y },
             );
           });
         }}
@@ -182,66 +246,45 @@ export function UnifiedReplyEditor({
               style={StyleSheet.absoluteFill}
             />
           ) : null}
-          <View
-            style={[
-              styles.header,
-              !expanded && styles.compactHeader,
-              { borderBottomColor: expanded ? colors.divider : 'transparent' },
-            ]}
-          >
+          {expanded ? (
+            <GestureDetector gesture={dragGesture}>
+              <Animated.View style={styles.grabberArea} accessibilityLabel="向下拖动缩回回复框">
+                <View style={[styles.grabber, { backgroundColor: colors.textTertiary }]} />
+              </Animated.View>
+            </GestureDetector>
+          ) : null}
+          <View style={[styles.header, !expanded && styles.compactHeader]}>
             {expanded ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="关闭回复框"
+                disabled={submitting}
                 onPress={onClose}
-                hitSlop={8}
+                style={[styles.headerAction, { backgroundColor: colors.surface2 }]}
               >
-                <Ionicons name="close" size={21} color={colors.textSecondary} />
+                <Ionicons name="close" size={17} color={colors.textSecondary} />
+                <Text style={{ color: colors.textSecondary }}>关闭</Text>
               </Pressable>
             ) : null}
-            {expanded ? (
-              <View style={styles.tabs}>
-                {[false, true].map((isPreview) => (
-                  <Pressable
-                    key={String(isPreview)}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: preview === isPreview }}
-                    onPress={() => {
-                      setPreview(isPreview);
-                      if (isPreview) {
-                        setStickers(false);
-                        Keyboard.dismiss();
-                      }
-                    }}
-                    style={styles.tab}
-                  >
-                    <Text
-                      style={{
-                        color: preview === isPreview ? colors.brand : colors.textSecondary,
-                        fontWeight: preview === isPreview ? '700' : '400',
-                      }}
-                    >
-                      {isPreview ? '预览' : '编辑'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : (
-              <View style={styles.spacer} />
-            )}
+            <View style={styles.spacer} />
             {expanded ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={submitLabel}
                 disabled={!canSubmit}
                 onPress={onSubmit}
-                hitSlop={8}
+                style={[
+                  styles.headerAction,
+                  { backgroundColor: canSubmit ? colors.brand : colors.surface2 },
+                ]}
               >
+                <Ionicons
+                  name={submitLabel === '保存' ? 'checkmark' : 'arrow-up'}
+                  size={17}
+                  color={canSubmit ? '#fff' : colors.textTertiary}
+                />
                 <Text
-                  style={{
-                    color: canSubmit ? colors.brand : colors.textTertiary,
-                    fontWeight: '700',
-                  }}
+                  style={{ color: canSubmit ? '#fff' : colors.textTertiary, fontWeight: '700' }}
                 >
                   {submitLabel}
                 </Text>
@@ -262,6 +305,25 @@ export function UnifiedReplyEditor({
               {expanded ? <Text style={{ color: colors.textSecondary }}>缩回</Text> : null}
             </Pressable>
           </View>
+          {expanded ? (
+            <View style={[styles.tabRow, { borderBottomColor: colors.divider }]}>
+              <NativeSegmentedControl
+                accessibilityLabel="回复编辑模式"
+                useNative={false}
+                options={EDITOR_TABS}
+                value={preview ? 'preview' : 'edit'}
+                onChange={(mode) => {
+                  const nextPreview = mode === 'preview';
+                  setPreview(nextPreview);
+                  if (nextPreview) {
+                    setStickers(false);
+                    Keyboard.dismiss();
+                  }
+                }}
+                style={styles.tabs}
+              />
+            </View>
+          ) : null}
           <View style={styles.body}>
             <TextInput
               ref={inputRef}
@@ -293,6 +355,7 @@ export function UnifiedReplyEditor({
           </View>
           {expanded && !preview && !stickers ? (
             <MarkdownToolbar
+              placement="inline"
               onAction={applyAction}
               onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUpload() : undefined}
               isUploadingImage={isUploading}
@@ -438,12 +501,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
   },
   compactHeader: { height: 28 },
-  tabs: { flex: 1, flexDirection: 'row', justifyContent: 'center', gap: 16 },
-  tab: { padding: 7 },
+  grabberArea: { height: 24, justifyContent: 'center', alignItems: 'center' },
+  grabber: { width: 38, height: 5, borderRadius: 3, opacity: 0.5 },
+  headerAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    height: 34,
+    borderRadius: 17,
+  },
+  tabRow: {
+    alignItems: 'center',
+    paddingTop: 4,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tabs: { width: 180 },
   spacer: { flex: 1 },
   expandButton: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4 },
   body: { flex: 1, minHeight: 0 },

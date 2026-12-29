@@ -13,6 +13,8 @@ export type MarkdownFormatAction =
   | 'link';
 
 export interface MarkdownToolbarProps {
+  /** Inline toolbars are positioned by their containing editor, not the keyboard. */
+  placement?: 'floating' | 'inline';
   onAction: (action: MarkdownFormatAction) => void;
   onUploadImage?: () => void;
   isUploadingImage?: boolean;
