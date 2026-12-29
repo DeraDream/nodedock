@@ -1,5 +1,6 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassContainer, GlassView } from 'expo-glass-effect';
+import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import React, {
   useCallback,
@@ -33,8 +34,7 @@ import Animated, {
 
 import { ENABLE_IMAGE_UPLOAD, type Reply } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
-import { ExpandedReplyEditor } from '@/components/ExpandedReplyEditor';
-import { UnifiedReplyEditor } from '@/components/UnifiedReplyEditor';
+
 import {
   NODESEEK_STICKER_PANEL_BODY_HEIGHT,
   NodeSeekStickerPanel,
@@ -47,6 +47,7 @@ import {
   saveReplyDraft,
   useDebouncedDraftSave,
 } from '@/store/drafts';
+import { startReplyEditorSession } from '@/store/replyEditorSession';
 import type { AppColors } from '@/theme/tokens';
 import {
   insertNodeSeekStickerToken,
@@ -92,7 +93,6 @@ export interface TopicComposerBarProps {
   onLoadMoreReplies?: () => void;
   isSubmittingReply: boolean;
   bottomSafeInset: number;
-  topInset?: number;
   onHasDraftChange?: (hasDraft: boolean) => void;
   onRequestCloseComposer: () => void;
   onOpenComposer: () => void;
@@ -194,7 +194,6 @@ export function TopicComposerBar({
   onLoadMoreReplies,
   isSubmittingReply,
   bottomSafeInset,
-  topInset = 0,
   onHasDraftChange,
   onRequestCloseComposer,
   onOpenComposer,
@@ -208,7 +207,7 @@ export function TopicComposerBar({
   const [encodeModalOpen, setEncodeModalOpen] = useState(false);
   const [mentionModalMounted, setMentionModalMounted] = useState(false);
   const [mentionModalOpen, setMentionModalOpen] = useState(false);
-  const [fullEditorOpen, setFullEditorOpen] = useState(false);
+  const [nativePageOpen, setNativePageOpen] = useState(false);
 
   if (prevScopeKey !== replyDraftKey) {
     setPrevScopeKey(replyDraftKey);
@@ -218,12 +217,25 @@ export function TopicComposerBar({
     setEncodeModalOpen(false);
     setMentionModalMounted(false);
     setMentionModalOpen(false);
-    setFullEditorOpen(false);
+    setNativePageOpen(false);
   }
 
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const replySelectionRef = useRef<TextSelectionRange | null>(null);
   const pendingMentionFocusRef = useRef(false);
+  const pendingEditorFocusRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    if (nativePageOpen || pendingEditorFocusRef.current === null) return;
+    const shouldFocus = pendingEditorFocusRef.current;
+    pendingEditorFocusRef.current = null;
+    if (!shouldFocus) {
+      Keyboard.dismiss();
+      return;
+    }
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [nativePageOpen]);
 
   useEffect(() => {
     if (topicId <= 0) return;
@@ -333,7 +345,7 @@ export function TopicComposerBar({
         inputRef.current?.focus();
       },
       clearAfterSubmit: () => {
-        setFullEditorOpen(false);
+        setNativePageOpen(false);
         replySelectionRef.current = null;
         setDraftState(EMPTY_DRAFT_STATE);
         inputRef.current?.clear();
@@ -627,17 +639,6 @@ export function TopicComposerBar({
 
   const modals = (
     <>
-      {fullEditorOpen ? (
-        <ExpandedReplyEditor
-          visible
-          value={draftState.text}
-          onChange={updateDraftText}
-          onClose={() => setFullEditorOpen(false)}
-          onSubmit={handlePressSubmit}
-          submitting={isSubmittingReply}
-          submitLabel="发送"
-        />
-      ) : null}
       {encodeModalOpen ? (
         <Base64EncodeModal
           visible={encodeModalOpen}
@@ -675,10 +676,24 @@ export function TopicComposerBar({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="展开回复编辑器"
+        disabled={isUploadingImage || isSubmittingReply}
         onPress={() => {
-          Keyboard.dismiss();
+          const session = startReplyEditorSession({
+            mode: 'reply',
+            text: draftState.text,
+            keyboardVisible: Keyboard.isVisible(),
+            onChange: updateDraftText,
+            onSubmit: (text) => onSubmitReply(text.trim()),
+            onReturn: (snapshot) => {
+              pendingEditorFocusRef.current = snapshot.keyboardVisible;
+              setNativePageOpen(false);
+            },
+          });
+          if (!session) return;
           setStickerPanelOpen(false);
-          setFullEditorOpen(true);
+          setNativePageOpen(true);
+          Keyboard.dismiss();
+          router.push({ pathname: '/reply-editor', params: { id: String(session.id) } });
         }}
         style={{ alignSelf: 'flex-end', padding: 8 }}
       >
@@ -829,28 +844,7 @@ export function TopicComposerBar({
     </>
   );
 
-  if (composerOpen) {
-    return (
-      <>
-        <UnifiedReplyEditor
-          key={replyDraftKey}
-          value={draftState.text}
-          onChange={updateDraftText}
-          onClose={handleCloseComposer}
-          onSubmit={handlePressSubmit}
-          submitting={isSubmittingReply}
-          onMention={handleOpenMentionModal}
-          inputRef={inputRef}
-          onSelectionChange={(selection) => {
-            replySelectionRef.current = selection;
-          }}
-          useGlass={useLiquidGlass}
-          topInset={topInset}
-        />
-        {modals}
-      </>
-    );
-  }
+  if (nativePageOpen) return <>{modals}</>;
 
   if (useLiquidGlass) {
     return (

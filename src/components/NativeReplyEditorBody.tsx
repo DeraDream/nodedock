@@ -1,9 +1,8 @@
-import Ionicons from '@react-native-vector-icons/ionicons';
+import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
-  LayoutAnimation,
-  Modal,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -12,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
@@ -32,26 +32,20 @@ import {
 import { insertNodeSeekStickerToken } from '@/utils/nodeseekStickers';
 
 interface Props {
-  visible: boolean;
   value: string;
   onChange: (value: string) => void;
-  onClose: () => void;
-  onSubmit: () => void;
-  submitting: boolean;
-  submitLabel: string;
+  inputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
+  onUploadingChange: (uploading: boolean) => void;
 }
 
-/** Shared expanded editor. The owning composer remains the source of truth for the draft. */
-export function ExpandedReplyEditor({
-  visible,
-  value,
-  onChange,
-  onClose,
-  onSubmit,
-  submitting,
-  submitLabel,
-}: Props) {
-  const { colors } = useAppTheme();
+/** Editor content hosted inside the same native navigation modal as create-topic. */
+export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingChange }: Props) {
+  const { colors, accentColor } = useAppTheme();
+  const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
+  const tabPosition = useSharedValue(0);
+  const tabPillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tabPosition.value * 88 }],
+  }));
   const insets = useSafeAreaInsets();
   const selectionRef = useRef<EditorSelection | null>(null);
   const valueRef = useRef(value);
@@ -59,7 +53,6 @@ export function ExpandedReplyEditor({
     valueRef.current = value;
   }, [value]);
   const [preview, setPreview] = useState(false);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkLabel, setLinkLabel] = useState('');
   const [base64Open, setBase64Open] = useState(false);
@@ -67,31 +60,6 @@ export function ExpandedReplyEditor({
   const [history, setHistory] = useState<string[]>([value]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [selection, setSelection] = useState<EditorSelection | undefined>();
-
-  useEffect(() => {
-    if (!visible) return;
-    // iOS page sheets remain anchored to the screen bottom. Move only their
-    // content above the keyboard, rather than moving the entire presentation.
-    if (Platform.OS !== 'ios') return;
-    const animate = (duration?: number) => {
-      LayoutAnimation.configureNext({
-        duration: duration && duration > 0 ? duration : 250,
-        update: { type: LayoutAnimation.Types.keyboard },
-      });
-    };
-    const show = Keyboard.addListener('keyboardWillShow', (event) => {
-      animate(event.duration);
-      setKeyboardHeight(event.endCoordinates.height);
-    });
-    const hide = Keyboard.addListener('keyboardWillHide', (event) => {
-      animate(event.duration);
-      setKeyboardHeight(0);
-    });
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, [visible]);
 
   const commit = (next: string, nextSelection?: EditorSelection) => {
     valueRef.current = next;
@@ -110,6 +78,9 @@ export function ExpandedReplyEditor({
     onUploaded: (text) =>
       applyMutation(insertAtSelection(valueRef.current, selectionRef.current, text)),
   });
+  useEffect(() => {
+    onUploadingChange(isUploading);
+  }, [isUploading, onUploadingChange]);
   const action = (format: MarkdownFormatAction) => {
     if (format === 'link') {
       const selected = selectionRef.current;
@@ -127,26 +98,65 @@ export function ExpandedReplyEditor({
     valueRef.current = next;
     onChange(next);
   };
-  const close = () => {
-    Keyboard.dismiss();
-    setStickers(false);
-    onClose();
-  };
-  const canSubmit = !!value.trim() && !submitting && !isUploading;
-
+  const toolbar =
+    !preview && !stickers ? (
+      <MarkdownToolbar
+        onAction={action}
+        onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUpload() : undefined}
+        isUploadingImage={isUploading}
+        showUploadImage={ENABLE_IMAGE_UPLOAD}
+        onToggleStickerPanel={() => {
+          Keyboard.dismiss();
+          setStickers(true);
+        }}
+        onOpenBase64={() => {
+          Keyboard.dismiss();
+          setBase64Open(true);
+        }}
+        onUndo={() => moveHistory(historyIndex - 1)}
+        onRedo={() => moveHistory(historyIndex + 1)}
+        canUndo={historyIndex > 0}
+        canRedo={historyIndex < history.length - 1}
+        onDismissKeyboard={() => Keyboard.dismiss()}
+      />
+    ) : null;
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={close}
-    >
-      <View style={[styles.sheet, { backgroundColor: colors.card, paddingBottom: keyboardHeight }]}>
+    <View style={[styles.sheet, { backgroundColor: colors.card }]}>
+      <KeyboardAvoidingView
+        style={styles.sheet}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 92 : 0}
+      >
         <View style={[styles.header, { borderBottomColor: colors.divider }]}>
-          <Pressable onPress={close} accessibilityLabel="收起编辑器" hitSlop={10}>
-            <Ionicons name="chevron-down" size={24} color={colors.textPrimary} />
-          </Pressable>
-          <View style={styles.tabs}>
+          <View
+            accessibilityRole="tablist"
+            style={[
+              styles.tabs,
+              {
+                backgroundColor: colors.isDark
+                  ? 'rgba(255,255,255,0.065)'
+                  : 'rgba(118,118,128,0.105)',
+              },
+            ]}
+          >
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.tabPill,
+                !useLiquidGlass && {
+                  backgroundColor: colors.isDark ? 'rgba(99,99,104,0.78)' : '#fff',
+                },
+                tabPillStyle,
+              ]}
+            >
+              {useLiquidGlass ? (
+                <GlassView
+                  glassEffectStyle="regular"
+                  colorScheme={colors.isDark ? 'dark' : 'light'}
+                  style={StyleSheet.absoluteFill}
+                />
+              ) : null}
+            </Animated.View>
             {([false, true] as const).map((isPreview) => (
               <Pressable
                 key={String(isPreview)}
@@ -154,6 +164,9 @@ export function ExpandedReplyEditor({
                 accessibilityState={{ selected: preview === isPreview }}
                 onPress={() => {
                   setPreview(isPreview);
+                  tabPosition.set(
+                    withSpring(isPreview ? 1 : 0, { damping: 24, stiffness: 280, mass: 0.82 }),
+                  );
                   if (isPreview) {
                     Keyboard.dismiss();
                     setStickers(false);
@@ -163,7 +176,12 @@ export function ExpandedReplyEditor({
               >
                 <Text
                   style={{
-                    color: preview === isPreview ? colors.brand : colors.textSecondary,
+                    color:
+                      preview === isPreview
+                        ? accentColor === 'default'
+                          ? colors.textPrimary
+                          : colors.brand
+                        : colors.textSecondary,
                     fontWeight: preview === isPreview ? '700' : '400',
                   }}
                 >
@@ -172,19 +190,6 @@ export function ExpandedReplyEditor({
               </Pressable>
             ))}
           </View>
-          <Pressable
-            disabled={!canSubmit}
-            onPress={onSubmit}
-            accessibilityRole="button"
-            accessibilityLabel={submitLabel}
-            hitSlop={8}
-          >
-            <Text
-              style={{ color: canSubmit ? colors.brand : colors.textTertiary, fontWeight: '700' }}
-            >
-              {submitLabel}
-            </Text>
-          </Pressable>
         </View>
         {preview ? (
           <ScrollView
@@ -196,6 +201,7 @@ export function ExpandedReplyEditor({
           </ScrollView>
         ) : (
           <TextInput
+            ref={inputRef}
             value={value}
             onChangeText={(text) => commit(text)}
             selection={selection}
@@ -203,7 +209,7 @@ export function ExpandedReplyEditor({
               selectionRef.current = e.nativeEvent.selection;
             }}
             multiline
-            editable={!submitting}
+            editable={!isUploading}
             maxLength={4000}
             placeholder="输入回复，支持 Markdown..."
             placeholderTextColor={colors.textTertiary}
@@ -212,27 +218,7 @@ export function ExpandedReplyEditor({
             onFocus={() => setStickers(false)}
           />
         )}
-        {!preview && !stickers ? (
-          <MarkdownToolbar
-            onAction={action}
-            onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUpload() : undefined}
-            isUploadingImage={isUploading}
-            showUploadImage={ENABLE_IMAGE_UPLOAD}
-            onToggleStickerPanel={() => {
-              Keyboard.dismiss();
-              setStickers(true);
-            }}
-            onOpenBase64={() => {
-              Keyboard.dismiss();
-              setBase64Open(true);
-            }}
-            onUndo={() => moveHistory(historyIndex - 1)}
-            onRedo={() => moveHistory(historyIndex + 1)}
-            canUndo={historyIndex > 0}
-            canRedo={historyIndex < history.length - 1}
-            onDismissKeyboard={() => Keyboard.dismiss()}
-          />
-        ) : null}
+        {Platform.OS !== 'ios' ? toolbar : null}
         {stickers ? (
           <NodeSeekStickerPanel
             onSelectSticker={(item) => {
@@ -247,25 +233,26 @@ export function ExpandedReplyEditor({
             bottomInset={insets.bottom}
           />
         ) : null}
-        <LinkInsertModal
-          visible={linkOpen}
-          initialLabel={linkLabel}
-          onClose={() => setLinkOpen(false)}
-          onConfirm={(label, url) => {
-            applyMutation(insertLink(valueRef.current, selectionRef.current, label, url));
-            setLinkOpen(false);
-          }}
-        />
-        <Base64EncodeModal
-          visible={base64Open}
-          onClose={() => setBase64Open(false)}
-          onConfirm={(encoded) => {
-            applyMutation(insertAtSelection(valueRef.current, selectionRef.current, encoded));
-            setBase64Open(false);
-          }}
-        />
-      </View>
-    </Modal>
+      </KeyboardAvoidingView>
+      {Platform.OS === 'ios' ? toolbar : null}
+      <LinkInsertModal
+        visible={linkOpen}
+        initialLabel={linkLabel}
+        onClose={() => setLinkOpen(false)}
+        onConfirm={(label, url) => {
+          applyMutation(insertLink(valueRef.current, selectionRef.current, label, url));
+          setLinkOpen(false);
+        }}
+      />
+      <Base64EncodeModal
+        visible={base64Open}
+        onClose={() => setBase64Open(false)}
+        onConfirm={(encoded) => {
+          applyMutation(insertAtSelection(valueRef.current, selectionRef.current, encoded));
+          setBase64Open(false);
+        }}
+      />
+    </View>
   );
 }
 
@@ -276,11 +263,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  tabs: { flexDirection: 'row', gap: 12 },
-  tab: { padding: 8 },
+  tabs: { flexDirection: 'row', borderRadius: 20, padding: 3, overflow: 'hidden' },
+  tabPill: {
+    position: 'absolute',
+    left: 3,
+    top: 3,
+    bottom: 3,
+    width: 88,
+    borderRadius: 17,
+    overflow: 'hidden',
+  },
+  tab: { width: 88, paddingVertical: 7, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1 },
   input: { padding: 16, fontSize: 16 },
   preview: { padding: 16 },

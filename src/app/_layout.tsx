@@ -127,6 +127,7 @@ function RootNavigator() {
             presentation: 'modal',
           }}
         />
+        <Stack.Screen name="reply-editor" options={{ title: '回复', presentation: 'modal' }} />
         <Stack.Screen
           name="nodeimage-config"
           options={{

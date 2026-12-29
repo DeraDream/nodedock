@@ -1,5 +1,6 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { SymbolView } from 'expo-symbols';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -17,12 +18,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
-import { ExpandedReplyEditor } from '@/components/ExpandedReplyEditor';
-import { UnifiedReplyEditor } from '@/components/UnifiedReplyEditor';
+import { startReplyEditorSession, type ReplyEditorSession } from '@/store/replyEditorSession';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -56,7 +55,9 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
   const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
-  const [fullEditorOpen, setFullEditorOpen] = useState(false);
+  const [smallVisible, setSmallVisible] = useState(true);
+  const pendingSessionRef = useRef<ReplyEditorSession | null>(null);
+  const restoreKeyboardRef = useRef(true);
   const bodySelectionRef = useRef<TextSelectionRange | null>(null);
 
   useEffect(() => {
@@ -64,7 +65,8 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
       setDraftTitle(target.initialTitle ?? '');
       setDraftContent(target.initialContent ?? '');
       setStickerPanelOpen(false);
-      setFullEditorOpen(false);
+      setSmallVisible(true);
+      restoreKeyboardRef.current = true;
       bodySelectionRef.current = null;
     }
   }, [target]);
@@ -177,25 +179,158 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
   };
 
   if (target?.mode === 'reply') {
+    const presentPendingPage = () => {
+      const session = pendingSessionRef.current;
+      if (!session) return;
+      pendingSessionRef.current = null;
+      router.push({ pathname: '/reply-editor', params: { id: String(session.id) } });
+    };
+    const openPage = () => {
+      const session = startReplyEditorSession({
+        mode: 'edit',
+        text: draftContent,
+        keyboardVisible: Keyboard.isVisible(),
+        onChange: setDraftContent,
+        onSubmit: (content) => onSubmit({ content }),
+        onReturn: (snapshot) => {
+          restoreKeyboardRef.current = snapshot.keyboardVisible;
+          setSmallVisible(true);
+        },
+      });
+      if (!session) return;
+      pendingSessionRef.current = session;
+      setStickerPanelOpen(false);
+      Keyboard.dismiss();
+      setSmallVisible(false);
+      if (Platform.OS !== 'ios') setTimeout(presentPendingPage, 250);
+    };
     return (
-      <Modal visible transparent animationType="fade" onRequestClose={requestClose}>
-        <GestureHandlerRootView style={{ flex: 1 }}>
+      <Modal
+        visible={smallVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={requestClose}
+        onDismiss={presentPendingPage}
+        onShow={() => {
+          if (restoreKeyboardRef.current)
+            requestAnimationFrame(() => bodyInputRef.current?.focus());
+          else Keyboard.dismiss();
+        }}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end' }}>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={requestClose}
             accessibilityLabel="关闭编辑"
           />
-          <UnifiedReplyEditor
-            value={draftContent}
-            onChange={setDraftContent}
-            onClose={requestClose}
-            onSubmit={() => onSubmit({ content: draftContent })}
-            submitting={submitting}
-            submitLabel="保存"
-            autoFocus
-            useGlass={Platform.OS === 'ios' && isLiquidGlassAvailable()}
-          />
-        </GestureHandlerRootView>
+          <View
+            style={{
+              marginHorizontal: 12,
+              marginBottom: Math.max(insets.bottom, keyboardHeight) + 8,
+              padding: 10,
+              borderRadius: 22,
+              overflow: 'hidden',
+              backgroundColor:
+                Platform.OS === 'ios' && isLiquidGlassAvailable() ? 'transparent' : colors.surface2,
+            }}
+          >
+            {Platform.OS === 'ios' && isLiquidGlassAvailable() ? (
+              <GlassView
+                pointerEvents="none"
+                glassEffectStyle="regular"
+                colorScheme={colors.isDark ? 'dark' : 'light'}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="展开回复编辑器"
+              disabled={isUploading || submitting}
+              onPress={openPage}
+              style={{ alignSelf: 'flex-end', padding: 6 }}
+            >
+              <Ionicons name="expand-outline" size={19} color={colors.textSecondary} />
+            </Pressable>
+            <TextInput
+              ref={bodyInputRef}
+              value={draftContent}
+              onChangeText={setDraftContent}
+              onSelectionChange={(event) => {
+                bodySelectionRef.current = event.nativeEvent.selection;
+              }}
+              multiline
+              editable={!submitting}
+              placeholder="修改你的回复内容..."
+              placeholderTextColor={colors.textTertiary}
+              style={[
+                typography.body,
+                { color: colors.textPrimary, minHeight: 38, maxHeight: 128, paddingHorizontal: 6 },
+              ]}
+            />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingTop: 6,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭编辑"
+                  onPress={requestClose}
+                  style={[styles.iosCircleToolbarBtn, { backgroundColor: colors.surface2 }]}
+                >
+                  <Ionicons name="close" size={18} color={colors.textSecondary} />
+                </Pressable>
+                {ENABLE_IMAGE_UPLOAD ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="插入图片"
+                    disabled={isUploading || submitting}
+                    onPress={() => void pickAndUpload()}
+                    style={[styles.iosCircleToolbarBtn, { backgroundColor: `${colors.brand}16` }]}
+                  >
+                    <Ionicons name="image-outline" size={18} color={colors.brand} />
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={stickerPanelOpen ? '切换键盘' : '插入表情'}
+                  disabled={submitting}
+                  onPress={handleToggleStickerPanel}
+                  style={[styles.iosCircleToolbarBtn, { backgroundColor: `${colors.brand}16` }]}
+                >
+                  <Ionicons
+                    name={stickerPanelOpen ? 'keypad-outline' : 'happy-outline'}
+                    size={18}
+                    color={colors.brand}
+                  />
+                </Pressable>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="保存修改"
+                disabled={!canSave}
+                onPress={() => onSubmit({ content: draftContent })}
+                style={[
+                  styles.savePill,
+                  { backgroundColor: canSave ? colors.brand : colors.surface2 },
+                ]}
+              >
+                <Text style={{ color: canSave ? '#fff' : colors.textTertiary }}>保存</Text>
+              </Pressable>
+            </View>
+          </View>
+          {stickerPanelOpen ? (
+            <NodeSeekStickerPanel
+              onSelectSticker={handleSelectSticker}
+              onClose={() => setStickerPanelOpen(false)}
+              bottomInset={Math.max(insets.bottom, 10)}
+            />
+          ) : null}
+        </View>
       </Modal>
     );
   }
@@ -283,20 +418,6 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
             </Pressable>
 
             <Text style={[typography.navTitle, { color: colors.textPrimary }]}>{headerTitle}</Text>
-            {!isTopicMode ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="展开回复编辑器"
-                hitSlop={8}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setStickerPanelOpen(false);
-                  setFullEditorOpen(true);
-                }}
-              >
-                <Ionicons name="expand-outline" size={20} color={colors.textSecondary} />
-              </Pressable>
-            ) : null}
 
             <Pressable
               hitSlop={10}
@@ -476,17 +597,6 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
             />
           ) : null}
         </View>
-        {visible && fullEditorOpen && !isTopicMode ? (
-          <ExpandedReplyEditor
-            visible
-            value={draftContent}
-            onChange={setDraftContent}
-            onClose={() => setFullEditorOpen(false)}
-            onSubmit={() => onSubmit({ content: draftContent })}
-            submitting={submitting}
-            submitLabel="保存"
-          />
-        ) : null}
       </View>
     </Modal>
   );

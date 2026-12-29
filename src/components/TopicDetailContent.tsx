@@ -1771,7 +1771,6 @@ export function TopicDetailContent({
           }}
           isSubmittingReply={createReplyMutation.isPending}
           bottomSafeInset={bottomSafeInset}
-          topInset={useFrostedIosHeader ? frostedHeaderInset : 0}
           onHasDraftChange={setHasReplyDraft}
           onRequestCloseComposer={() => setComposerOpen(false)}
           onOpenComposer={handleOpenComposer}
