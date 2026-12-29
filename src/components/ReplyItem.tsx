@@ -238,7 +238,6 @@ function ReplyItemBody({
             backgroundColor: colors.surface2,
           }}
           iconSize={depth > 0 ? 12 : 15}
-          transition={120}
         />
       </Pressable>
 
