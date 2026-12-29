@@ -2,6 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
+  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -9,7 +10,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,7 +53,6 @@ export function ExpandedReplyEditor({
 }: Props) {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
   const selectionRef = useRef<EditorSelection | null>(null);
   const valueRef = useRef(value);
   useEffect(() => {
@@ -71,21 +70,28 @@ export function ExpandedReplyEditor({
 
   useEffect(() => {
     if (!visible) return;
-    const show = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillChangeFrame' : 'keyboardDidShow',
-      (event) => {
-        setKeyboardHeight(Math.max(0, height - event.endCoordinates.screenY));
-      },
-    );
-    const hide = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => setKeyboardHeight(0),
-    );
+    // iOS page sheets remain anchored to the screen bottom. Move only their
+    // content above the keyboard, rather than moving the entire presentation.
+    if (Platform.OS !== 'ios') return;
+    const animate = (duration?: number) => {
+      LayoutAnimation.configureNext({
+        duration: duration && duration > 0 ? duration : 250,
+        update: { type: LayoutAnimation.Types.keyboard },
+      });
+    };
+    const show = Keyboard.addListener('keyboardWillShow', (event) => {
+      animate(event.duration);
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hide = Keyboard.addListener('keyboardWillHide', (event) => {
+      animate(event.duration);
+      setKeyboardHeight(0);
+    });
     return () => {
       show.remove();
       hide.remove();
     };
-  }, [height, visible]);
+  }, [visible]);
 
   const commit = (next: string, nextSelection?: EditorSelection) => {
     valueRef.current = next;
@@ -129,128 +135,118 @@ export function ExpandedReplyEditor({
   const canSubmit = !!value.trim() && !submitting && !isUploading;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
-      <View style={[styles.overlay, { paddingBottom: keyboardHeight }]}>
-        <Pressable style={styles.scrim} onPress={close} accessibilityLabel="收起编辑器" />
-        <View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.card,
-              height: Math.min(
-                height * 0.62,
-                Math.max(260, height - keyboardHeight - insets.top - 12),
-              ),
-              paddingBottom: keyboardHeight ? 0 : insets.bottom,
-            },
-          ]}
-        >
-          <View style={[styles.header, { borderBottomColor: colors.divider }]}>
-            <Pressable onPress={close} accessibilityLabel="收起编辑器" hitSlop={10}>
-              <Ionicons name="chevron-down" size={24} color={colors.textPrimary} />
-            </Pressable>
-            <View style={styles.tabs}>
-              {([false, true] as const).map((isPreview) => (
-                <Pressable
-                  key={String(isPreview)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: preview === isPreview }}
-                  onPress={() => {
-                    setPreview(isPreview);
-                    if (isPreview) {
-                      Keyboard.dismiss();
-                      setStickers(false);
-                    }
-                  }}
-                  style={styles.tab}
-                >
-                  <Text
-                    style={{
-                      color: preview === isPreview ? colors.brand : colors.textSecondary,
-                      fontWeight: preview === isPreview ? '700' : '400',
-                    }}
-                  >
-                    {isPreview ? '预览' : '编辑'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Pressable
-              disabled={!canSubmit}
-              onPress={onSubmit}
-              accessibilityRole="button"
-              accessibilityLabel={submitLabel}
-              hitSlop={8}
-            >
-              <Text
-                style={{ color: canSubmit ? colors.brand : colors.textTertiary, fontWeight: '700' }}
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={close}
+    >
+      <View style={[styles.sheet, { backgroundColor: colors.card, paddingBottom: keyboardHeight }]}>
+        <View style={[styles.header, { borderBottomColor: colors.divider }]}>
+          <Pressable onPress={close} accessibilityLabel="收起编辑器" hitSlop={10}>
+            <Ionicons name="chevron-down" size={24} color={colors.textPrimary} />
+          </Pressable>
+          <View style={styles.tabs}>
+            {([false, true] as const).map((isPreview) => (
+              <Pressable
+                key={String(isPreview)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: preview === isPreview }}
+                onPress={() => {
+                  setPreview(isPreview);
+                  if (isPreview) {
+                    Keyboard.dismiss();
+                    setStickers(false);
+                  }
+                }}
+                style={styles.tab}
               >
-                {submitLabel}
-              </Text>
-            </Pressable>
+                <Text
+                  style={{
+                    color: preview === isPreview ? colors.brand : colors.textSecondary,
+                    fontWeight: preview === isPreview ? '700' : '400',
+                  }}
+                >
+                  {isPreview ? '预览' : '编辑'}
+                </Text>
+              </Pressable>
+            ))}
           </View>
-          {preview ? (
-            <ScrollView
-              style={styles.body}
-              contentContainerStyle={styles.preview}
-              keyboardShouldPersistTaps="handled"
+          <Pressable
+            disabled={!canSubmit}
+            onPress={onSubmit}
+            accessibilityRole="button"
+            accessibilityLabel={submitLabel}
+            hitSlop={8}
+          >
+            <Text
+              style={{ color: canSubmit ? colors.brand : colors.textTertiary, fontWeight: '700' }}
             >
-              <RichContent content={value} preview />
-            </ScrollView>
-          ) : (
-            <TextInput
-              value={value}
-              onChangeText={(text) => commit(text)}
-              selection={selection}
-              onSelectionChange={(e) => {
-                selectionRef.current = e.nativeEvent.selection;
-              }}
-              multiline
-              editable={!submitting}
-              maxLength={4000}
-              placeholder="输入回复，支持 Markdown..."
-              placeholderTextColor={colors.textTertiary}
-              textAlignVertical="top"
-              style={[styles.body, styles.input, { color: colors.textPrimary }]}
-              onFocus={() => setStickers(false)}
-            />
-          )}
-          {!preview && !stickers ? (
-            <MarkdownToolbar
-              onAction={action}
-              onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUpload() : undefined}
-              isUploadingImage={isUploading}
-              showUploadImage={ENABLE_IMAGE_UPLOAD}
-              onToggleStickerPanel={() => {
-                Keyboard.dismiss();
-                setStickers(true);
-              }}
-              onOpenBase64={() => {
-                Keyboard.dismiss();
-                setBase64Open(true);
-              }}
-              onUndo={() => moveHistory(historyIndex - 1)}
-              onRedo={() => moveHistory(historyIndex + 1)}
-              canUndo={historyIndex > 0}
-              canRedo={historyIndex < history.length - 1}
-              onDismissKeyboard={() => Keyboard.dismiss()}
-            />
-          ) : null}
-          {stickers ? (
-            <NodeSeekStickerPanel
-              onSelectSticker={(item) => {
-                const next = insertNodeSeekStickerToken(
-                  valueRef.current,
-                  item.token,
-                  selectionRef.current,
-                );
-                commit(next.text, { start: next.caretOffset, end: next.caretOffset });
-              }}
-              onClose={() => setStickers(false)}
-              bottomInset={insets.bottom}
-            />
-          ) : null}
+              {submitLabel}
+            </Text>
+          </Pressable>
         </View>
+        {preview ? (
+          <ScrollView
+            style={styles.body}
+            contentContainerStyle={styles.preview}
+            keyboardShouldPersistTaps="handled"
+          >
+            <RichContent content={value} preview />
+          </ScrollView>
+        ) : (
+          <TextInput
+            value={value}
+            onChangeText={(text) => commit(text)}
+            selection={selection}
+            onSelectionChange={(e) => {
+              selectionRef.current = e.nativeEvent.selection;
+            }}
+            multiline
+            editable={!submitting}
+            maxLength={4000}
+            placeholder="输入回复，支持 Markdown..."
+            placeholderTextColor={colors.textTertiary}
+            textAlignVertical="top"
+            style={[styles.body, styles.input, { color: colors.textPrimary }]}
+            onFocus={() => setStickers(false)}
+          />
+        )}
+        {!preview && !stickers ? (
+          <MarkdownToolbar
+            onAction={action}
+            onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUpload() : undefined}
+            isUploadingImage={isUploading}
+            showUploadImage={ENABLE_IMAGE_UPLOAD}
+            onToggleStickerPanel={() => {
+              Keyboard.dismiss();
+              setStickers(true);
+            }}
+            onOpenBase64={() => {
+              Keyboard.dismiss();
+              setBase64Open(true);
+            }}
+            onUndo={() => moveHistory(historyIndex - 1)}
+            onRedo={() => moveHistory(historyIndex + 1)}
+            canUndo={historyIndex > 0}
+            canRedo={historyIndex < history.length - 1}
+            onDismissKeyboard={() => Keyboard.dismiss()}
+          />
+        ) : null}
+        {stickers ? (
+          <NodeSeekStickerPanel
+            onSelectSticker={(item) => {
+              const next = insertNodeSeekStickerToken(
+                valueRef.current,
+                item.token,
+                selectionRef.current,
+              );
+              commit(next.text, { start: next.caretOffset, end: next.caretOffset });
+            }}
+            onClose={() => setStickers(false)}
+            bottomInset={insets.bottom}
+          />
+        ) : null}
         <LinkInsertModal
           visible={linkOpen}
           initialLabel={linkLabel}
@@ -274,16 +270,7 @@ export function ExpandedReplyEditor({
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end' },
-  scrim: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
+  sheet: { flex: 1 },
   header: {
     minHeight: 52,
     paddingHorizontal: 18,

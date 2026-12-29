@@ -21,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
 import { ExpandedReplyEditor } from '@/components/ExpandedReplyEditor';
+import { UnifiedReplyEditor } from '@/components/UnifiedReplyEditor';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -173,6 +174,30 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
       { text: '放弃修改', style: 'destructive', onPress: onClose },
     ]);
   };
+
+  if (target?.mode === 'reply') {
+    return (
+      <Modal visible transparent animationType="fade" onRequestClose={requestClose}>
+        <View style={{ flex: 1 }}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={requestClose}
+            accessibilityLabel="关闭编辑"
+          />
+          <UnifiedReplyEditor
+            value={draftContent}
+            onChange={setDraftContent}
+            onClose={requestClose}
+            onSubmit={() => onSubmit({ content: draftContent })}
+            submitting={submitting}
+            submitLabel="保存"
+            autoFocus
+            useGlass={Platform.OS === 'ios' && isLiquidGlassAvailable()}
+          />
+        </View>
+      </Modal>
+    );
+  }
 
   return (
     <Modal

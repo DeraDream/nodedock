@@ -34,6 +34,7 @@ import Animated, {
 import { ENABLE_IMAGE_UPLOAD, type Reply } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
 import { ExpandedReplyEditor } from '@/components/ExpandedReplyEditor';
+import { UnifiedReplyEditor } from '@/components/UnifiedReplyEditor';
 import {
   NODESEEK_STICKER_PANEL_BODY_HEIGHT,
   NodeSeekStickerPanel,
@@ -825,6 +826,28 @@ export function TopicComposerBar({
       </View>
     </>
   );
+
+  if (composerOpen) {
+    return (
+      <>
+        <UnifiedReplyEditor
+          key={replyDraftKey}
+          value={draftState.text}
+          onChange={updateDraftText}
+          onClose={handleCloseComposer}
+          onSubmit={handlePressSubmit}
+          submitting={isSubmittingReply}
+          onMention={handleOpenMentionModal}
+          inputRef={inputRef}
+          onSelectionChange={(selection) => {
+            replySelectionRef.current = selection;
+          }}
+          useGlass={useLiquidGlass}
+        />
+        {modals}
+      </>
+    );
+  }
 
   if (useLiquidGlass) {
     return (
