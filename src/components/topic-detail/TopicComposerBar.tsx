@@ -33,6 +33,7 @@ import Animated, {
 
 import { ENABLE_IMAGE_UPLOAD, type Reply } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
+import { ExpandedReplyEditor } from '@/components/ExpandedReplyEditor';
 import {
   NODESEEK_STICKER_PANEL_BODY_HEIGHT,
   NodeSeekStickerPanel,
@@ -204,6 +205,7 @@ export function TopicComposerBar({
   const [encodeModalOpen, setEncodeModalOpen] = useState(false);
   const [mentionModalMounted, setMentionModalMounted] = useState(false);
   const [mentionModalOpen, setMentionModalOpen] = useState(false);
+  const [fullEditorOpen, setFullEditorOpen] = useState(false);
 
   if (prevScopeKey !== replyDraftKey) {
     setPrevScopeKey(replyDraftKey);
@@ -213,6 +215,7 @@ export function TopicComposerBar({
     setEncodeModalOpen(false);
     setMentionModalMounted(false);
     setMentionModalOpen(false);
+    setFullEditorOpen(false);
   }
 
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -327,6 +330,7 @@ export function TopicComposerBar({
         inputRef.current?.focus();
       },
       clearAfterSubmit: () => {
+        setFullEditorOpen(false);
         replySelectionRef.current = null;
         setDraftState(EMPTY_DRAFT_STATE);
         inputRef.current?.clear();
@@ -620,6 +624,17 @@ export function TopicComposerBar({
 
   const modals = (
     <>
+      {fullEditorOpen ? (
+        <ExpandedReplyEditor
+          visible
+          value={draftState.text}
+          onChange={updateDraftText}
+          onClose={() => setFullEditorOpen(false)}
+          onSubmit={handlePressSubmit}
+          submitting={isSubmittingReply}
+          submitLabel="发送"
+        />
+      ) : null}
       {encodeModalOpen ? (
         <Base64EncodeModal
           visible={encodeModalOpen}
@@ -654,6 +669,18 @@ export function TopicComposerBar({
 
   const expandedComposerContent = (
     <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="展开回复编辑器"
+        onPress={() => {
+          Keyboard.dismiss();
+          setStickerPanelOpen(false);
+          setFullEditorOpen(true);
+        }}
+        style={{ alignSelf: 'flex-end', padding: 8 }}
+      >
+        <Ionicons name="expand-outline" size={19} color={colors.textSecondary} />
+      </Pressable>
       <TextInput
         ref={inputRef}
         onChangeText={handleInputChangeText}

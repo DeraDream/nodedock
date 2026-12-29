@@ -20,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
+import { ExpandedReplyEditor } from '@/components/ExpandedReplyEditor';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -53,6 +54,7 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
   const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
+  const [fullEditorOpen, setFullEditorOpen] = useState(false);
   const bodySelectionRef = useRef<TextSelectionRange | null>(null);
 
   useEffect(() => {
@@ -60,6 +62,7 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
       setDraftTitle(target.initialTitle ?? '');
       setDraftContent(target.initialContent ?? '');
       setStickerPanelOpen(false);
+      setFullEditorOpen(false);
       bodySelectionRef.current = null;
     }
   }, [target]);
@@ -175,99 +178,147 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle="pageSheet"
+      presentationStyle={isTopicMode ? 'pageSheet' : 'overFullScreen'}
+      transparent={!isTopicMode}
       onRequestClose={requestClose}
     >
-      <View style={[styles.root, { backgroundColor: colors.card, paddingBottom: keyboardHeight }]}>
-        {/* Native-styled iOS 26 Modal Sheet Grabber + Capsule Toolbar Header */}
-        {Platform.OS === 'ios' ? (
-          <View style={styles.grabberWrap}>
-            <View
-              style={[
-                styles.grabberPill,
-                {
-                  backgroundColor: colors.isDark
-                    ? 'rgba(255, 255, 255, 0.24)'
-                    : 'rgba(60, 60, 67, 0.24)',
-                },
-              ]}
-            />
-          </View>
-        ) : null}
-
+      <View
+        style={
+          isTopicMode
+            ? styles.root
+            : { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.25)' }
+        }
+      >
         <View
           style={[
-            styles.header,
-            {
-              borderBottomColor: colors.divider,
-              paddingTop: Platform.OS === 'android' ? Math.max(insets.top, 12) : 6,
-            },
+            isTopicMode
+              ? styles.root
+              : {
+                  height: 210,
+                  borderTopLeftRadius: 20,
+                  borderTopRightRadius: 20,
+                  overflow: 'hidden',
+                  marginBottom: keyboardHeight,
+                },
+            { backgroundColor: colors.card, paddingBottom: isTopicMode ? keyboardHeight : 0 },
           ]}
         >
-          <Pressable
-            hitSlop={10}
-            disabled={submitting}
-            onPress={requestClose}
-            accessibilityRole="button"
-            accessibilityLabel="取消编辑"
-            style={({ pressed }) => [pressed && { opacity: 0.65 }]}
-          >
-            {Platform.OS === 'ios' && isLiquidGlassAvailable() ? (
-              <GlassView
-                glassEffectStyle="regular"
-                isInteractive
-                colorScheme={colors.isDark ? 'dark' : 'light'}
-                style={styles.iosCircleToolbarBtn}
-              >
-                <SymbolView name="xmark" size={15} tintColor={colors.textPrimary} />
-              </GlassView>
-            ) : Platform.OS === 'ios' ? (
-              <View style={[styles.iosCircleToolbarBtn, { backgroundColor: colors.surface2 }]}>
-                <SymbolView name="xmark" size={15} tintColor={colors.textSecondary} />
-              </View>
-            ) : (
-              <View style={styles.sideBtn}>
-                <Text style={[typography.body, { color: colors.textSecondary }]}>取消</Text>
-              </View>
-            )}
-          </Pressable>
+          {/* Native-styled iOS 26 Modal Sheet Grabber + Capsule Toolbar Header */}
+          {Platform.OS === 'ios' ? (
+            <View style={styles.grabberWrap}>
+              <View
+                style={[
+                  styles.grabberPill,
+                  {
+                    backgroundColor: colors.isDark
+                      ? 'rgba(255, 255, 255, 0.24)'
+                      : 'rgba(60, 60, 67, 0.24)',
+                  },
+                ]}
+              />
+            </View>
+          ) : null}
 
-          <Text style={[typography.navTitle, { color: colors.textPrimary }]}>{headerTitle}</Text>
-
-          <Pressable
-            hitSlop={10}
-            disabled={!canSave}
-            accessibilityRole="button"
-            accessibilityLabel="保存修改"
-            accessibilityState={{ disabled: !canSave, busy: submitting }}
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              onSubmit({
-                title: isTopicMode ? draftTitle.trim() : undefined,
-                content: draftContent,
-              });
-            }}
-            style={({ pressed }) => [
-              styles.savePill,
+          <View
+            style={[
+              styles.header,
               {
-                backgroundColor: canSave
-                  ? pressed
-                    ? colors.brandPressed
-                    : colors.brand
-                  : colors.surface2,
+                borderBottomColor: colors.divider,
+                paddingTop: Platform.OS === 'android' ? Math.max(insets.top, 12) : 6,
               },
             ]}
           >
-            {submitting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : Platform.OS === 'ios' ? (
-              <View style={styles.iosSaveInner}>
-                <SymbolView
-                  name="checkmark"
-                  size={13}
-                  weight="bold"
-                  tintColor={canSave ? '#FFFFFF' : colors.textTertiary}
-                />
+            <Pressable
+              hitSlop={10}
+              disabled={submitting}
+              onPress={requestClose}
+              accessibilityRole="button"
+              accessibilityLabel="取消编辑"
+              style={({ pressed }) => [pressed && { opacity: 0.65 }]}
+            >
+              {Platform.OS === 'ios' && isLiquidGlassAvailable() ? (
+                <GlassView
+                  glassEffectStyle="regular"
+                  isInteractive
+                  colorScheme={colors.isDark ? 'dark' : 'light'}
+                  style={styles.iosCircleToolbarBtn}
+                >
+                  <SymbolView name="xmark" size={15} tintColor={colors.textPrimary} />
+                </GlassView>
+              ) : Platform.OS === 'ios' ? (
+                <View style={[styles.iosCircleToolbarBtn, { backgroundColor: colors.surface2 }]}>
+                  <SymbolView name="xmark" size={15} tintColor={colors.textSecondary} />
+                </View>
+              ) : (
+                <View style={styles.sideBtn}>
+                  <Text style={[typography.body, { color: colors.textSecondary }]}>取消</Text>
+                </View>
+              )}
+            </Pressable>
+
+            <Text style={[typography.navTitle, { color: colors.textPrimary }]}>{headerTitle}</Text>
+            {!isTopicMode ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="展开回复编辑器"
+                hitSlop={8}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setStickerPanelOpen(false);
+                  setFullEditorOpen(true);
+                }}
+              >
+                <Ionicons name="expand-outline" size={20} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              hitSlop={10}
+              disabled={!canSave}
+              accessibilityRole="button"
+              accessibilityLabel="保存修改"
+              accessibilityState={{ disabled: !canSave, busy: submitting }}
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                onSubmit({
+                  title: isTopicMode ? draftTitle.trim() : undefined,
+                  content: draftContent,
+                });
+              }}
+              style={({ pressed }) => [
+                styles.savePill,
+                {
+                  backgroundColor: canSave
+                    ? pressed
+                      ? colors.brandPressed
+                      : colors.brand
+                    : colors.surface2,
+                },
+              ]}
+            >
+              {submitting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : Platform.OS === 'ios' ? (
+                <View style={styles.iosSaveInner}>
+                  <SymbolView
+                    name="checkmark"
+                    size={13}
+                    weight="bold"
+                    tintColor={canSave ? '#FFFFFF' : colors.textTertiary}
+                  />
+                  <Text
+                    style={[
+                      typography.button,
+                      {
+                        fontSize: 14,
+                        color: canSave ? '#FFFFFF' : colors.textTertiary,
+                      },
+                    ]}
+                  >
+                    保存
+                  </Text>
+                </View>
+              ) : (
                 <Text
                   style={[
                     typography.button,
@@ -279,134 +330,135 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
                 >
                   保存
                 </Text>
-              </View>
-            ) : (
-              <Text
-                style={[
-                  typography.button,
-                  {
-                    fontSize: 14,
-                    color: canSave ? '#FFFFFF' : colors.textTertiary,
-                  },
-                ]}
-              >
-                保存
-              </Text>
-            )}
-          </Pressable>
-        </View>
-
-        {/* Title Input (only when editing OP main post) */}
-        {isTopicMode ? (
-          <View style={[styles.titleBox, { borderBottomColor: colors.divider }]}>
-            <TextInput
-              value={draftTitle}
-              onChangeText={setDraftTitle}
-              onFocus={() => setStickerPanelOpen(false)}
-              editable={!submitting}
-              placeholder="主题标题"
-              placeholderTextColor={colors.textTertiary}
-              maxLength={120}
-              style={[typography.postTitle, styles.titleInput, { color: colors.textPrimary }]}
-            />
-          </View>
-        ) : null}
-
-        {/* Markdown Body Editor */}
-        <TextInput
-          ref={bodyInputRef}
-          autoFocus
-          multiline
-          editable={!submitting}
-          value={draftContent}
-          onChangeText={setDraftContent}
-          onFocus={() => setStickerPanelOpen(false)}
-          onSelectionChange={(e) => {
-            bodySelectionRef.current = e.nativeEvent.selection;
-          }}
-          placeholder={isTopicMode ? '编辑主题正文（支持 Markdown）...' : '修改你的回复内容...'}
-          placeholderTextColor={colors.textTertiary}
-          textAlignVertical="top"
-          style={[typography.body, styles.bodyInput, { color: colors.textPrimary }]}
-        />
-
-        {/* Bottom Helper Toolbar */}
-        <View
-          style={[
-            styles.toolbar,
-            {
-              borderTopColor: colors.divider,
-              backgroundColor: colors.card,
-              paddingBottom:
-                stickerPanelOpen || keyboardHeight > 0 ? 10 : Math.max(insets.bottom, 10),
-            },
-          ]}
-        >
-          <View style={styles.toolChipsRow}>
-            {ENABLE_IMAGE_UPLOAD ? (
-              <Pressable
-                disabled={isUploading || submitting}
-                onPress={() => void pickAndUpload()}
-                accessibilityRole="button"
-                accessibilityLabel="插入图片"
-                style={({ pressed }) => [
-                  styles.toolActionChip,
-                  {
-                    backgroundColor: `${colors.brand}16`,
-                    opacity: isUploading || submitting ? 0.55 : pressed ? 0.72 : 1,
-                  },
-                ]}
-              >
-                {isUploading ? (
-                  <ActivityIndicator size="small" color={colors.brand} />
-                ) : (
-                  <Ionicons name="image-outline" size={17} color={colors.brand} />
-                )}
-                <Text style={[typography.nodePill, { color: colors.brand }]}>
-                  {isUploading ? '上传中...' : '图片'}
-                </Text>
-              </Pressable>
-            ) : null}
-
-            <Pressable
-              disabled={submitting}
-              onPress={handleToggleStickerPanel}
-              accessibilityRole="button"
-              accessibilityLabel={stickerPanelOpen ? '切换键盘' : '插入表情'}
-              style={({ pressed }) => [
-                styles.toolActionChip,
-                {
-                  backgroundColor: stickerPanelOpen ? colors.brand : `${colors.brand}16`,
-                  opacity: submitting ? 0.55 : pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <Ionicons
-                name={stickerPanelOpen ? 'keypad-outline' : 'happy-outline'}
-                size={17}
-                color={stickerPanelOpen ? '#FFFFFF' : colors.brand}
-              />
-              <Text
-                style={[
-                  typography.nodePill,
-                  { color: stickerPanelOpen ? '#FFFFFF' : colors.brand },
-                ]}
-              >
-                {stickerPanelOpen ? '键盘' : '表情'}
-              </Text>
+              )}
             </Pressable>
           </View>
 
-          <Text style={[typography.metadata, { color: colors.textTertiary }]}>
-            支持 Markdown 语法
-          </Text>
-        </View>
+          {/* Title Input (only when editing OP main post) */}
+          {isTopicMode ? (
+            <View style={[styles.titleBox, { borderBottomColor: colors.divider }]}>
+              <TextInput
+                value={draftTitle}
+                onChangeText={setDraftTitle}
+                onFocus={() => setStickerPanelOpen(false)}
+                editable={!submitting}
+                placeholder="主题标题"
+                placeholderTextColor={colors.textTertiary}
+                maxLength={120}
+                style={[typography.postTitle, styles.titleInput, { color: colors.textPrimary }]}
+              />
+            </View>
+          ) : null}
 
-        {stickerPanelOpen ? (
-          <NodeSeekStickerPanel
-            onSelectSticker={handleSelectSticker}
-            onClose={() => setStickerPanelOpen(false)}
-            bottomInset={Math.max(insets.bottom, 10)}
+          {/* Markdown Body Editor */}
+          <TextInput
+            ref={bodyInputRef}
+            autoFocus
+            multiline
+            editable={!submitting}
+            value={draftContent}
+            onChangeText={setDraftContent}
+            onFocus={() => setStickerPanelOpen(false)}
+            onSelectionChange={(e) => {
+              bodySelectionRef.current = e.nativeEvent.selection;
+            }}
+            placeholder={isTopicMode ? '编辑主题正文（支持 Markdown）...' : '修改你的回复内容...'}
+            placeholderTextColor={colors.textTertiary}
+            textAlignVertical="top"
+            style={[typography.body, styles.bodyInput, { color: colors.textPrimary }]}
+          />
+
+          {/* Bottom Helper Toolbar */}
+          {isTopicMode ? (
+            <View
+              style={[
+                styles.toolbar,
+                {
+                  borderTopColor: colors.divider,
+                  backgroundColor: colors.card,
+                  paddingBottom:
+                    stickerPanelOpen || keyboardHeight > 0 ? 10 : Math.max(insets.bottom, 10),
+                },
+              ]}
+            >
+              <View style={styles.toolChipsRow}>
+                {ENABLE_IMAGE_UPLOAD ? (
+                  <Pressable
+                    disabled={isUploading || submitting}
+                    onPress={() => void pickAndUpload()}
+                    accessibilityRole="button"
+                    accessibilityLabel="插入图片"
+                    style={({ pressed }) => [
+                      styles.toolActionChip,
+                      {
+                        backgroundColor: `${colors.brand}16`,
+                        opacity: isUploading || submitting ? 0.55 : pressed ? 0.72 : 1,
+                      },
+                    ]}
+                  >
+                    {isUploading ? (
+                      <ActivityIndicator size="small" color={colors.brand} />
+                    ) : (
+                      <Ionicons name="image-outline" size={17} color={colors.brand} />
+                    )}
+                    <Text style={[typography.nodePill, { color: colors.brand }]}>
+                      {isUploading ? '上传中...' : '图片'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                <Pressable
+                  disabled={submitting}
+                  onPress={handleToggleStickerPanel}
+                  accessibilityRole="button"
+                  accessibilityLabel={stickerPanelOpen ? '切换键盘' : '插入表情'}
+                  style={({ pressed }) => [
+                    styles.toolActionChip,
+                    {
+                      backgroundColor: stickerPanelOpen ? colors.brand : `${colors.brand}16`,
+                      opacity: submitting ? 0.55 : pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={stickerPanelOpen ? 'keypad-outline' : 'happy-outline'}
+                    size={17}
+                    color={stickerPanelOpen ? '#FFFFFF' : colors.brand}
+                  />
+                  <Text
+                    style={[
+                      typography.nodePill,
+                      { color: stickerPanelOpen ? '#FFFFFF' : colors.brand },
+                    ]}
+                  >
+                    {stickerPanelOpen ? '键盘' : '表情'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Text style={[typography.metadata, { color: colors.textTertiary }]}>
+                支持 Markdown 语法
+              </Text>
+            </View>
+          ) : null}
+
+          {stickerPanelOpen ? (
+            <NodeSeekStickerPanel
+              onSelectSticker={handleSelectSticker}
+              onClose={() => setStickerPanelOpen(false)}
+              bottomInset={Math.max(insets.bottom, 10)}
+            />
+          ) : null}
+        </View>
+        {visible && fullEditorOpen && !isTopicMode ? (
+          <ExpandedReplyEditor
+            visible
+            value={draftContent}
+            onChange={setDraftContent}
+            onClose={() => setFullEditorOpen(false)}
+            onSubmit={() => onSubmit({ content: draftContent })}
+            submitting={submitting}
+            submitLabel="保存"
           />
         ) : null}
       </View>

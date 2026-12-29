@@ -18,7 +18,7 @@ export function linkifyMentions(markdown: string): string {
       if (index % 2) {
         // NodeSeek also renders mentions as /member?t=username.
         const queryMention = part.match(
-          /^\[(@[\w-]+)\]\(((?:https?:\/\/(?:www\.)?nodeseek\.com)?\/member\?[^)\s]*)\)$/i,
+          /^\[(@[\p{L}\p{M}\p{N}_-]+)\]\(((?:https?:\/\/(?:www\.)?nodeseek\.com)?\/member\?[^)\s]*)\)$/iu,
         );
         if (queryMention) {
           try {
@@ -33,13 +33,13 @@ export function linkifyMentions(markdown: string): string {
         }
         // Server-rendered forum mentions may already be Markdown links.
         return part.replace(
-          /^\[(@[\w-]+)\]\((?:https?:\/\/(?:www\.)?nodeseek\.com)?\/(?:space|user|member|u)\/[^)]*\)$/i,
+          /^\[(@[\p{L}\p{M}\p{N}_-]+)\]\((?:https?:\/\/(?:www\.)?nodeseek\.com)?\/(?:space|user|member|u)\/[^)]*\)$/iu,
           (_match, mention: string) =>
             `[${mention}](${MENTION_PREFIX}${encodeURIComponent(mention.slice(1))})`,
         );
       }
       return part.replace(
-        /(^|[^\w.@/\\-])@([\w-]+)/g,
+        /(^|[^\w.@/\\-])@([\p{L}\p{M}\p{N}_-]+)/gu,
         (_match, before: string, username: string) =>
           `${before}[@${username}](${MENTION_PREFIX}${encodeURIComponent(username)})`,
       );
@@ -51,7 +51,7 @@ export function mentionFromUrl(url: string): string | null {
   if (!url.startsWith(MENTION_PREFIX)) return null;
   try {
     const name = decodeURIComponent(url.slice(MENTION_PREFIX.length));
-    return /^[\w-]+$/.test(name) ? name : null;
+    return /^[\p{L}\p{M}\p{N}_-]+$/u.test(name) ? name : null;
   } catch {
     return null;
   }

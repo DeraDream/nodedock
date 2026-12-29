@@ -24,7 +24,7 @@ function parseHashFloor(hash = ''): string | undefined {
   const cleaned = hash.replace(/^#/, '').trim();
   if (!/^\d{1,6}$/.test(cleaned)) return undefined;
   const floor = Number(cleaned);
-  return floor > 0 ? String(floor) : undefined;
+  return String(floor);
 }
 
 function tryOpenNodeSeekPath(

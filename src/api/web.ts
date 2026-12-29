@@ -1299,6 +1299,7 @@ export const web = {
         title: item.title,
         url: `${DEFAULT_API_HOST}/post-${item.post_id}-1`,
         replies: 0,
+        repliesUnknown: true,
         created: 0,
         requiredReadingLevel: item.rank ? Number(item.rank) : undefined,
       }));

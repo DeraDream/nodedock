@@ -14,7 +14,7 @@ export function useOpenTopic(onSelectTopic?: (topic: TopicSummary) => void) {
       const id = typeof topic === 'number' ? topic : topic.id;
       const floor = options?.floor;
       const params: { id: string; floor?: string } = { id: String(id) };
-      if (typeof floor === 'number' && Number.isSafeInteger(floor) && floor > 0) {
+      if (typeof floor === 'number' && Number.isSafeInteger(floor) && floor >= 0) {
         params.floor = String(floor);
       }
       router.push({ pathname: '/topic/[id]', params });

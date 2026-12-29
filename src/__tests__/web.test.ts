@@ -182,6 +182,7 @@ describe('web.members replies and favorites', () => {
     const first = await web.members.favoriteTopics(1);
     const second = await web.members.favoriteTopics(2);
     expect(first.items).toHaveLength(15);
+    expect(first.items[0]).toMatchObject({ repliesUnknown: true });
     expect(first.hasMore).toBe(true);
     expect(second.items).toHaveLength(7);
     expect(second.hasMore).toBe(true);

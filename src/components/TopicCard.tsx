@@ -241,7 +241,7 @@ export function TopicCard({
         </Text>
       ) : null}
 
-      {!isCard || !topic.repliesUnknown || topic.lastReplyBy || timeLabel ? (
+      {!topic.repliesUnknown || topic.lastReplyBy || (isCard && timeLabel) ? (
         <View style={styles.footer}>
           {topic.repliesUnknown ? null : (
             <View style={styles.footerItem}>

@@ -520,6 +520,7 @@ export function MemberProfileContent({
           selectedTopicId={selectedTopicId}
           onUnblockUser={(name) => void unblockUser(name)}
           onOpenReplyTopic={handleOpenReplyTopic}
+          onOpenTopicFromTop={(item) => handleOpenTopic(item.topicId, { floor: 0 })}
         />
       </Tabs.Tab>
 

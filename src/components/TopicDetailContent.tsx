@@ -818,7 +818,13 @@ export function TopicDetailContent({
   const topicLinkContext = useMemo(
     () => ({
       topicId,
-      jumpToFloor: (floor: number) => requestJumpToFloor(floor, 'user'),
+      jumpToFloor: (floor: number) => {
+        if (floor === 0) {
+          listRef.current?.scrollToOffset({ offset: 0, animated: true });
+          return;
+        }
+        requestJumpToFloor(floor, 'user');
+      },
     }),
     [topicId, requestJumpToFloor],
   );

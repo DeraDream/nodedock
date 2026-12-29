@@ -43,14 +43,10 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { logger } from '@/utils/logger';
 import {
-  applyInlineWrap,
+  applyMarkdownToolbarAction,
   applySmartNewline,
   insertAtSelection,
-  insertCodeBlock,
   insertLink,
-  toggleHeading,
-  toggleLinePrefix,
-  toggleOrderedList,
   type EditorMutation,
 } from '@/utils/markdownEditorActions';
 import { promptEulaConsent } from '@/utils/moderationActions';
@@ -297,43 +293,7 @@ export default function CreateTopicScreen() {
         return;
       }
 
-      let mutation: EditorMutation;
-      switch (action) {
-        case 'heading-1':
-          mutation = toggleHeading(current, sel, 1);
-          break;
-        case 'heading-2':
-          mutation = toggleHeading(current, sel, 2);
-          break;
-        case 'heading-3':
-          mutation = toggleHeading(current, sel, 3);
-          break;
-        case 'bold':
-          mutation = applyInlineWrap(current, sel, '**', '**', '粗体文字');
-          break;
-        case 'italic':
-          mutation = applyInlineWrap(current, sel, '*', '*', '斜体文字');
-          break;
-        case 'strikethrough':
-          mutation = applyInlineWrap(current, sel, '~~', '~~', '删除线文字');
-          break;
-        case 'code':
-          mutation = applyInlineWrap(current, sel, '`', '`', 'code');
-          break;
-        case 'codeblock':
-          mutation = insertCodeBlock(current, sel);
-          break;
-        case 'quote':
-          mutation = toggleLinePrefix(current, sel, '> ');
-          break;
-        case 'unordered-list':
-          mutation = toggleLinePrefix(current, sel, '- ');
-          break;
-        case 'ordered-list':
-          mutation = toggleOrderedList(current, sel);
-          break;
-      }
-      commitBodyMutation(mutation);
+      commitBodyMutation(applyMarkdownToolbarAction(current, sel, action));
     },
     [commitBodyMutation],
   );

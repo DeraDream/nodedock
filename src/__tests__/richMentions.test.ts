@@ -16,6 +16,17 @@ describe('rich content mentions', () => {
     expect(mentionFromUrl('https://mention.nodedock.invalid/UKNumber')).toBe('UKNumber');
   });
 
+  it('links complete Unicode usernames in plain text and forum links', () => {
+    const name = 'ICMP不可达喵';
+    const encoded = encodeURIComponent(name);
+    const expected = `[@${name}](https://mention.nodedock.invalid/${encoded})`;
+    expect(linkifyMentions(`@${name} #1 收到`)).toBe(`${expected} #1 收到`);
+    expect(linkifyMentions(`[@${name}](/member?t=${encoded})`)).toBe(expected);
+    expect(linkifyMentions(`[@${name}](/space/123)`)).toBe(expected);
+    expect(mentionFromUrl(`https://mention.nodedock.invalid/${encoded}`)).toBe(name);
+    expect(mentionFromUrl('https://mention.nodedock.invalid/a%2Fb')).toBeNull();
+  });
+
   it('preserves code, links, URLs and email addresses', () => {
     const text =
       'a@example.com `@code` [@link](https://example.com) https://example.com/@name\n```js\n@code\n```';

@@ -88,3 +88,33 @@ index c790eb1896c04ee40456649a8b375558ad7a09f3..180050c9b2dfdfc720703dd019e3347a
  }
  
  - (UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+diff --git a/ios/utils/LinkTapUtils.m b/ios/utils/LinkTapUtils.m
+--- a/ios/utils/LinkTapUtils.m
++++ b/ios/utils/LinkTapUtils.m
+@@ -5,12 +5,7 @@
+ 
+ NSString *_Nullable linkURLAtTapLocation(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer)
+ {
+-  NSUInteger characterIndex = ENRMCharacterIndexForTap(textView, recognizer);
+-  if (characterIndex == NSNotFound)
+-    return nil;
+-
+-  NSAttributedString *attrText = ENRMGetAttributedText(textView);
+-  return [attrText attribute:@"linkURL" atIndex:characterIndex effectiveRange:NULL];
++  return linkURLAtPoint(textView, [recognizer locationInView:textView]);
+ }
+ 
+ NSString *_Nullable linkURLAtPoint(ENRMPlatformTextView *textView, CGPoint point)
+@@ -18,6 +13,12 @@
+   NSUInteger index = ENRMCharacterIndexAtPoint(textView, point);
+   if (index == NSNotFound)
+     return nil;
++  NSLayoutManager *layoutManager = textView.layoutManager;
++  NSRange glyphRange = [layoutManager glyphRangeForCharacterRange:NSMakeRange(index, 1) actualCharacterRange:NULL];
++  CGRect glyphRect = [layoutManager boundingRectForGlyphRange:glyphRange inTextContainer:textView.textContainer];
++  CGPoint adjusted = CGPointMake(point.x - textView.textContainerInset.left, point.y - textView.textContainerInset.top);
++  if (!CGRectContainsPoint(glyphRect, adjusted))
++    return nil;
+   return [ENRMGetAttributedText(textView) attribute:@"linkURL" atIndex:index effectiveRange:NULL];
+ }
+ 

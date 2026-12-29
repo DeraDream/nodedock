@@ -337,13 +337,15 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
       openRichContentLink('/post-12345-1#9', context);
       expect(jumpToFloor).toHaveBeenCalledTimes(2);
       expect(jumpToFloor).toHaveBeenCalledWith(9);
+      openRichContentLink('/post-12345-1#0', context);
+      expect(jumpToFloor).toHaveBeenCalledWith(0);
       expect(pushSpy).not.toHaveBeenCalled();
       openRichContentLink('https://www.nodeseek.com/post-54321-1#9', context);
       expect(pushSpy).toHaveBeenCalledWith({
         pathname: '/topic/[id]',
         params: { id: '54321', floor: '9' },
       });
-      expect(jumpToFloor).toHaveBeenCalledTimes(2);
+      expect(jumpToFloor).toHaveBeenCalledTimes(3);
     } finally {
       pushSpy.mockRestore();
     }

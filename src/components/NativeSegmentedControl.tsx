@@ -26,6 +26,7 @@ interface NativeSegmentedControlProps<T extends string> {
   onChange: (next: T) => void;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
+  useNative?: boolean;
 }
 
 /**
@@ -38,10 +39,11 @@ export function NativeSegmentedControl<T extends string>({
   onChange,
   style,
   accessibilityLabel,
+  useNative = true,
 }: NativeSegmentedControlProps<T>) {
   const { colors, typography } = useAppTheme();
 
-  if (Platform.OS === 'ios') {
+  if (Platform.OS === 'ios' && useNative) {
     return (
       <Host matchContents colorScheme={colors.isDark ? 'dark' : 'light'} style={style}>
         <Picker

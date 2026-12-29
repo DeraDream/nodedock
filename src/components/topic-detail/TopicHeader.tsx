@@ -305,6 +305,7 @@ export function TopicHeader({
             </Pressable>
             <NativeSegmentedControl
               accessibilityLabel="回复样式"
+              useNative={false}
               value={replyDisplayMode}
               onChange={onSelectReplyMode}
               options={REPLY_MODE_OPTIONS}

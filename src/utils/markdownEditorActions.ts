@@ -1,3 +1,5 @@
+import type { MarkdownFormatAction } from '@/components/MarkdownToolbar.types';
+
 export interface EditorSelection {
   start: number;
   end: number;
@@ -6,6 +8,38 @@ export interface EditorSelection {
 export interface EditorMutation {
   text: string;
   selection: EditorSelection;
+}
+
+/** Apply a toolbar action; link insertion is handled by the caller's link dialog. */
+export function applyMarkdownToolbarAction(
+  text: string,
+  selection: EditorSelection | null | undefined,
+  action: Exclude<MarkdownFormatAction, 'link'>,
+): EditorMutation {
+  switch (action) {
+    case 'heading-1':
+      return toggleHeading(text, selection, 1);
+    case 'heading-2':
+      return toggleHeading(text, selection, 2);
+    case 'heading-3':
+      return toggleHeading(text, selection, 3);
+    case 'bold':
+      return applyInlineWrap(text, selection, '**', '**', '粗体文字');
+    case 'italic':
+      return applyInlineWrap(text, selection, '*', '*', '斜体文字');
+    case 'strikethrough':
+      return applyInlineWrap(text, selection, '~~', '~~', '删除线文字');
+    case 'code':
+      return applyInlineWrap(text, selection, '`', '`', 'code');
+    case 'codeblock':
+      return insertCodeBlock(text, selection);
+    case 'quote':
+      return toggleLinePrefix(text, selection, '> ');
+    case 'unordered-list':
+      return toggleLinePrefix(text, selection, '- ');
+    case 'ordered-list':
+      return toggleOrderedList(text, selection);
+  }
 }
 
 function clampSelection(

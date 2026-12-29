@@ -246,6 +246,7 @@ export interface MemberRepliesTabProps {
   onFetchMoreReplies: () => void;
   onUnblockUser: (username: string) => void;
   onOpenReplyTopic: (item: MemberReplyItem) => void;
+  onOpenTopicFromTop: (item: MemberReplyItem) => void;
 }
 
 export function MemberRepliesTab({
@@ -273,6 +274,7 @@ export function MemberRepliesTab({
   onFetchMoreReplies,
   onUnblockUser,
   onOpenReplyTopic,
+  onOpenTopicFromTop,
 }: MemberRepliesTabProps) {
   const handleEndReached = useMemberListAutoLoad({
     hasMore: hasMoreReplies,
@@ -302,6 +304,7 @@ export function MemberRepliesTab({
         <MemberReplyRow
           item={item}
           onPress={onOpenReplyTopic}
+          onPressTopic={onOpenTopicFromTop}
           selected={isTopicSelected(selectedTopicId, item.topicId)}
         />
       )}
