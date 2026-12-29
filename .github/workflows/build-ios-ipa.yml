@@ -25,7 +25,9 @@ jobs:
           echo "$RUNNER_TEMP/nodedock-tools/node_modules/.bin" >> "$GITHUB_PATH"
           pnpm install --frozen-lockfile
       - name: Check types, lint, formatting and tests
-        run: pnpm run check
+        run: |
+          pnpm run check
+          python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Generate iOS workspace
         run: |
           xcodebuild -version
@@ -44,8 +46,16 @@ jobs:
           test "$version" = "$(node -p "require('./app.json').expo.version")"
           face_id_usage=$(/usr/libexec/PlistBuddy -c 'Print NSFaceIDUsageDescription' "$app/Info.plist")
           test -n "$face_id_usage"
+          xcodebuild -workspace ios/NodeDock.xcworkspace -scheme NodeDock \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$out/build" CODE_SIGNING_ALLOWED=NO \
+            -showBuildSettings -json > "$out/build-settings.json"
           ditto "$app" "$out/Payload/NodeDock.app"
-          (cd "$out" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/NodeDock-$version-unsigned.ipa" Payload)
+          python3 scripts/ios_entitlements.py export "$out/build-settings.json" \
+            "$out/Payload/NodeDock.app/SayoSign-entitlements.plist" --app-config app.json
+          ipa="$GITHUB_WORKSPACE/NodeDock-$version-unsigned.ipa"
+          (cd "$out" && /usr/bin/zip -qry "$ipa" Payload)
+          python3 scripts/ios_entitlements.py verify "$out/build-settings.json" "$ipa" --app-config app.json
           rm -rf "$out"
       - uses: actions/upload-artifact@v4
         with:
