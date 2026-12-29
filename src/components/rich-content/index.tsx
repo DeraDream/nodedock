@@ -65,6 +65,7 @@ import {
   isNodeSeekStickerUrl,
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
+import { searchSelectedText } from '@/utils/selectionSearch';
 import { extractStardustReceipts, stripStardustMarkers } from '@/utils/stardustMarker';
 import { openNativeOrFallbackVideo } from '@/utils/videoPlayer';
 import { extractVoteIds, stripVoteMarkers } from '@/utils/voteMarker';
@@ -272,6 +273,14 @@ function RichContentBody(props: RichContentProps) {
 }
 
 const RICH_CONTENT_CONTEXT_MENU_ITEMS: TextContextMenuItem[] = [
+  {
+    text: '搜索',
+    icon: 'magnifyingglass',
+    onPress: ({ text }) => {
+      void Haptics.selectionAsync();
+      searchSelectedText(text);
+    },
+  },
   {
     text: 'Base64 解码',
     icon: 'lock.open',

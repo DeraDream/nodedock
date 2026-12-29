@@ -44,7 +44,7 @@ export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingCh
   const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
   const tabPosition = useSharedValue(0);
   const tabPillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: tabPosition.value * 88 }],
+    transform: [{ translateX: tabPosition.value * 72 }],
   }));
   const insets = useSafeAreaInsets();
   const selectionRef = useRef<EditorSelection | null>(null);
@@ -101,6 +101,7 @@ export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingCh
   const toolbar =
     !preview && !stickers ? (
       <MarkdownToolbar
+        subtle
         onAction={action}
         onUploadImage={ENABLE_IMAGE_UPLOAD ? () => void pickAndUpload() : undefined}
         isUploadingImage={isUploading}
@@ -127,7 +128,7 @@ export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingCh
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 92 : 0}
       >
-        <View style={[styles.header, { borderBottomColor: colors.divider }]}>
+        <View style={styles.header}>
           <View
             accessibilityRole="tablist"
             style={[
@@ -259,25 +260,24 @@ export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingCh
 const styles = StyleSheet.create({
   sheet: { flex: 1 },
   header: {
-    minHeight: 52,
+    minHeight: 44,
     paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  tabs: { flexDirection: 'row', borderRadius: 20, padding: 3, overflow: 'hidden' },
+  tabs: { flexDirection: 'row', borderRadius: 16, padding: 3, overflow: 'hidden' },
   tabPill: {
     position: 'absolute',
     left: 3,
     top: 3,
     bottom: 3,
-    width: 88,
-    borderRadius: 17,
+    width: 72,
+    borderRadius: 13,
     overflow: 'hidden',
   },
-  tab: { width: 88, paddingVertical: 7, alignItems: 'center', justifyContent: 'center' },
+  tab: { width: 72, paddingVertical: 5, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1 },
-  input: { padding: 16, fontSize: 16 },
+  input: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16, fontSize: 16 },
   preview: { padding: 16 },
 });

@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { invalidatePostPageCache } from '@/api/web';
+import { hasActiveReplyEditorSession } from '@/store/replyEditorSession';
 import {
   canShowCachedTopic,
   getTopicEntryRefreshBaseline,
@@ -29,6 +30,9 @@ export function useFreshTopicEntry(
   const [revision, setRevision] = useState(0);
   const [badgeRefreshScope, setBadgeRefreshScope] = useState<string | undefined>();
   const [baseline, setBaseline] = useState<TopicEntryRefreshBaseline | null>(null);
+  const suspendedKeyRef = useRef<string | null>(null);
+  const readyKeyRef = useRef(readyKey);
+  readyKeyRef.current = readyKey;
   const anchorPageRef = useRef(anchorPage);
   useEffect(() => {
     anchorPageRef.current = anchorPage;
@@ -36,6 +40,15 @@ export function useFreshTopicEntry(
   useFocusEffect(
     useCallback(() => {
       if (!isHydrated || topicId <= 0) return;
+      if (suspendedKeyRef.current === key) {
+        suspendedKeyRef.current = null;
+        return () => {
+          if (hasActiveReplyEditorSession() && readyKeyRef.current === key)
+            suspendedKeyRef.current = key;
+          else setReadyKey(null);
+        };
+      }
+      suspendedKeyRef.current = null;
       let active = true;
       setBadgeRefreshScope(`topic-entry:${++badgeRefreshSequence}`);
       setReadyKey(null);
@@ -61,7 +74,9 @@ export function useFreshTopicEntry(
         });
       return () => {
         active = false;
-        setReadyKey(null);
+        if (hasActiveReplyEditorSession() && readyKeyRef.current === key)
+          suspendedKeyRef.current = key;
+        else setReadyKey(null);
       };
     }, [client, isAuthenticated, isHydrated, key, scope, topicId]),
   );

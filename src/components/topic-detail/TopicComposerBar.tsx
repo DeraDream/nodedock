@@ -688,6 +688,18 @@ export function TopicComposerBar({
               pendingEditorFocusRef.current = snapshot.keyboardVisible;
               setNativePageOpen(false);
             },
+            onClose: (snapshot, discard) => {
+              pendingEditorFocusRef.current = false;
+              setNativePageOpen(false);
+              if (discard) {
+                setDraftState(EMPTY_DRAFT_STATE);
+                void clearReplyDraft(accountKey, topicId);
+              } else {
+                updateDraftText(snapshot.text);
+                void saveReplyDraft(accountKey, topicId, snapshot.text);
+              }
+              collapseComposer();
+            },
           });
           if (!session) return;
           setStickerPanelOpen(false);

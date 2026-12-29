@@ -132,7 +132,7 @@ export interface NodeSeekTempScriptUser {
   fans?: number;
   collectionCount?: number;
   avatar?: string;
-  roles?: (string | { name?: string; title?: string })[];
+  roles?: (string | { name?: string; title?: string; display_text?: string })[];
   unViewedCount?: {
     message?: number;
     atMe?: number;
@@ -155,7 +155,7 @@ export interface NodeSeekTempScriptComment {
     isOp?: boolean;
     isMe?: boolean;
     isAdmin?: boolean;
-    roles?: (string | { name?: string; title?: string })[];
+    roles?: (string | { name?: string; title?: string; display_text?: string })[];
   };
   time?: {
     createdDate?: string;
@@ -1048,9 +1048,12 @@ export function extractAuthorBadgesFromHtml(
       if (typeof entry === 'string') {
         pushBadge(normalizeRoleBadgeToken(entry));
       } else if (entry && typeof entry === 'object') {
-        const obj = entry as { title?: unknown; name?: unknown };
+        const obj = entry as { display_text?: unknown; title?: unknown; name?: unknown };
         const text =
-          typeof obj.title === 'string' ? obj.title : typeof obj.name === 'string' ? obj.name : '';
+          (typeof obj.display_text === 'string' && obj.display_text.trim()) ||
+          (typeof obj.title === 'string' && obj.title.trim()) ||
+          (typeof obj.name === 'string' && obj.name.trim()) ||
+          '';
         pushBadge(normalizeRoleBadgeToken(text));
       }
     }

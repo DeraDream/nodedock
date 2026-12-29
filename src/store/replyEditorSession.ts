@@ -8,6 +8,7 @@ export interface ReplyEditorSessionOptions extends ReplyEditorSnapshot {
   onChange: (text: string) => void;
   onSubmit: (text: string) => void;
   onReturn: (snapshot: ReplyEditorSnapshot) => void;
+  onClose?: (snapshot: ReplyEditorSnapshot, discard: boolean) => void;
 }
 
 export interface ReplyEditorSession {
@@ -16,6 +17,7 @@ export interface ReplyEditorSession {
   getSnapshot: () => ReplyEditorSnapshot;
   update: (snapshot: ReplyEditorSnapshot) => void;
   submit: () => boolean;
+  close: (discard: boolean) => void;
   finish: () => void;
 }
 
@@ -30,6 +32,7 @@ export function createReplyEditorSession(options: ReplyEditorSessionOptions): Re
   };
   let finished = false;
   let submitted = false;
+  let closeDisposition: boolean | null = null;
   const session: ReplyEditorSession = {
     id: ++nextId,
     mode: options.mode,
@@ -51,11 +54,18 @@ export function createReplyEditorSession(options: ReplyEditorSessionOptions): Re
         throw error;
       }
     },
+    close: (discard) => {
+      if (!finished) closeDisposition = discard;
+    },
     finish: () => {
       if (finished) return;
       finished = true;
       if (currentSession === session) currentSession = null;
-      options.onReturn({ ...snapshot });
+      if (closeDisposition !== null && options.onClose) {
+        options.onClose({ ...snapshot }, closeDisposition);
+      } else {
+        options.onReturn({ ...snapshot });
+      }
     },
   };
   return session;
@@ -68,6 +78,10 @@ export function startReplyEditorSession(
   if (currentSession) return null;
   currentSession = createReplyEditorSession(options);
   return currentSession;
+}
+
+export function hasActiveReplyEditorSession(): boolean {
+  return currentSession !== null;
 }
 
 export function getReplyEditorSession(id: number): ReplyEditorSession | null {

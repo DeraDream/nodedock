@@ -42,6 +42,16 @@ describe('Role badges & direct video playback helpers', () => {
     expect(resolveAuthorBadgeVisual('arrange')).toEqual(resolveAuthorBadgeVisual('公关策划'));
   });
 
+  it('uses official role display_text and deduplicates it against HTML and older role keys', () => {
+    const html = '<span class="nsk-badge role-tag role-agency"><span>交易中介</span></span>';
+    expect(extractAuthorBadgesFromHtml(html, [{ name: 'agency', display_text: '交易中介' }]))
+      .toEqual(['交易中介']);
+    expect(extractAuthorBadgesFromHtml(html, [{ name: 'agency' }])).toEqual(['交易中介']);
+    expect(extractAuthorBadgesFromHtml(null, [{ name: 'custom', display_text: '自定义身份' }]))
+      .toEqual(['自定义身份']);
+    expect(resolveAuthorBadgeVisual('agency')).toEqual(resolveAuthorBadgeVisual('交易中介'));
+  });
+
   it('maps role badge tones for staff, developer, vendor, moderation warning, and muted states', () => {
     expect(resolveAuthorBadgeVisual('管理')).toEqual({ label: '管理', tone: 'admin' });
     expect(resolveAuthorBadgeVisual('dev')).toEqual({ label: 'DEV', tone: 'dev' });
@@ -71,7 +81,7 @@ describe('Role badges & direct video playback helpers', () => {
           {
             commentId: 101,
             floorIndex: 1,
-            poster: { uid: 2, name: 'ns_dev', roles: ['dev'] },
+            poster: { uid: 2, name: 'ns_dev', roles: ['dev', { name: 'agency', display_text: '交易中介' }] },
             markdown: '1楼回复',
           },
         ],
@@ -81,8 +91,8 @@ describe('Role badges & direct video playback helpers', () => {
     const parsed = parseNodeSeekPostPageHtml(html, 9001, 1);
 
     expect(parsed.detail.member?.badges).toEqual(['管理']);
-    expect(parsed.repliesPage.items[0]?.member.badges).toEqual(['DEV']);
-    expect(parsed.repliesPage.items[0]?.badges).toEqual(['DEV']);
+    expect(parsed.repliesPage.items[0]?.member.badges).toEqual(['DEV', '交易中介']);
+    expect(parsed.repliesPage.items[0]?.badges).toEqual(['DEV', '交易中介']);
   });
 
   it('detects direct playable video URLs while excluding normal web pages', () => {

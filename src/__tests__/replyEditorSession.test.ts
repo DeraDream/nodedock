@@ -25,6 +25,23 @@ describe('reply editor session', () => {
     expect(handlers.onChange).toHaveBeenCalledTimes(1);
   });
 
+  it('closes the reply instead of restoring the floating composer and carries the draft decision', () => {
+    const handlers = callbacks();
+    const onClose = jest.fn();
+    const session = createReplyEditorSession({
+      mode: 'reply',
+      text: '草稿',
+      keyboardVisible: true,
+      ...handlers,
+      onClose,
+    });
+    session.update({ text: '新草稿', keyboardVisible: false });
+    session.close(false);
+    session.finish();
+    expect(onClose).toHaveBeenCalledWith({ text: '新草稿', keyboardVisible: false }, false);
+    expect(handlers.onReturn).not.toHaveBeenCalled();
+  });
+
   it('keeps keyboard-only changes without rewriting the draft', () => {
     const handlers = callbacks();
     const session = createReplyEditorSession({

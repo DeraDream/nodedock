@@ -269,7 +269,7 @@ export function TopicDetailContent({
     anchorPage,
   );
   const entryReady = freshEntry.ready && isFocused;
-  const showCachedEntry = isFocused && (entryReady || freshEntry.canShowCached);
+  const showCachedEntry = entryReady || freshEntry.canShowCached;
 
   const {
     data: cachedTopic,

@@ -75,6 +75,7 @@ function IosFloatingBarBody({
   canUndo,
   canRedo,
   onDismissKeyboard,
+  subtle = false,
   keyboardVisible,
 }: MarkdownToolbarProps & { keyboardVisible: boolean }) {
   const { colors } = useAppTheme();
@@ -342,22 +343,26 @@ function IosFloatingBarBody({
     </SwiftUIHost>
   );
 
-  const mainPill = useLiquidGlass ? (
-    <GlassView
-      glassEffectStyle="regular"
-      isInteractive
-      colorScheme={glassColorScheme}
-      style={styles.glassPill}
-    >
-      {swiftContent}
-    </GlassView>
-  ) : (
-    <View
-      style={[styles.fallbackPill, { backgroundColor: colors.card, borderColor: colors.divider }]}
-    >
-      {swiftContent}
-    </View>
-  );
+  const mainPill =
+    useLiquidGlass && !subtle ? (
+      <GlassView
+        glassEffectStyle="regular"
+        isInteractive
+        colorScheme={glassColorScheme}
+        style={styles.glassPill}
+      >
+        {swiftContent}
+      </GlassView>
+    ) : (
+      <View
+        style={[
+          styles.fallbackPill,
+          { backgroundColor: colors.card, borderColor: subtle ? 'transparent' : colors.divider },
+        ]}
+      >
+        {swiftContent}
+      </View>
+    );
 
   const dismissBtnContent = (
     <Pressable

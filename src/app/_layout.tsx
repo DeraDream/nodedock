@@ -128,6 +128,7 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen name="reply-editor" options={{ title: '回复', presentation: 'modal' }} />
+        <Stack.Screen name="selection-search" options={{ title: '搜索' }} />
         <Stack.Screen
           name="nodeimage-config"
           options={{

@@ -8,6 +8,7 @@ import type { TopicDetail } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { NativeSegmentedControl } from '@/components/NativeSegmentedControl';
+import { SelectableTopicTitle } from '@/components/topic-detail/SelectableTopicTitle';
 import { ProBadge } from '@/components/ProBadge';
 import { RichContent } from '@/components/RichContent';
 import { RoleBadges } from '@/components/RoleBadges';
@@ -173,13 +174,11 @@ export function TopicHeader({
           ) : null}
         </View>
 
-        <Text
+        <SelectableTopicTitle
+          text={topic.title}
           onLayout={onTitleLayout}
           style={[typography.largeTitle, styles.title, { color: colors.textPrimary }]}
-          selectable
-        >
-          {topic.title}
-        </Text>
+        />
 
         {hasBody ? (
           <RichContent

@@ -13,6 +13,8 @@ export function localizeRoleKey(token: string): string {
       return '活跃';
     case 'arrange':
       return '公关策划';
+    case 'agency':
+      return '交易中介';
     default:
       return token;
   }

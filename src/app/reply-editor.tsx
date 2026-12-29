@@ -4,10 +4,11 @@ import {
   Stack,
   useLocalSearchParams,
   useNavigation,
+  usePreventRemove,
   type NativeStackNavigationProp,
 } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, Platform, Pressable, TextInput } from 'react-native';
+import { Alert, BackHandler, Keyboard, Platform, Pressable, TextInput } from 'react-native';
 
 import { NativeReplyEditorBody } from '@/components/NativeReplyEditorBody';
 import { SafeScreen } from '@/components/SafeScreen';
@@ -25,6 +26,8 @@ export default function ReplyEditorScreen() {
   const textRef = useRef(initial.text);
   const keyboardRef = useRef(initial.keyboardVisible);
   const returnCaptured = useRef(false);
+  const [preventClose, setPreventClose] = useState(true);
+  const closePromptRef = useRef(false);
   const finishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   const { colors } = useAppTheme();
@@ -77,6 +80,46 @@ export default function ReplyEditorScreen() {
     };
   }, [initial.keyboardVisible, navigation, session]);
 
+  const disableClosePrevention = usePreventRemove(
+    Boolean(session && session.mode === 'reply' && preventClose),
+    ({ repeat }) => {
+      if (!session || uploading || closePromptRef.current) return;
+      const finishClose = (discard: boolean) => {
+        closePromptRef.current = false;
+        session.update({ text: textRef.current, keyboardVisible: false });
+        session.close(discard);
+        setPreventClose(false);
+        repeat();
+      };
+      if (!textRef.current.trim()) {
+        finishClose(true);
+        return;
+      }
+      closePromptRef.current = true;
+      Alert.alert(
+        '关闭回复',
+        '是否保存草稿？',
+        [
+          {
+            text: '继续编辑',
+            style: 'cancel',
+            onPress: () => {
+              closePromptRef.current = false;
+            },
+          },
+          { text: '删除草稿', style: 'destructive', onPress: () => finishClose(true) },
+          { text: '保存草稿', onPress: () => finishClose(false) },
+        ],
+        {
+          cancelable: true,
+          onDismiss: () => {
+            closePromptRef.current = false;
+          },
+        },
+      );
+    },
+  );
+
   useEffect(() => {
     if (Platform.OS !== 'android' || !uploading) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
@@ -97,8 +140,18 @@ export default function ReplyEditorScreen() {
   const submit = useCallback(() => {
     if (!session || uploading || !textRef.current.trim()) return;
     session.update({ text: textRef.current, keyboardVisible: keyboardRef.current });
-    if (session.submit()) router.back();
-  }, [session, uploading]);
+    if (session.submit()) {
+      setPreventClose(false);
+      disableClosePrevention();
+      router.back();
+    }
+  }, [session, uploading, disableClosePrevention]);
+  const minimize = useCallback(() => {
+    if (uploading) return;
+    setPreventClose(false);
+    disableClosePrevention();
+    router.back();
+  }, [uploading, disableClosePrevention]);
   const canSubmit = Boolean(text.trim()) && !uploading;
   const label = session?.mode === 'edit' ? '保存' : '发布';
 
@@ -117,13 +170,23 @@ export default function ReplyEditorScreen() {
                   </Pressable>
                 ),
                 headerRight: () => (
-                  <Pressable onPress={submit} disabled={!canSubmit} accessibilityLabel={label}>
-                    <Ionicons
-                      name="send"
-                      size={22}
-                      color={canSubmit ? colors.brand : colors.textTertiary}
-                    />
-                  </Pressable>
+                  <>
+                    <Pressable
+                      onPress={minimize}
+                      disabled={uploading}
+                      accessibilityLabel="切换悬浮回复框"
+                      style={{ padding: 8 }}
+                    >
+                      <Ionicons name="contract-outline" size={21} color={colors.textSecondary} />
+                    </Pressable>
+                    <Pressable onPress={submit} disabled={!canSubmit} accessibilityLabel={label}>
+                      <Ionicons
+                        name="send"
+                        size={22}
+                        color={canSubmit ? colors.brand : colors.textTertiary}
+                      />
+                    </Pressable>
+                  </>
                 ),
               }
             : {}),
@@ -142,8 +205,16 @@ export default function ReplyEditorScreen() {
             </Stack.Toolbar.Button>
           </Stack.Toolbar>
           <Stack.Toolbar placement="right">
-            <Stack.Toolbar.Button icon="paperplane.fill" disabled={!canSubmit} onPress={submit}>
-              {label}
+            <Stack.Toolbar.Button
+              icon="arrow.down.right.and.arrow.up.left"
+              accessibilityLabel="切换悬浮回复框"
+              disabled={uploading}
+              onPress={minimize}
+            >
+              悬浮
+            </Stack.Toolbar.Button>
+            <Stack.Toolbar.Button disabled={!canSubmit} onPress={submit}>
+              {session.mode === 'edit' ? '保存' : '发送'}
             </Stack.Toolbar.Button>
           </Stack.Toolbar>
         </>

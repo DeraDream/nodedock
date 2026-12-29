@@ -15,6 +15,8 @@ export type MarkdownFormatAction =
 export interface MarkdownToolbarProps {
   /** Inline toolbars are positioned by their containing editor, not the keyboard. */
   placement?: 'floating' | 'inline';
+  /** Use a lighter surface within the full reply editor. */
+  subtle?: boolean;
   onAction: (action: MarkdownFormatAction) => void;
   onUploadImage?: () => void;
   isUploadingImage?: boolean;
