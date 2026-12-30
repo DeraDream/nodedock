@@ -116,6 +116,7 @@ import {
 import { SHORTCUT_LINKS } from '@/utils/deepLinks';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import { GITHUB_REPO_URL, SUPPORT_EMAIL } from '@/utils/moderationActions';
+import { REPORT_UI_ENABLED } from '@/constants/features';
 import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
 import { TELEGRAM_CLIENTS } from '@/utils/telegramLinks';
 import { SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
@@ -177,7 +178,7 @@ const SETTINGS_GROUP_KEYWORDS = {
   privacy: '隐私 安全 锁 屏蔽 用户 主题',
   notifications: '通知 消息 关键词提醒 免打扰',
   storage: '存储 清理 缓存',
-  about: '关于 反馈 支持 协议 隐私政策 评分 举报',
+  about: `关于 反馈 支持 协议 隐私政策 评分${REPORT_UI_ENABLED ? ' 举报' : ''}`,
   logout: '退出登录 删除账号',
 } as const;
 
@@ -1404,15 +1405,17 @@ export function NativeSettingsScreen({
                 value={`v${appVersion}${currentUpdateLabel ? ` (${currentUpdateLabel})` : ''}`}
                 onPress={() => router.push('/about')}
               />
-              <SettingsLinkRow
-                title="举报不良内容"
-                systemName="envelope.fill"
-                color="red"
-                external
-                onPress={() =>
-                  void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`)
-                }
-              />
+              {REPORT_UI_ENABLED ? (
+                <SettingsLinkRow
+                  title="举报不良内容"
+                  systemName="envelope.fill"
+                  color="red"
+                  external
+                  onPress={() =>
+                    void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`)
+                  }
+                />
+              ) : null}
               <SettingsLinkRow
                 title="给 NodeDock 评分"
                 systemName="star.fill"

@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import React from 'react';
 import { Platform } from 'react-native';
 
+import { REPORT_UI_ENABLED } from '@/constants/features';
 import type { AppColors } from '@/theme/tokens';
 import { REPORT_REASONS } from '@/utils/moderationActions';
 
@@ -130,13 +131,18 @@ export function TopicToolbars({
                 <Stack.Toolbar.MenuAction icon="eye.slash" onPress={onHideTopic}>
                   隐藏此主题
                 </Stack.Toolbar.MenuAction>
-                <Stack.Toolbar.Menu icon="exclamationmark.bubble" title="举报此主题">
-                  {REPORT_REASONS.map((reason) => (
-                    <Stack.Toolbar.MenuAction key={reason} onPress={() => onReportTopic?.(reason)}>
-                      {reason}
-                    </Stack.Toolbar.MenuAction>
-                  ))}
-                </Stack.Toolbar.Menu>
+                {REPORT_UI_ENABLED ? (
+                  <Stack.Toolbar.Menu icon="exclamationmark.bubble" title="举报此主题">
+                    {REPORT_REASONS.map((reason) => (
+                      <Stack.Toolbar.MenuAction
+                        key={reason}
+                        onPress={() => onReportTopic?.(reason)}
+                      >
+                        {reason}
+                      </Stack.Toolbar.MenuAction>
+                    ))}
+                  </Stack.Toolbar.Menu>
+                ) : null}
                 {topicAuthorName && !isSelfTopicAuthor && onBlockTopicAuthor ? (
                   <Stack.Toolbar.MenuAction
                     icon="hand.raised"

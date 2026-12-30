@@ -13,6 +13,7 @@ import { StyleSheet } from 'react-native';
 import type { ReplyMoreMenuProps } from './ReplyMoreMenu';
 
 import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
+import { REPORT_UI_ENABLED } from '@/constants/features';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { REPORT_REASONS } from '@/utils/moderationActions';
 
@@ -105,7 +106,7 @@ export function ReplyMoreMenu({
         </Section>
 
         <Section>
-          {onReportReply ? (
+          {REPORT_UI_ENABLED && onReportReply ? (
             <Menu label="举报此回复" systemImage="exclamationmark.bubble">
               {REPORT_REASONS.map((reason) => (
                 <Button key={reason} label={reason} onPress={() => onReportReply(reply, reason)} />

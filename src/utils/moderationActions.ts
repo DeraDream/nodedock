@@ -84,9 +84,9 @@ export async function openSupportForm(): Promise<void> {
 export function promptSubmitModerationReport(payload: ModerationReportPayload): void {
   const isMember = payload.targetType === 'member';
   Alert.alert(
-    isMember ? '已屏蔽该用户' : '已隐藏该内容',
+    isMember ? '举报用户' : '已隐藏该内容',
     isMember
-      ? '该用户的全部主题与回复已立即从你的界面中隐藏。你可以前往在线表单提交正式举报，开发者将在 24 小时内跟进处理。'
+      ? '你可以前往在线表单提交正式举报。举报不会自动屏蔽用户，可在屏蔽菜单中单独选择。'
       : '相关内容已立即从你的界面中隐藏。你可以前往在线表单提交正式举报，开发者将在 24 小时内跟进处理。',
     [
       { text: '完成', style: 'cancel' },

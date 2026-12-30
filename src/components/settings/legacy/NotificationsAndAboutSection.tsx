@@ -10,6 +10,7 @@ import { formatQuietRange } from '@/services/quietHours';
 import { typography, type AppColors } from '@/theme/tokens';
 import { DELETE_ACCOUNT_DISCLAIMER } from '@/utils/accountDeletion';
 import { SUPPORT_EMAIL } from '@/utils/moderationActions';
+import { REPORT_UI_ENABLED } from '@/constants/features';
 import { toastError } from '@/utils/toast';
 
 import { styles } from './styles';
@@ -247,21 +248,24 @@ export function NotificationsAndAboutSection({
 
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
-        <Pressable
-          onPress={() => {
-            void Haptics.selectionAsync();
-            void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`);
-          }}
-          style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
-        >
-          <Ionicons name="mail-outline" size={18} color={colors.textSecondary} />
-          <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
-            举报不良内容
-          </Text>
-          <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
-        </Pressable>
-
-        <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+        {REPORT_UI_ENABLED ? (
+          <>
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=NodeDock%20举报不良内容`);
+              }}
+              style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Ionicons name="mail-outline" size={18} color={colors.textSecondary} />
+              <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+                举报不良内容
+              </Text>
+              <Ionicons name="open-outline" size={15} color={colors.textTertiary} />
+            </Pressable>
+            <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+          </>
+        ) : null}
 
         <Pressable
           onPress={() => {

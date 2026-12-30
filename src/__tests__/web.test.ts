@@ -1,5 +1,5 @@
 import { NodeSeekApiError } from '@/api/client';
-import { invalidatePostPageCache, isLotteryTopicTitle, web } from '@/api/web';
+import { invalidatePostPageCache, isLotteryTopicTitle, rememberMemberUid, web } from '@/api/web';
 import {
   fetchNodeSeekJsonViaWebView,
   isNodeSeekWebActionHostMounted,
@@ -40,6 +40,7 @@ beforeEach(() => {
   jest.mocked(fetchNodeSeekJsonViaWebView).mockReset();
   jest.mocked(isNodeSeekWebActionHostMounted).mockReturnValue(false);
   mockHasWebSession = false;
+  rememberMemberUid('12345', 12345);
 });
 
 describe('isLotteryTopicTitle', () => {
@@ -106,6 +107,47 @@ describe('web.topics.detail / replies', () => {
     const detail = await web.topics.detail(500004);
     expect(detail.title).toBe('没有分类的帖子');
     expect(detail.totalPages).toBe(1);
+  });
+});
+
+describe('numeric usernames', () => {
+  it('resolves the exact username to its UID for profile, topics and replies', async () => {
+    mockRequestWeb.mockRejectedValue(new Error('unavailable'));
+    mockRequestJson.mockImplementation(async (path) => {
+      if (path === '/api/account/find/114514')
+        return { success: true, memberList: [{ member_id: 702, member_name: '114514' }] };
+      if (path === '/api/account/getInfo/702?readme=1')
+        return {
+          success: true,
+          detail: { member_id: 702, member_name: '114514', nPost: 369, nComment: 6067, roles: [] },
+        };
+      if (path === '/api/content/list-discussions?uid=702&page=1')
+        return { success: true, discussions: [] };
+      if (path === '/api/content/list-comments?uid=702&page=1')
+        return { success: true, comments: [] };
+      throw new Error(`unexpected ${path}`);
+    });
+    const member = await web.members.get('114514', { includeProfileDetail: true });
+    expect(member).toMatchObject({ id: 702, username: '114514', nPost: 369, nComment: 6067 });
+    await web.topics.byUsername('114514');
+    await web.members.replies('114514');
+    expect(mockRequestJson.mock.calls.map(([path]) => path)).not.toContain(
+      '/api/account/getInfo/114514?readme=1',
+    );
+    expect(mockRequestJson).toHaveBeenCalledWith(
+      '/api/content/list-comments?uid=702&page=1',
+      expect.anything(),
+    );
+  });
+
+  it('does not guess a UID when an all-digit username cannot be resolved', async () => {
+    mockRequestWeb.mockRejectedValue(new Error('unavailable'));
+    mockRequestJson.mockResolvedValue({ success: true, memberList: [] });
+    const member = await web.members.get('9988776655', { includeProfileDetail: true });
+    expect(member.id).toBe(0);
+    expect(mockRequestJson.mock.calls.map(([path]) => path)).not.toContain(
+      '/api/account/getInfo/9988776655?readme=1',
+    );
   });
 });
 

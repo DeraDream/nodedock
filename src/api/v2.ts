@@ -14,7 +14,9 @@ export const v2 = {
   auth: {
     async me(): Promise<Member> {
       const status = await web.auth.sessionStatus();
-      return web.members.get(status.username || String(status.uid ?? ''));
+      return status.username
+        ? web.members.get(status.username)
+        : web.members.get(String(status.uid ?? ''), { identifierType: 'uid' });
     },
   },
 

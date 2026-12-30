@@ -18,14 +18,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { members } from '@/api';
+import { members, rememberMemberUid } from '@/api';
 import { fetchMemberProfileDetail, findMembers, memberAvatarUrl } from '@/api/account';
+import { useBlockUserMenu } from '@/hooks/useBlockUserMenu';
 import { AvatarImage } from '@/components/AvatarImage';
 import { ProBadge } from '@/components/ProBadge';
 import { RoleBadges } from '@/components/RoleBadges';
 import { StardustTransferSheet } from '@/components/StardustTransferSheet';
 import { useAuth } from '@/store/AuthProvider';
-import { useModeration } from '@/store/ModerationProvider';
 import { formatJoinDays, useCachedMemberMeta } from '@/store/memberMetaCache';
 import {
   getUserTagColorPreset,
@@ -42,7 +42,7 @@ import { radius, spacing } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
 import { formatDate } from '@/utils/format';
 import { memberLookupErrorStatus, type MemberLookupErrorStatus } from '@/utils/memberLookupStatus';
-import { toastError, toastSuccess } from '@/utils/toast';
+import { toastSuccess } from '@/utils/toast';
 
 export interface MemberQuickCardTarget {
   username: string;
@@ -107,8 +107,7 @@ function MemberQuickCardSheet({
   const { colors, typography } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { isAuthenticated, hasWebSession, webSessionExpired, webSession, accountKey } = useAuth();
-  const { isUserBlocked, blockUser, unblockUser } = useModeration();
-  const isBlocked = isUserBlocked(target.username);
+  const openBlockUserMenu = useBlockUserMenu();
   const [transferAccountKey, setTransferAccountKey] = useState<string | null>(null);
   const cachedMeta = useCachedMemberMeta(target.username);
   const level = memberLevelColors(cachedMeta?.rank, colors.isDark);
@@ -263,40 +262,14 @@ function MemberQuickCardSheet({
   }, [target.username]);
 
   const handleToggleBlock = () => {
-    if (isSelf) return;
-    Alert.alert(
-      isBlocked ? `解除屏蔽 @${target.username}` : `屏蔽 @${target.username}`,
-      isBlocked
-        ? '解除本机屏蔽后，该用户的主题与回复将重新显示。不会修改 NodeSeek 的屏蔽名单。'
-        : '将在本机隐藏该用户的主题与回复，不会同步到 NodeSeek。可在设置的屏蔽管理中取消。',
-      [
-        { text: '取消', style: 'cancel' },
-        {
-          text: isBlocked ? '解除屏蔽' : '确认屏蔽',
-          style: isBlocked ? 'default' : 'destructive',
-          onPress: () => {
-            void (isBlocked ? unblockUser(target.username) : blockUser(target.username))
-              .then(() => {
-                toastSuccess(
-                  isBlocked
-                    ? `已解除本机屏蔽 @${target.username}`
-                    : `已在本机屏蔽 @${target.username}`,
-                );
-                onClose();
-              })
-              .catch((error: unknown) =>
-                toastError('操作失败', error instanceof Error ? error.message : '请稍后重试'),
-              );
-          },
-        },
-      ],
-    );
+    if (!isSelf) openBlockUserMenu(target.username);
   };
 
   const handleOpenFullProfile = useCallback(() => {
+    rememberMemberUid(target.username, effectiveUid);
     onClose();
     router.push({ pathname: '/member/[username]', params: { username: target.username } });
-  }, [onClose, target.username]);
+  }, [onClose, target.username, effectiveUid]);
 
   const handleOpenDirectMessage = useCallback(() => {
     if (!effectiveUid) return;
@@ -709,7 +682,7 @@ function MemberQuickCardSheet({
                     {!isSelf ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={isBlocked ? '解除本机屏蔽' : '本机屏蔽用户'}
+                        accessibilityLabel="管理用户屏蔽"
                         onPress={handleToggleBlock}
                         style={({ pressed }) => [
                           styles.secondaryActionBtn,
@@ -721,12 +694,12 @@ function MemberQuickCardSheet({
                         ]}
                       >
                         <Ionicons
-                          name={isBlocked ? 'person-add-outline' : 'person-remove-outline'}
+                          name="person-remove-outline"
                           size={16}
                           color={colors.textPrimary}
                         />
                         <Text style={[styles.secondaryActionText, { color: colors.textPrimary }]}>
-                          {isBlocked ? '解除' : '屏蔽'}
+                          屏蔽
                         </Text>
                       </Pressable>
                     ) : null}

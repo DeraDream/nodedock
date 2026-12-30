@@ -18,6 +18,8 @@ import {
 } from '@/api';
 import type { EditContentModalTarget } from '@/components/EditContentModal';
 import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
+import { REPORT_UI_ENABLED } from '@/constants/features';
+import { useBlockUserMenu } from '@/hooks/useBlockUserMenu';
 import { useTopicMenu } from '@/hooks/useTopicMenu';
 import type { AppColors } from '@/theme/tokens';
 import { openExternalUrl } from '@/utils/externalLink';
@@ -54,7 +56,6 @@ export interface UseTopicActionsParams {
   refetchReplies: () => Promise<unknown>;
   hideTopic: (topicId: number, title?: string) => Promise<void>;
   hideReply: (replyId: number) => Promise<void>;
-  blockUser: (username: string) => Promise<void>;
   editTopicMutation: {
     isPending: boolean;
     mutateAsync: (params: Omit<EditTopicParams, 'topicId'>) => Promise<void>;
@@ -118,7 +119,6 @@ export function useTopicActions({
   refetchReplies,
   hideTopic,
   hideReply,
-  blockUser,
   editTopicMutation,
   editReplyMutation,
   toggleFavoriteMutation,
@@ -127,6 +127,7 @@ export function useTopicActions({
   readingMenuOptions,
 }: UseTopicActionsParams) {
   const { showTopicMenu, topicMenu } = useTopicMenu();
+  const openBlockUserMenu = useBlockUserMenu();
   const queryClient = useQueryClient();
   const pendingChickenLegs = useRef(new Set<number>());
   const pendingTopicReaction = useRef(false);
@@ -282,30 +283,7 @@ export function useTopicActions({
 
   const handleBlockTopicAuthor = () => {
     if (!topicAuthorName || isSelfTopicAuthor) return;
-    Alert.alert(
-      `屏蔽 @${topicAuthorName}`,
-      '将在本机隐藏该用户的主题与回复，不会同步到 NodeSeek。可在「设置 → 隐私与安全 → 屏蔽管理」中取消。',
-      [
-        { text: '取消', style: 'cancel' },
-        {
-          text: '确认屏蔽',
-          style: 'destructive',
-          onPress: () => {
-            void blockUser(topicAuthorName)
-              .then(() => {
-                toastSuccess(`已在本机屏蔽 @${topicAuthorName}`, {
-                  iosIcon: 'hand.raised.fill',
-                  iosIconColor: colors.brand,
-                });
-                handleLeaveTopic();
-              })
-              .catch((err: unknown) =>
-                toastError('屏蔽失败', err instanceof Error ? err.message : '请稍后重试'),
-              );
-          },
-        },
-      ],
-    );
+    openBlockUserMenu(topicAuthorName, { onLocalBlocked: handleLeaveTopic });
   };
 
   const handleTopicMore = () => {
@@ -339,12 +317,16 @@ export function useTopicActions({
         label: '在浏览器中打开',
         onPress: handleOpenTopicInBrowser,
       },
-      {
-        label: '举报此主题',
-        onPress: () => {
-          showReportReasonSheet('主题', handleReportTopicWithReason);
-        },
-      },
+      ...(REPORT_UI_ENABLED
+        ? [
+            {
+              label: '举报此主题',
+              onPress: () => {
+                showReportReasonSheet('主题', handleReportTopicWithReason);
+              },
+            },
+          ]
+        : []),
       {
         label: '隐藏此主题',
         onPress: handleHideCurrentTopic,
@@ -353,7 +335,7 @@ export function useTopicActions({
 
     if (topicAuthorName && !isSelfTopicAuthor) {
       options.push({
-        label: `屏蔽作者 @${topicAuthorName}`,
+        label: `管理屏蔽 @${topicAuthorName}`,
         destructive: true,
         onPress: handleBlockTopicAuthor,
       } as (typeof options)[number]);
@@ -386,24 +368,7 @@ export function useTopicActions({
   const handleBlockReplyAuthor = (reply: Reply) => {
     const authorName = reply.member.username;
     if (!authorName || isSelfReply(reply)) return;
-    Alert.alert(
-      `屏蔽 @${authorName}`,
-      '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
-      [
-        { text: '取消', style: 'cancel' },
-        {
-          text: '确认屏蔽',
-          style: 'destructive',
-          onPress: () => {
-            void blockUser(authorName);
-            toastSuccess(`已屏蔽 @${authorName}`, {
-              iosIcon: 'hand.raised.fill',
-              iosIconColor: colors.brand,
-            });
-          },
-        },
-      ],
-    );
+    openBlockUserMenu(authorName);
   };
 
   const handleReplyMore = (reply: Reply) => {
@@ -446,18 +411,20 @@ export function useTopicActions({
       });
     }
 
-    options.push({
-      label: '举报此回复',
-      onPress: () => {
-        showReportReasonSheet('回复', (reason) => {
-          handleReportReplyWithReason(reply, reason);
-        });
-      },
-    });
+    if (REPORT_UI_ENABLED) {
+      options.push({
+        label: '举报此回复',
+        onPress: () => {
+          showReportReasonSheet('回复', (reason) => {
+            handleReportReplyWithReason(reply, reason);
+          });
+        },
+      });
+    }
 
     if (!isSelfAuthor) {
       options.push({
-        label: `屏蔽用户 @${authorName}`,
+        label: `管理屏蔽 @${authorName}`,
         destructive: true,
         onPress: () => handleBlockReplyAuthor(reply),
       } as (typeof options)[number]);

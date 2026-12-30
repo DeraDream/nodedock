@@ -53,6 +53,7 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { formatCount } from '@/utils/format';
+import { logger } from '@/utils/logger';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
 import {
@@ -100,6 +101,8 @@ export default function SearchScreen({
   const splitPane = useSplitTopicPane(useSplitOwnerKey('search'));
   const searchBarRef = useRef<SearchBarCommands | null>(null);
   const searchBarInteracted = useRef(false);
+  const searchTextWasEmptyRef = useRef(true);
+  const submitDiagnosticRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [inputText, setInputText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const submittedQueryRef = useRef('');
@@ -181,6 +184,13 @@ export default function SearchScreen({
     };
   }, [accountKey, isHydrated]);
 
+  useEffect(
+    () => () => {
+      if (submitDiagnosticRef.current) clearTimeout(submitDiagnosticRef.current);
+    },
+    [],
+  );
+
   const persistHistory = useCallback(
     (next: string[]) => {
       setHistory(next);
@@ -193,6 +203,13 @@ export default function SearchScreen({
     (term: string) => {
       const trimmed = term.trim();
       if (!trimmed) return;
+      if (Platform.OS === 'ios' && !selectionSearch) {
+        if (submitDiagnosticRef.current) clearTimeout(submitDiagnosticRef.current);
+        submitDiagnosticRef.current = setTimeout(() => {
+          submitDiagnosticRef.current = null;
+          void logSearchRestorationStatus('submit-after');
+        }, 700);
+      }
       setSubmittedQuery(trimmed);
       setVisibleNodeCount(NODES_PAGE_SIZE);
       setHistory((prev) => {
@@ -201,7 +218,7 @@ export default function SearchScreen({
         return next;
       });
     },
-    [accountKey],
+    [accountKey, selectionSearch],
   );
 
   useEffect(() => {
@@ -212,6 +229,7 @@ export default function SearchScreen({
     if (Platform.OS !== 'ios' || selectionSearch) return;
     if (!isFocused) {
       if (searchHasFocusedRef.current) searchWasAwayRef.current = true;
+      logger.info('Search event: screen-blur', `visited=${searchHasFocusedRef.current}`);
       return;
     }
     const shouldRestore = shouldRestoreSearchOnReturn(
@@ -219,11 +237,19 @@ export default function SearchScreen({
       searchWasAwayRef.current,
       submittedQueryRef.current,
     );
+    logger.info(
+      'Search event: screen-focus',
+      `visited=${searchHasFocusedRef.current}`,
+      `away=${searchWasAwayRef.current}`,
+      `submitted=${Boolean(submittedQueryRef.current.trim())}`,
+      `restore=${shouldRestore}`,
+    );
     searchHasFocusedRef.current = true;
     searchWasAwayRef.current = false;
     if (!shouldRestore) return;
     // Native-stack pop and the tab bar can finish at different times. Native code
     // checks the selected tab and stack depth before applying each attempt.
+    void logSearchRestorationStatus('return-request');
     const timers = [0, 200, 500, 800].map((delay) =>
       setTimeout(() => restoreNativeSearch(), delay),
     );
@@ -236,7 +262,18 @@ export default function SearchScreen({
 
   useEffect(() => {
     if (Platform.OS !== 'ios' || !isFocused || selectionSearch) return;
-    return subscribeSearchTabRetap(() => restoreNativeSearch(true));
+    let retapDiagnostic: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeSearchTabRetap(() => {
+      logger.info('Search event: retap-handler');
+      void logSearchRestorationStatus('retap-request');
+      restoreNativeSearch(true);
+      if (retapDiagnostic) clearTimeout(retapDiagnostic);
+      retapDiagnostic = setTimeout(() => void logSearchRestorationStatus('retap-after'), 700);
+    });
+    return () => {
+      unsubscribe();
+      if (retapDiagnostic) clearTimeout(retapDiagnostic);
+    };
   }, [isFocused, selectionSearch]);
 
   const sortMode: SearchSortMode = scope === 'created' ? 'created' : 'sumup';
@@ -340,10 +377,13 @@ export default function SearchScreen({
 
   const handleOpenTopic = useCallback(
     (topic: TopicSummary | number) => {
+      logger.info('Search event: open-topic');
+      if (Platform.OS === 'ios' && !selectionSearch)
+        void logSearchRestorationStatus('open-topic-request');
       void Haptics.selectionAsync();
       openTopic(topic);
     },
-    [openTopic],
+    [openTopic, selectionSearch],
   );
 
   const handleOpenNode = useCallback((nodeName: string) => {
@@ -888,13 +928,22 @@ export default function SearchScreen({
         obscureBackground={false}
         hideWhenScrolling={false}
         onFocus={() => {
+          if (!selectionSearch) logger.info('Search event: field-focus');
           if (selectionSearch && !searchBarInteracted.current && appliedDeepLinkQuery?.trim()) {
             searchBarRef.current?.setText(appliedDeepLinkQuery.trim());
           }
           searchBarInteracted.current = true;
         }}
+        onBlur={() => {
+          if (!selectionSearch) logger.info('Search event: field-blur');
+        }}
         onChangeText={(event) => {
           const text = event.nativeEvent.text;
+          const isEmpty = !text.trim();
+          if (!selectionSearch && isEmpty !== searchTextWasEmptyRef.current) {
+            logger.info('Search event:', isEmpty ? 'field-became-empty' : 'field-became-nonempty');
+          }
+          searchTextWasEmptyRef.current = isEmpty;
           setInputText(text);
           if (!text.trim()) {
             setSubmittedQuery('');
@@ -902,6 +951,7 @@ export default function SearchScreen({
           setVisibleNodeCount(NODES_PAGE_SIZE);
         }}
         onSearchButtonPress={(event) => {
+          if (!selectionSearch) logger.info('Search event: submit');
           const text = event.nativeEvent.text;
           const target = getSearchTopicLinkTarget(text);
           if (target) {
@@ -914,6 +964,7 @@ export default function SearchScreen({
           recordSearch(text);
         }}
         onCancelButtonPress={() => {
+          if (!selectionSearch) logger.info('Search event: native-cancel');
           setInputText('');
           setSubmittedQuery('');
           setVisibleNodeCount(NODES_PAGE_SIZE);

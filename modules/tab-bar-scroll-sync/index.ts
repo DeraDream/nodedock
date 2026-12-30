@@ -7,6 +7,7 @@ interface TabBarScrollSyncNativeModule {
   forceSyncActiveScrollView?(): void;
   activateCurrentSearch?(focus: boolean): void;
   searchRestorationStatus?(): Promise<string>;
+  searchRestorationDetails?(): Promise<string>;
 }
 
 const nativeModule =
@@ -33,6 +34,14 @@ export function activateCurrentSearch(options?: { focus?: boolean }): void {
 export async function readSearchRestorationStatus(): Promise<string> {
   try {
     return (await nativeModule?.searchRestorationStatus?.()) ?? 'native-module-unavailable';
+  } catch {
+    return 'diagnostic-failed';
+  }
+}
+
+export async function readSearchRestorationDetails(): Promise<string> {
+  try {
+    return (await nativeModule?.searchRestorationDetails?.()) ?? 'native-module-unavailable';
   } catch {
     return 'diagnostic-failed';
   }

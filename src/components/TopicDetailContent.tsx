@@ -146,7 +146,6 @@ export function TopicDetailContent({
     isTopicHidden,
     isUserBlocked,
     isReplyHidden,
-    blockUser,
     hideTopic,
     hideReply,
   } = useModeration();
@@ -1104,7 +1103,6 @@ export function TopicDetailContent({
     refetchReplies,
     hideTopic,
     hideReply,
-    blockUser,
     editTopicMutation,
     editReplyMutation,
     toggleFavoriteMutation,
@@ -1553,7 +1551,6 @@ export function TopicDetailContent({
                   onCopyReply={handleCopyReplyContent}
                   onReportReply={handleReportReplyWithReason}
                   onBlockAuthor={handleBlockReplyAuthor}
-                  onLongPress={handleReplyMore}
                 />
               </View>
             );

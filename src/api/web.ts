@@ -39,6 +39,7 @@ import {
   type ParsedNodeSeekPostPage,
 } from '@/api/parsers';
 import { parseMemberProfileDetail } from '@/utils/accountParsers';
+import { findMembers } from '@/api/memberLookup';
 import { mergeMemberProfileDetail } from '@/utils/memberProfileDetail';
 import { summarizeMessageImages } from '@/utils/messageImages';
 import { recordCachedMemberMeta } from '@/store/memberMetaCache';
@@ -386,10 +387,6 @@ export async function ensureCsrfToken(refererPath = '/'): Promise<string | undef
 async function resolveMemberUid(usernameOrUid: string): Promise<number | null> {
   const trimmed = usernameOrUid.trim();
   if (!trimmed) return null;
-  if (/^\d+$/.test(trimmed)) {
-    return Number(trimmed);
-  }
-
   const session = getWebSession();
   if (
     session?.uid &&
@@ -418,6 +415,17 @@ async function resolveMemberUid(usernameOrUid: string): Promise<number | null> {
     // ignore search fallback error
   }
 
+  // Numeric names are usernames too; never guess that they are UIDs.
+  try {
+    const members = await findMembers(trimmed);
+    const match = members.find((member) => member.username.toLowerCase() === trimmed.toLowerCase());
+    if (match) {
+      rememberMemberUid(match.username, match.uid);
+      return match.uid;
+    }
+  } catch {
+    // Keep an unresolved username unresolved rather than opening another user.
+  }
   return null;
 }
 
@@ -1106,15 +1114,22 @@ export const web = {
   members: {
     async get(
       usernameOrUid: string,
-      options?: { includeProfileDetail?: boolean },
+      options?: { includeProfileDetail?: boolean; identifierType?: 'username' | 'uid' },
     ): Promise<Member> {
       const session = getWebSession();
       const isSelf =
         session &&
-        (session.username.toLowerCase() === usernameOrUid.toLowerCase() ||
-          (session.uid && String(session.uid) === usernameOrUid));
+        (options?.identifierType === 'uid'
+          ? session.uid && String(session.uid) === usernameOrUid
+          : session.username.toLowerCase() === usernameOrUid.toLowerCase());
 
-      const uid = await resolveMemberUid(usernameOrUid);
+      const numericUid = options?.identifierType === 'uid' ? Number(usernameOrUid) : 0;
+      const uid =
+        options?.identifierType === 'uid'
+          ? Number.isSafeInteger(numericUid) && numericUid > 0
+            ? numericUid
+            : null
+          : await resolveMemberUid(usernameOrUid);
 
       const enrichMemberFromAccountInfo = async (
         base: Member,

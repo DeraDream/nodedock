@@ -265,7 +265,7 @@ export function NativeModerationScreen() {
               <ContentUnavailableView
                 title="暂无屏蔽记录"
                 systemImage="checkmark.shield"
-                description="在主题详情、回复或用户主页中，你可以随时举报不当内容或屏蔽指定用户。"
+                description="在主题详情、回复或用户主页中，你可以隐藏内容或屏蔽指定用户。"
               />
             </Section>
           ) : null}

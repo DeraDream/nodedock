@@ -16,7 +16,6 @@ import { spacing, typography, type AppColors } from '@/theme/tokens';
 import { formatViewedTime } from '@/utils/format';
 import { shouldAutoLoadMemberTopics } from '@/utils/memberTopicsPagination';
 import { isTopicSelected } from '@/utils/splitSelection';
-import { toastSuccess } from '@/utils/toast';
 
 import { FavoriteNodeRow } from './FavoriteNodeRow';
 import { styles } from './styles';
@@ -176,13 +175,10 @@ export function MemberTopicsTab({
         !isOwnProfile && isBlocked ? (
           <EmptyState
             icon="ban-outline"
-            title={`已屏蔽 @${targetUsername}`}
-            description="你已屏蔽该用户，其发布的主题与回复均已隐藏。"
-            actionLabel="取消屏蔽"
-            onAction={() => {
-              onUnblockUser(targetUsername);
-              toastSuccess(`已取消屏蔽 @${targetUsername}`);
-            }}
+            title={`已在本机屏蔽 @${targetUsername}`}
+            description="该用户的主题与回复已在本机隐藏。"
+            actionLabel="管理屏蔽"
+            onAction={() => onUnblockUser(targetUsername)}
           />
         ) : !hasTopicsData && (isLoadingMember || isLoadingTopics || isRefetchingTopics) ? (
           <TopicListSkeleton count={6} showPreview={false} />
@@ -314,13 +310,10 @@ export function MemberRepliesTab({
         !isOwnProfile && isBlocked ? (
           <EmptyState
             icon="ban-outline"
-            title={`已屏蔽 @${targetUsername}`}
-            description="你已屏蔽该用户，其发布的主题与回复均已隐藏。"
-            actionLabel="取消屏蔽"
-            onAction={() => {
-              onUnblockUser(targetUsername);
-              toastSuccess(`已取消屏蔽 @${targetUsername}`);
-            }}
+            title={`已在本机屏蔽 @${targetUsername}`}
+            description="该用户的主题与回复已在本机隐藏。"
+            actionLabel="管理屏蔽"
+            onAction={() => onUnblockUser(targetUsername)}
           />
         ) : !hasRepliesData && (isLoadingMember || isLoadingReplies) ? (
           <EmptyState loading title="正在加载回复..." />

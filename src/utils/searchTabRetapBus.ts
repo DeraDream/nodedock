@@ -1,6 +1,7 @@
 import {
   activateCurrentSearch,
   readSearchRestorationStatus,
+  readSearchRestorationDetails,
 } from '../../modules/tab-bar-scroll-sync';
 import { logger } from '@/utils/logger';
 
@@ -26,10 +27,24 @@ export function restoreNativeSearch(focus = false): void {
   activateCurrentSearch({ focus });
 }
 
-export async function logSearchRestorationStatus(): Promise<void> {
-  logger.info('Search restoration:', await readSearchRestorationStatus());
+export async function logSearchRestorationStatus(
+  source:
+    | 'return'
+    | 'return-request'
+    | 'retap-request'
+    | 'retap-after'
+    | 'submit-after'
+    | 'open-topic-request' = 'return',
+): Promise<void> {
+  const [status, details] = await Promise.all([
+    readSearchRestorationStatus(),
+    readSearchRestorationDetails(),
+  ]);
+  logger.info('Search restoration:', source, status);
+  logger.info('Search details:', source, details);
 }
 
 export function emitSearchTabRetap(): void {
+  logger.info('Search event: tab-retap');
   for (const listener of listeners) listener();
 }

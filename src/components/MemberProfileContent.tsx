@@ -19,6 +19,7 @@ import {
   type TopicSummary,
 } from '@/api';
 import { CategoryChipTabBar } from '@/components/CategoryChipTabBar';
+import { REPORT_UI_ENABLED } from '@/constants/features';
 import {
   BrowsingHistoryTab,
   FavoriteNodesTab,
@@ -29,6 +30,7 @@ import {
 import { ProfileHeaderCard } from '@/components/member-profile/ProfileHeaderCard';
 import { MemberReadmeModal } from '@/components/member-profile/MemberReadmeModal';
 import { styles } from '@/components/member-profile/styles';
+import { useBlockUserMenu } from '@/hooks/useBlockUserMenu';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import type { OpenTopicOptions } from '@/hooks/useSplitTopicPane';
@@ -83,7 +85,8 @@ export function MemberProfileContent({
     removeHistoryItem,
     clearHistory,
   } = useBrowsingHistory();
-  const { isUserBlocked, isTopicHidden, blockUser, unblockUser } = useModeration();
+  const { isUserBlocked, isTopicHidden } = useModeration();
+  const openBlockUserMenu = useBlockUserMenu();
   const insets = useSafeAreaInsets();
 
   const targetUsername = member?.username ?? username ?? '';
@@ -105,62 +108,34 @@ export function MemberProfileContent({
     if (!targetUsername || isOwnProfile) return;
     void Haptics.selectionAsync();
     showActionMenu(`@${targetUsername}`, undefined, [
+      ...(REPORT_UI_ENABLED
+        ? [
+            {
+              label: '举报该用户',
+              onPress: () => {
+                showReportReasonSheet(`用户 @${targetUsername}`, (reason) => {
+                  promptSubmitModerationReport({
+                    targetType: 'member',
+                    targetId: `@${targetUsername}`,
+                    authorUsername: targetUsername,
+                    targetUrl:
+                      member?.url ||
+                      (member?.id
+                        ? `https://www.nodeseek.com/space/${member.id}`
+                        : `https://www.nodeseek.com/space/${encodeURIComponent(targetUsername)}`),
+                    reason,
+                  });
+                });
+              },
+            },
+          ]
+        : []),
       {
-        label: '举报该用户',
-        onPress: () => {
-          showReportReasonSheet(`用户 @${targetUsername}`, (reason) => {
-            void blockUser(targetUsername);
-            promptSubmitModerationReport({
-              targetType: 'member',
-              targetId: `@${targetUsername}`,
-              authorUsername: targetUsername,
-              targetUrl:
-                member?.url ||
-                (member?.id
-                  ? `https://www.nodeseek.com/space/${member.id}`
-                  : `https://www.nodeseek.com/space/${encodeURIComponent(targetUsername)}`),
-              reason,
-            });
-          });
-        },
+        label: `管理屏蔽 @${targetUsername}`,
+        onPress: () => openBlockUserMenu(targetUsername),
       },
-      isBlocked
-        ? {
-            label: `取消屏蔽 @${targetUsername}`,
-            onPress: () => {
-              void unblockUser(targetUsername);
-              toastSuccess(`已取消屏蔽 @${targetUsername}`, {
-                iosIcon: 'checkmark.circle.fill',
-                iosIconColor: colors.brand,
-              });
-            },
-          }
-        : {
-            label: `屏蔽用户 @${targetUsername}`,
-            destructive: true,
-            onPress: () => {
-              Alert.alert(
-                `屏蔽 @${targetUsername}`,
-                '屏蔽后将立即隐藏该用户的全部主题与回复，你可随时在「设置 → 屏蔽管理」中取消屏蔽。',
-                [
-                  { text: '取消', style: 'cancel' },
-                  {
-                    text: '确认屏蔽',
-                    style: 'destructive',
-                    onPress: () => {
-                      void blockUser(targetUsername);
-                      toastSuccess(`已屏蔽 @${targetUsername}`, {
-                        iosIcon: 'hand.raised.fill',
-                        iosIconColor: colors.brand,
-                      });
-                    },
-                  },
-                ],
-              );
-            },
-          },
     ]);
-  }, [targetUsername, isOwnProfile, isBlocked, blockUser, unblockUser, colors.brand]);
+  }, [targetUsername, isOwnProfile, member, openBlockUserMenu]);
 
   const resolvedMemberId = memberActionState?.memberId ?? (member?.id || undefined);
   const isResolvingTopicCount =
@@ -478,7 +453,7 @@ export function MemberProfileContent({
             onRefetchTopics={() => void refetchTopics()}
             onFetchMoreTopics={() => void fetchMoreTopics()}
             selectedTopicId={selectedTopicId}
-            onUnblockUser={(name) => void unblockUser(name)}
+            onUnblockUser={(name) => openBlockUserMenu(name)}
             onOpenTopic={handleOpenTopic}
             onOpenNode={handleOpenNode}
           />
@@ -508,7 +483,7 @@ export function MemberProfileContent({
             onRefetchReplies={() => void refetchReplies()}
             onFetchMoreReplies={() => void fetchMoreReplies()}
             selectedTopicId={selectedTopicId}
-            onUnblockUser={(name) => void unblockUser(name)}
+            onUnblockUser={(name) => openBlockUserMenu(name)}
             onOpenReplyTopic={handleOpenReplyTopic}
             onOpenTopicFromTop={(item) => handleOpenTopic(item.topicId, { floor: 0 })}
           />

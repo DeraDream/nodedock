@@ -10,6 +10,7 @@ import { PRIVACY_SECTIONS, TERMS_SECTIONS } from '@/constants/legalContent';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { openSupportForm, SUPPORT_FORM_URL } from '@/utils/moderationActions';
+import { REPORT_UI_ENABLED } from '@/constants/features';
 
 type LegalTab = 'privacy' | 'terms';
 
@@ -79,7 +80,7 @@ export default function LegalScreen() {
           <Ionicons name="chatbox-ellipses-outline" size={18} color={colors.brand} />
           <View style={styles.supportMeta}>
             <Text style={[typography.body, { color: colors.textPrimary, fontWeight: '600' }]}>
-              问题反馈与内容举报
+              {REPORT_UI_ENABLED ? '问题反馈与内容举报' : '问题反馈'}
             </Text>
             <Text style={[typography.metadata, { color: colors.textSecondary }]} numberOfLines={1}>
               {SUPPORT_FORM_URL}

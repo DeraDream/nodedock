@@ -52,7 +52,7 @@ const FEATURES: readonly WelcomeFeatureItem[] = [
     tint: '#FF9500',
     title: '零容忍内容规范与一键屏蔽',
     description:
-      '严禁违法、色情、骚扰、仇恨言论与垃圾广告。你可随时举报或屏蔽不当内容与用户，立即从信息流隐藏。',
+      '严禁违法、色情、骚扰、仇恨言论与垃圾广告。你可以隐藏不当内容或屏蔽用户。本应用暂不提供论坛举报入口。',
   },
   {
     key: 'response',

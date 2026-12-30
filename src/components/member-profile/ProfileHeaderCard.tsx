@@ -205,7 +205,7 @@ export function ProfileHeaderCard({
             </Text>
           ) : null}
 
-          {member?.id || member?.created || coin !== undefined ? (
+          {member?.id || member?.created || (!isSelf && coin !== undefined) ? (
             <View style={styles.metaRow}>
               <Text
                 style={[typography.metadata, styles.metaText]}
@@ -221,7 +221,7 @@ export function ProfileHeaderCard({
                       ? `加入 ${joinDaysLabel}`
                       : `加入于 ${formatDate(member.created)}${joinDaysLabel ? `（${joinDaysLabel}）` : ''}`
                     : '',
-                  coin !== undefined ? `🍗 ${coin}` : '',
+                  !isSelf && coin !== undefined ? `🍗 ${coin}` : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')}

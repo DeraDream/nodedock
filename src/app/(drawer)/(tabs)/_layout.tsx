@@ -18,6 +18,7 @@ import { useDevicePrefs } from '@/store/devicePrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { emitHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { notifyDrawerClosed } from '@/utils/drawerTransition';
+import { logger } from '@/utils/logger';
 import { emitSearchTabRetap } from '@/utils/searchTabRetapBus';
 import { scheduleTabBarScrollSync, SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 
@@ -83,6 +84,12 @@ export default function TabsLayout() {
 
   const routeSignature = segments.join('/');
   const isTabsActive = segments[1] === '(tabs)';
+  const isSearchTab = isTabsActive && segments[2] === '(search)';
+  useEffect(() => {
+    if (Platform.OS === 'ios' && isSearchTab) {
+      logger.info('Search event: tabbar', `hidden=${isTabBarHidden}`, `root=${isOnSearchRoot}`);
+    }
+  }, [isOnSearchRoot, isSearchTab, isTabBarHidden]);
   useEffect(() => {
     if (!isTabsActive || isTabBarHidden || !autoMinimizeTabBar) return;
     scheduleTabBarScrollSync({ force: true });
