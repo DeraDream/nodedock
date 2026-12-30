@@ -6,11 +6,33 @@ permissions:
 jobs:
   inspect:
     runs-on: [self-hosted, macOS, ARM64, mac-mini]
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Inspect simulator environment
+      - uses: actions/checkout@v4
+      - name: Run minimal UIKit reproduction
         run: |
-          xcodebuild -version
-          xcodebuild -showsdks
-          xcrun simctl list devices available
-          xcrun simctl list runtimes
+          set -eu
+          sim=939422D9-6DED-4CCD-A7D5-75367BE5C553
+          app="$RUNNER_TEMP/SearchInvestigation.app"
+          mkdir -p "$app"
+          cat > "$app/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>org.nodedock.search-investigation</string>
+            <key>CFBundleExecutable</key><string>SearchInvestigation</string>
+            <key>CFBundleName</key><string>SearchInvestigation</string>
+            <key>CFBundleVersion</key><string>1</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSRequiresIPhoneOS</key><true/>
+            <key>MinimumOSVersion</key><string>26.0</string>
+          </dict></plist>
+          PLIST
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun --sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios26.0-simulator -sdk "$sdk" -framework UIKit uikit-search-investigation/main.swift -o "$app/SearchInvestigation"
+          codesign --force --sign - "$app"
+          xcrun simctl boot "$sim" || true
+          xcrun simctl bootstatus "$sim" -b
+          xcrun simctl install "$sim" "$app"
+          xcrun simctl launch --console-pty --terminate-running-process "$sim" org.nodedock.search-investigation

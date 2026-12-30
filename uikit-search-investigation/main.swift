@@ -1,0 +1,80 @@
+import UIKit
+import Darwin
+
+@main
+class AppDelegate: UIResponder, UIApplicationDelegate {
+  var window: UIWindow?
+  var scenario = 0
+  var tabs: UITabBarController!
+  var nav: UINavigationController!
+  var search: UISearchController!
+  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition"]
+
+  func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    window = UIWindow(frame: UIScreen.main.bounds)
+    runScenario()
+    return true
+  }
+  func output(_ msg: String) { print("SEARCH_INVESTIGATION \(msg)"); fflush(stdout) }
+  func snapshot(_ phase: String) {
+    let bar = search.searchBar
+    let rect = bar.window.map { bar.convert(bar.bounds, to: $0) }
+    let pos: String
+    if let rect, let window = bar.window, rect.height > 0 {
+      pos = rect.midY < window.bounds.midY ? "top" : "bottom"
+    } else { pos = "unattached" }
+    output("\(scenarios[scenario]) \(phase) hidden=\(tabs.isTabBarHidden) depth=\(nav.viewControllers.count) selectedSearch=\(tabs.selectedTab is UISearchTab) active=\(search.isActive) editing=\(bar.searchTextField.isFirstResponder) position=\(pos) y=\(Int(rect?.minY ?? -1)) textPreserved=\(bar.text == "diagnostic")")
+  }
+  func runScenario() {
+    guard scenario < scenarios.count else { output("DONE"); exit(0) }
+    let root = UIViewController()
+    root.title = "Search"
+    root.view.backgroundColor = .systemBackground
+    let scroll = UIScrollView(frame: root.view.bounds)
+    scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    scroll.contentSize = CGSize(width: 300, height: 1800)
+    root.view.addSubview(scroll)
+    search = UISearchController(searchResultsController: nil)
+    search.obscuresBackgroundDuringPresentation = false
+    root.navigationItem.searchController = search
+    root.navigationItem.hidesSearchBarWhenScrolling = false
+    root.definesPresentationContext = true
+    nav = UINavigationController(rootViewController: root)
+    tabs = UITabBarController()
+    let home = UITab(title: "Home", image: UIImage(systemName: "house"), identifier: "home") { _ in UIViewController() }
+    let searchTab = UISearchTab { [unowned self] _ in self.nav }
+    searchTab.automaticallyActivatesSearch = true
+    tabs.tabs = [home, searchTab]
+    window?.rootViewController = tabs
+    window?.makeKeyAndVisible()
+    tabs.selectedTab = searchTab
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+      self.search.isActive = true
+      self.search.searchBar.text = "diagnostic"
+      self.search.searchBar.searchTextField.resignFirstResponder()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+        self.snapshot("before-push")
+        let detail = UIViewController()
+        detail.title = "Detail"
+        detail.view.backgroundColor = .systemBackground
+        self.nav.pushViewController(detail, animated: true)
+        if self.scenario != 0 { self.tabs.setTabBarHidden(true, animated: true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+          self.snapshot("before-pop")
+          if self.scenario == 2 { self.tabs.setTabBarHidden(false, animated: true) }
+          self.nav.popViewController(animated: true)
+          if self.scenario == 1 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { self.tabs.setTabBarHidden(false, animated: true) }
+          } else if self.scenario == 3 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.tabs.setTabBarHidden(false, animated: true) }
+          }
+          DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            self.snapshot("after-pop")
+            self.scenario += 1
+            self.runScenario()
+          }
+        }
+      }
+    }
+  }
+}
