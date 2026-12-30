@@ -2,13 +2,23 @@ import UIKit
 import Darwin
 
 @main
-class AppDelegate: UIResponder, UIApplicationDelegate {
+class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDelegate {
   var window: UIWindow?
   var scenario = 0
   var tabs: UITabBarController!
   var nav: UINavigationController!
   var search: UISearchController!
-  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition"]
+  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition", "E_willShow", "F_willShow_async", "G_immediately_after_pop"]
+
+  func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+    guard scenario >= 4, tabs != nil, tabs.isTabBarHidden,
+          viewController === navigationController.viewControllers.first else { return }
+    if scenario == 4 {
+      tabs.setTabBarHidden(false, animated: true)
+    } else if scenario == 5 {
+      DispatchQueue.main.async { self.tabs.setTabBarHidden(false, animated: true) }
+    }
+  }
 
   func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     window = UIWindow(frame: UIScreen.main.bounds)
@@ -40,6 +50,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     root.navigationItem.hidesSearchBarWhenScrolling = false
     root.definesPresentationContext = true
     nav = UINavigationController(rootViewController: root)
+    nav.delegate = self
     tabs = UITabBarController()
     let home = UITab(title: "Home", image: UIImage(systemName: "house"), identifier: "home") { _ in UIViewController() }
     let searchTab = UISearchTab { [unowned self] _ in self.nav }
@@ -67,6 +78,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { self.tabs.setTabBarHidden(false, animated: true) }
           } else if self.scenario == 3 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.tabs.setTabBarHidden(false, animated: true) }
+          } else if self.scenario == 6 {
+            self.tabs.setTabBarHidden(false, animated: true)
           }
           DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             self.snapshot("after-pop")
