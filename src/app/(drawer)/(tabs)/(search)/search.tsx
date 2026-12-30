@@ -56,6 +56,7 @@ import { formatCount } from '@/utils/format';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
 import {
+  logSearchRestorationStatus,
   restoreNativeSearch,
   shouldRestoreSearchOnReturn,
   subscribeSearchTabRetap,
@@ -226,7 +227,11 @@ export default function SearchScreen({
     const timers = [0, 200, 500, 800].map((delay) =>
       setTimeout(() => restoreNativeSearch(), delay),
     );
-    return () => timers.forEach(clearTimeout);
+    const diagnostic = setTimeout(() => void logSearchRestorationStatus(), 1100);
+    return () => {
+      timers.forEach(clearTimeout);
+      clearTimeout(diagnostic);
+    };
   }, [isFocused, selectionSearch]);
 
   useEffect(() => {

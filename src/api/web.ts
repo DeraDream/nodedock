@@ -39,6 +39,7 @@ import {
   type ParsedNodeSeekPostPage,
 } from '@/api/parsers';
 import { parseMemberProfileDetail } from '@/utils/accountParsers';
+import { mergeMemberProfileDetail } from '@/utils/memberProfileDetail';
 import { summarizeMessageImages } from '@/utils/messageImages';
 import { recordCachedMemberMeta } from '@/store/memberMetaCache';
 import type {
@@ -1103,7 +1104,10 @@ export const web = {
   },
 
   members: {
-    async get(usernameOrUid: string): Promise<Member> {
+    async get(
+      usernameOrUid: string,
+      options?: { includeProfileDetail?: boolean },
+    ): Promise<Member> {
       const session = getWebSession();
       const isSelf =
         session &&
@@ -1118,31 +1122,26 @@ export const web = {
       ): Promise<Member> => {
         const targetUid = base.id || fallbackUid || 0;
         let merged = base;
-        if (targetUid > 0 && (merged.rank === undefined || merged.created === undefined)) {
+        if (
+          targetUid > 0 &&
+          (options?.includeProfileDetail ||
+            merged.rank === undefined ||
+            merged.created === undefined)
+        ) {
           try {
             const rawInfo = await requestNodeSeekJson<unknown>(
-              `/api/account/getInfo/${targetUid}?readme=0&signature=0`,
+              options?.includeProfileDetail
+                ? `/api/account/getInfo/${targetUid}?readme=1`
+                : `/api/account/getInfo/${targetUid}?readme=0&signature=0`,
               { refererPath: `/space/${targetUid}` },
             );
             const detail = parseMemberProfileDetail(rawInfo);
             if (detail) {
               rememberMemberUid(detail.username, detail.uid);
-              merged = {
-                ...merged,
-                id: detail.uid || targetUid,
-                username: detail.username || merged.username,
-                avatar:
-                  merged.avatar ?? `${DEFAULT_API_HOST}/avatar/${detail.uid || targetUid}.png`,
-                bio: detail.bio || merged.bio,
-                created: detail.created ?? merged.created,
-                rank: detail.rank ?? merged.rank,
-                coin: detail.coin ?? merged.coin,
-                stardust: detail.stardust ?? merged.stardust,
-                nPost: detail.nPost ?? merged.nPost,
-                nComment: detail.nComment ?? merged.nComment,
-                follows: detail.follows ?? merged.follows,
-                fans: detail.fans ?? merged.fans,
-              };
+              merged = mergeMemberProfileDetail(merged, detail, {
+                includeReadme: Boolean(options?.includeProfileDetail),
+                avatarBaseUrl: DEFAULT_API_HOST,
+              });
             }
           } catch {
             // ignore account/getInfo enrichment errors

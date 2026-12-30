@@ -1,7 +1,7 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image as ExpoImage } from 'expo-image';
-import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
   Pressable,
@@ -46,6 +46,7 @@ import {
   extractMarkdownImageUris,
   prepareMarkdownSource,
   reconcileRichContentSource,
+  splitStandaloneLinkedImages,
 } from '@/components/rich-content/parser';
 import {
   buildStickerInlineLines,
@@ -713,6 +714,34 @@ function collectBlockImageUris(blocks: readonly PreparedRichBlock[]): string[] {
   return uris;
 }
 
+interface LinkedImageContextValue {
+  width: number;
+  uris: string[];
+  sizes: Record<string, ImageSize>;
+  onMeasure: (uri: string, size: ImageSize) => void;
+}
+
+const LinkedImageContext = createContext<LinkedImageContextValue | null>(null);
+
+function LinkedImage({ uri, alt, href }: { uri: string; alt: string; href: string }) {
+  const images = useContext(LinkedImageContext);
+  const topicContext = useContext(TopicLinkContext);
+  if (!images) return null;
+  return (
+    <View style={styles.imageSlot}>
+      <BlockImage
+        uri={uri}
+        alt={alt || undefined}
+        allUris={images.uris}
+        maxWidth={images.width}
+        cachedSize={images.sizes[uri] ?? imageSizeCache.get(uri)}
+        onMeasure={images.onMeasure}
+        onPress={() => openRichContentLink(href, topicContext)}
+      />
+    </View>
+  );
+}
+
 interface MarkdownSegmentProps {
   markdown: string;
   hasImages: boolean;
@@ -731,32 +760,47 @@ function MarkdownSegment({
   onImagePress,
 }: MarkdownSegmentProps) {
   const topicContext = useContext(TopicLinkContext);
+  const segments = useMemo(() => splitStandaloneLinkedImages(markdown), [markdown]);
   if (!markdown) return null;
   return (
-    <EnrichedMarkdownText
-      flavor="github"
-      markdown={linkifyMentions(markdown)}
-      markdownStyle={markdownStyle}
-      imageRequestHeaders={inlineImageHeaders}
-      selectable
-      contextMenuItems={RICH_CONTENT_CONTEXT_MENU_ITEMS}
-      linkContextMenuItems={MENTION_LINK_CONTEXT_MENUS}
-      selectionMenuConfig={RICH_SELECTION_MENU_CONFIG}
-      allowTrailingMargin={false}
-      md4cFlags={MD4C_FLAGS}
-      onLinkPress={({ url }) => {
-        const mention = mentionFromUrl(url);
-        if (mention) openMention(mention);
-        else openRichContentLink(url, topicContext);
-      }}
-      onLinkLongPress={({ url }) => {
-        const mention = mentionFromUrl(url);
-        if (mention) showMentionActions(mention);
-        else showRegularLinkActions(url);
-      }}
-      onImagePress={({ url }) => onImagePress(url)}
-      renderers={hasImages ? renderers : undefined}
-    />
+    <>
+      {segments.map((segment, index) =>
+        segment.type === 'linkedImage' ? (
+          <LinkedImage
+            key={`image-${index}`}
+            uri={segment.uri}
+            alt={segment.alt}
+            href={segment.href}
+          />
+        ) : segment.content.trim() ? (
+          <EnrichedMarkdownText
+            key={`markdown-${index}`}
+            flavor="github"
+            markdown={linkifyMentions(segment.content)}
+            markdownStyle={markdownStyle}
+            imageRequestHeaders={inlineImageHeaders}
+            selectable
+            contextMenuItems={RICH_CONTENT_CONTEXT_MENU_ITEMS}
+            linkContextMenuItems={MENTION_LINK_CONTEXT_MENUS}
+            selectionMenuConfig={RICH_SELECTION_MENU_CONFIG}
+            allowTrailingMargin={false}
+            md4cFlags={MD4C_FLAGS}
+            onLinkPress={({ url }) => {
+              const mention = mentionFromUrl(url);
+              if (mention) openMention(mention);
+              else openRichContentLink(url, topicContext);
+            }}
+            onLinkLongPress={({ url }) => {
+              const mention = mentionFromUrl(url);
+              if (mention) showMentionActions(mention);
+              else showRegularLinkActions(url);
+            }}
+            onImagePress={({ url }) => onImagePress(url)}
+            renderers={hasImages ? renderers : undefined}
+          />
+        ) : null,
+      )}
+    </>
   );
 }
 
@@ -1167,101 +1211,116 @@ function MarkdownRichContent({ content, contentRendered, style, variant }: RichC
     [knownSizes, allImageUris, containerWidth, handleMeasureImage, handleOpenPreview],
   );
 
+  const linkedImageContext = useMemo(
+    () => ({
+      width: containerWidth,
+      uris: allImageUris,
+      sizes: knownSizes,
+      onMeasure: handleMeasureImage,
+    }),
+    [containerWidth, allImageUris, knownSizes, handleMeasureImage],
+  );
+
   if (preparedBlocks.length === 0 && videoUris.length === 0) {
     return null;
   }
 
   return (
-    <View style={[styles.container, style]} onLayout={hasAnyBlockImages ? handleLayout : undefined}>
-      {preparedBlocks.map((block) => {
-        if (block.type === 'tabs') {
+    <LinkedImageContext.Provider value={linkedImageContext}>
+      <View
+        style={[styles.container, style]}
+        onLayout={hasAnyBlockImages ? handleLayout : undefined}
+      >
+        {preparedBlocks.map((block) => {
+          if (block.type === 'tabs') {
+            return (
+              <RichTabsGroup
+                key={block.id}
+                items={block.items}
+                markdownStyle={markdownStyle}
+                inlineImageHeaders={inlineImageHeaders}
+                fullWidthRenderers={fullWidthRenderers}
+                onImagePress={handleOpenPreview}
+              />
+            );
+          }
+          if (block.type === 'details') {
+            return (
+              <RichDetailsCard
+                key={block.id}
+                title={block.title}
+                markdown={block.markdown}
+                hasImages={block.hasImages}
+                markdownStyle={markdownStyle}
+                inlineImageHeaders={inlineImageHeaders}
+                fullWidthRenderers={fullWidthRenderers}
+                onImagePress={handleOpenPreview}
+              />
+            );
+          }
+          if (block.type === 'callout') {
+            return (
+              <RichCalloutCard
+                key={block.id}
+                variant={block.variant}
+                title={block.title}
+                markdown={block.markdown}
+                hasImages={block.hasImages}
+                markdownStyle={markdownStyle}
+                inlineImageHeaders={inlineImageHeaders}
+                fullWidthRenderers={fullWidthRenderers}
+                onImagePress={handleOpenPreview}
+              />
+            );
+          }
+          if (block.type === 'spoiler') {
+            return (
+              <RichSpoilerCard
+                key={block.id}
+                title={block.title}
+                markdown={block.markdown}
+                hasImages={block.hasImages}
+                markdownStyle={markdownStyle}
+                inlineImageHeaders={inlineImageHeaders}
+                fullWidthRenderers={fullWidthRenderers}
+                onImagePress={handleOpenPreview}
+              />
+            );
+          }
           return (
-            <RichTabsGroup
+            <View
               key={block.id}
-              items={block.items}
-              markdownStyle={markdownStyle}
-              inlineImageHeaders={inlineImageHeaders}
-              fullWidthRenderers={fullWidthRenderers}
-              onImagePress={handleOpenPreview}
-            />
+              style={preparedBlocks.length > 1 ? styles.markdownBlockWrap : undefined}
+            >
+              <MarkdownSegment
+                markdown={block.markdown}
+                hasImages={block.hasImages}
+                markdownStyle={markdownStyle}
+                inlineImageHeaders={inlineImageHeaders}
+                renderers={defaultRenderers}
+                onImagePress={handleOpenPreview}
+              />
+            </View>
           );
-        }
-        if (block.type === 'details') {
-          return (
-            <RichDetailsCard
-              key={block.id}
-              title={block.title}
-              markdown={block.markdown}
-              hasImages={block.hasImages}
-              markdownStyle={markdownStyle}
-              inlineImageHeaders={inlineImageHeaders}
-              fullWidthRenderers={fullWidthRenderers}
-              onImagePress={handleOpenPreview}
-            />
-          );
-        }
-        if (block.type === 'callout') {
-          return (
-            <RichCalloutCard
-              key={block.id}
-              variant={block.variant}
-              title={block.title}
-              markdown={block.markdown}
-              hasImages={block.hasImages}
-              markdownStyle={markdownStyle}
-              inlineImageHeaders={inlineImageHeaders}
-              fullWidthRenderers={fullWidthRenderers}
-              onImagePress={handleOpenPreview}
-            />
-          );
-        }
-        if (block.type === 'spoiler') {
-          return (
-            <RichSpoilerCard
-              key={block.id}
-              title={block.title}
-              markdown={block.markdown}
-              hasImages={block.hasImages}
-              markdownStyle={markdownStyle}
-              inlineImageHeaders={inlineImageHeaders}
-              fullWidthRenderers={fullWidthRenderers}
-              onImagePress={handleOpenPreview}
-            />
-          );
-        }
-        return (
-          <View
-            key={block.id}
-            style={preparedBlocks.length > 1 ? styles.markdownBlockWrap : undefined}
-          >
-            <MarkdownSegment
-              markdown={block.markdown}
-              hasImages={block.hasImages}
-              markdownStyle={markdownStyle}
-              inlineImageHeaders={inlineImageHeaders}
-              renderers={defaultRenderers}
-              onImagePress={handleOpenPreview}
-            />
-          </View>
-        );
-      })}
+        })}
 
-      {videoUris.map((vUri) => (
-        <InlineVideoAttachmentCard key={vUri} uri={vUri} />
-      ))}
+        {videoUris.map((vUri) => (
+          <InlineVideoAttachmentCard key={vUri} uri={vUri} />
+        ))}
 
-      {hasGalleryImages ? (
-        <ImageGalleryModal
-          uris={allImageUris}
-          initialIndex={initialPreviewIndex}
-          activeIndex={previewIndex}
-          knownSizes={knownSizes}
-          onIndexChange={setPreviewIndex}
-          onMeasureImage={handleMeasureImage}
-          onClose={handleClosePreview}
-        />
-      ) : null}
-    </View>
+        {hasGalleryImages ? (
+          <ImageGalleryModal
+            uris={allImageUris}
+            initialIndex={initialPreviewIndex}
+            activeIndex={previewIndex}
+            knownSizes={knownSizes}
+            onIndexChange={setPreviewIndex}
+            onMeasureImage={handleMeasureImage}
+            onClose={handleClosePreview}
+          />
+        ) : null}
+      </View>
+    </LinkedImageContext.Provider>
   );
 }
 

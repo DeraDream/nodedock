@@ -128,6 +128,7 @@ export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingCh
         keyboardVerticalOffset={Platform.OS === 'ios' ? 92 : 0}
       >
         <LiquidGlassTabBar
+          centered
           tabNames={TAB_NAMES}
           tabLabels={TAB_LABELS}
           focusedTab={focusedTab}

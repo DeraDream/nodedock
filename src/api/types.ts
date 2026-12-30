@@ -34,6 +34,8 @@ export interface Member {
   twitter?: string;
   github?: string;
   bio?: string;
+  readme?: string;
+  collectionCount?: number;
   tagline?: string;
   avatar?: string;
   created?: number;

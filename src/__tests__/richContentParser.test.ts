@@ -6,6 +6,7 @@ import {
   isImageUrl,
   prepareMarkdownSource,
   reconcileRichContentSource,
+  splitStandaloneLinkedImages,
 } from '@/components/rich-content/parser';
 import { getAnsiTerminalSource, isAnsiTerminalImageUrl } from '@/utils/ansiTerminal';
 
@@ -91,6 +92,40 @@ describe('prepareMarkdownSource', () => {
   it('结果可重复计算且稳定（命中缓存）', () => {
     const md = '图 https://example.com/d.png';
     expect(prepareMarkdownSource(md)).toBe(prepareMarkdownSource(md));
+  });
+});
+
+describe('standalone linked images', () => {
+  it('extracts the SVG image and destination after markdown preprocessing', () => {
+    const input =
+      '[![IP 信息卡片](https://card.net.coffee/v1/card.svg?sticker=rainbow&w=480)](https://ip.net.coffee/ip/ "查看 IP")';
+    expect(splitStandaloneLinkedImages(prepareMarkdownSource(input))).toEqual([
+      {
+        type: 'linkedImage',
+        uri: 'https://card.net.coffee/v1/card.svg?sticker=rainbow&w=480',
+        alt: 'IP 信息卡片',
+        href: 'https://ip.net.coffee/ip/',
+      },
+    ]);
+  });
+
+  it('preserves fenced and indented code, regular links and surrounding content', () => {
+    const image = '[![alt](https://example.com/a.svg)](https://example.com/page)';
+    const input = `前文\n\n${image}\n\n后文\n\n\`\`\`md\n${image}\n\`\`\`\n    ${image}\n[ordinary](https://example.com)`;
+    const segments = splitStandaloneLinkedImages(input);
+    expect(segments.filter((segment) => segment.type === 'linkedImage')).toEqual([
+      {
+        type: 'linkedImage',
+        uri: 'https://example.com/a.svg',
+        alt: 'alt',
+        href: 'https://example.com/page',
+      },
+    ]);
+    expect(segments[0]).toEqual({ type: 'markdown', content: '前文\n' });
+    expect(segments[2]).toEqual({
+      type: 'markdown',
+      content: `\n后文\n\n\`\`\`md\n${image}\n\`\`\`\n    ${image}\n[ordinary](https://example.com)`,
+    });
   });
 });
 

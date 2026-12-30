@@ -37,7 +37,7 @@ export default function MyProfileScreen() {
     useProfileCoverPreference(accountKey);
 
   const activeUsername = webSession?.username;
-  const { data: rawMember, isLoading, refetch } = useCurrentMember();
+  const { data: rawMember, isLoading, refetch } = useCurrentMember({ includeProfileDetail: true });
   const member = matchMemberForUsername(rawMember, activeUsername);
   const resolvedUsername = member?.username ?? activeUsername;
 

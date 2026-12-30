@@ -37,14 +37,14 @@ import { getNodeSortMode, type NodeSortMode } from '@/store/nodeSortPrefs';
  * NodeSeek 统一语义化 API 门面（HTML / `#temp-script` + 站内 JSON `/api/*` + 官方 RSS `rss.nodeseek.com` 兜底）
  */
 export const auth = {
-  async me(): Promise<Member> {
+  async me(options?: { includeProfileDetail?: boolean }): Promise<Member> {
     const webSession = getWebSession();
     if (webSession?.username) {
-      return web.members.get(webSession.username);
+      return web.members.get(webSession.username, options);
     }
     const status = await web.auth.sessionStatus();
     if (status.username) {
-      return web.members.get(status.username);
+      return web.members.get(status.username, options);
     }
     throw new NodeSeekApiError('尚未登录 NodeSeek', 401, 'UNAUTHORIZED');
   },
@@ -229,8 +229,8 @@ export const topics = {
 } as const;
 
 export const members = {
-  get(username: string): Promise<Member> {
-    return web.members.get(username);
+  get(username: string, options?: { includeProfileDetail?: boolean }): Promise<Member> {
+    return web.members.get(username, options);
   },
 
   topics(username: string, page = 1): Promise<PaginatedResult<TopicSummary>> {

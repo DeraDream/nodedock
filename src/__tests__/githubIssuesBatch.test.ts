@@ -28,6 +28,7 @@ import {
   setUserTag,
 } from '@/store/userTagsStore';
 import { parseMemberProfileDetail } from '@/utils/accountParsers';
+import { mergeMemberProfileDetail } from '@/utils/memberProfileDetail';
 import { emitHomeTabRetap, subscribeHomeTabRetap } from '@/utils/homeTabRetapBus';
 
 describe('Issue #7: preserveVersionedAvatarUrl', () => {
@@ -153,6 +154,27 @@ describe('Issue #6: passive member level/join-days cache & account/getInfo parse
       },
     });
     expect(detail).toMatchObject({
+      coin: 0,
+      nPost: 0,
+      nComment: 3480,
+      readme: '[链接](https://example.com)',
+      badges: ['交易中介', 'AI 服务'],
+    });
+    expect(
+      mergeMemberProfileDetail(
+        {
+          id: 1541,
+          username: '可乐',
+          rank: 6,
+          avatar: 'https://example.com/avatar.png',
+          badges: ['交易中介'],
+        },
+        detail!,
+        { includeReadme: true, avatarBaseUrl: 'https://www.nodeseek.com' },
+      ),
+    ).toMatchObject({
+      avatar: 'https://example.com/avatar.png',
+      rank: 6,
       coin: 0,
       nPost: 0,
       nComment: 3480,

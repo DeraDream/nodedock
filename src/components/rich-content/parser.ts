@@ -1084,6 +1084,44 @@ export function prepareMarkdownSource(
   return result;
 }
 
+export type LinkedImageSegment =
+  | { type: 'markdown'; content: string }
+  | { type: 'linkedImage'; uri: string; alt: string; href: string };
+
+/** Split standalone linked images without interpreting examples inside fenced code. */
+export function splitStandaloneLinkedImages(markdown: string): LinkedImageSegment[] {
+  const segments: LinkedImageSegment[] = [];
+  let lines: string[] = [];
+  let fence: { char: string; length: number } | undefined;
+  const flush = () => {
+    if (lines.length) segments.push({ type: 'markdown', content: lines.join('\n') });
+    lines = [];
+  };
+  for (const line of markdown.split('\n')) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (marker) {
+      const run = marker[1];
+      if (!fence) fence = { char: run[0], length: run.length };
+      else if (run[0] === fence.char && run.length >= fence.length && !marker[2].trim())
+        fence = undefined;
+      lines.push(line);
+      continue;
+    }
+    const match =
+      !fence && !/^(?: {4}|\t)/.test(line) ? line.trim().match(LINKED_MD_IMAGE_EXACT_REGEX) : null;
+    const uri = match ? parseMarkdownDestination(match[2]) : '';
+    const href = match ? parseMarkdownDestination(match[3]) : '';
+    if (match && uri && href) {
+      flush();
+      segments.push({ type: 'linkedImage', uri, alt: match[1], href });
+    } else {
+      lines.push(line);
+    }
+  }
+  flush();
+  return segments;
+}
+
 /** Extract all unique image URLs in document order for gallery preview */
 export function extractMarkdownImageUris(markdown: string): string[] {
   if (!markdown) return EMPTY_IMAGE_URIS;

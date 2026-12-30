@@ -36,6 +36,7 @@ const PILL_SPRING = {
 
 export interface LiquidGlassTabBarProps extends TabBarRenderProps {
   onPressEditTabs?: () => void;
+  centered?: boolean;
 }
 
 /**
@@ -51,6 +52,7 @@ export function LiquidGlassTabBar({
   activeIndex,
   onTabPress,
   onPressEditTabs,
+  centered = false,
 }: LiquidGlassTabBarProps) {
   const { colors, accentColor } = useAppTheme();
   const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
@@ -180,7 +182,7 @@ export function LiquidGlassTabBar({
           ref={scrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, centered && styles.centeredScrollContent]}
           onContentSizeChange={(w) => {
             rowWidthSV.value = w;
           }}
@@ -326,6 +328,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
+  },
+  centeredScrollContent: {
+    justifyContent: 'center',
   },
   trackRail: {
     flexDirection: 'row',

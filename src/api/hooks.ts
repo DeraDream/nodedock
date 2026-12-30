@@ -46,7 +46,11 @@ import { applyTopicDislike } from '@/utils/topicDislike';
 const MEMBER_COLD_START_DEFER_MS = 1_500;
 let memberColdStartReady = false;
 
-export function useCurrentMember(options?: { deferOnColdStart?: boolean; enabled?: boolean }) {
+export function useCurrentMember(options?: {
+  deferOnColdStart?: boolean;
+  enabled?: boolean;
+  includeProfileDetail?: boolean;
+}) {
   const { isHydrated, isAuthenticated } = useAuth();
   const enabled = options?.enabled ?? true;
   const shouldDefer = Boolean(options?.deferOnColdStart);
@@ -62,8 +66,8 @@ export function useCurrentMember(options?: { deferOnColdStart?: boolean; enabled
   }, [coldStartReady, enabled, isAuthenticated, isHydrated, shouldDefer]);
 
   return useQuery({
-    queryKey: queryKeys.me(),
-    queryFn: () => auth.me(),
+    queryKey: options?.includeProfileDetail ? [...queryKeys.me(), 'profileDetail'] : queryKeys.me(),
+    queryFn: () => auth.me({ includeProfileDetail: options?.includeProfileDetail }),
     enabled: isHydrated && isAuthenticated && enabled && (!shouldDefer || coldStartReady),
     staleTime: QUERY_STALE_TIME.MEMBER,
   });
@@ -801,7 +805,7 @@ export function useMemberProfile(username?: string) {
   const { isHydrated } = useAuth();
   return useQuery({
     queryKey: queryKeys.member(username ?? ''),
-    queryFn: () => members.get(username!),
+    queryFn: () => members.get(username!, { includeProfileDetail: true }),
     enabled: isHydrated && Boolean(username),
     staleTime: QUERY_STALE_TIME.MEMBER,
   });

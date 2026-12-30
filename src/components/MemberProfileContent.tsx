@@ -11,7 +11,6 @@ import {
   useFavoriteTopics,
   useMemberActionState,
   useMemberReplies,
-  useMemberListCounts,
   useMemberTopics,
   useMyBalance,
   useToggleFollowMember,
@@ -164,19 +163,9 @@ export function MemberProfileContent({
   }, [targetUsername, isOwnProfile, isBlocked, blockUser, unblockUser, colors.brand]);
 
   const resolvedMemberId = memberActionState?.memberId ?? (member?.id || undefined);
-  const numericUsername = /^\d+$/.test(username ?? '') ? Number(username) : undefined;
-  const possibleUid =
-    resolvedMemberId ?? (isOwnProfile ? webSession?.uid : undefined) ?? numericUsername;
-  const topicCountUid =
-    typeof possibleUid === 'number' && Number.isSafeInteger(possibleUid) && possibleUid > 0
-      ? possibleUid
-      : undefined;
-  const memberCounts = useMemberListCounts(topicCountUid);
   const isResolvingTopicCount =
-    Boolean(username || (isSelf && hasWebSession)) &&
-    (!isHydrated ||
-      (topicCountUid ? memberCounts.isPending || memberCounts.isFetching : isLoadingMember));
-  const counts = memberCounts.data;
+    Boolean(username || (isSelf && hasWebSession)) && (!isHydrated || isLoadingMember);
+  const counts = member;
   const totalTopics = counts?.nPost;
   const cover = useMemo(
     () =>
@@ -317,25 +306,14 @@ export function MemberProfileContent({
   const favNodes = favNodesData ?? [];
 
   const topicsPullRefresh = usePullToRefresh({
-    onRefresh: () =>
-      Promise.allSettled([
-        onRefreshMember(),
-        refetchTopics(),
-        ...(topicCountUid ? [memberCounts.refetch()] : []),
-      ]),
+    onRefresh: () => Promise.allSettled([onRefreshMember(), refetchTopics()]),
   });
   const repliesPullRefresh = usePullToRefresh({
-    onRefresh: () =>
-      Promise.allSettled([
-        onRefreshMember(),
-        refetchReplies(),
-        ...(topicCountUid ? [memberCounts.refetch()] : []),
-      ]),
+    onRefresh: () => Promise.allSettled([onRefreshMember(), refetchReplies()]),
   });
   const favTopicsPullRefresh = usePullToRefresh({
     enabled: hasWebSession,
-    onRefresh: () =>
-      Promise.allSettled([refetchFavTopics(), ...(topicCountUid ? [memberCounts.refetch()] : [])]),
+    onRefresh: () => Promise.allSettled([refetchFavTopics(), onRefreshMember()]),
   });
   const favNodesPullRefresh = usePullToRefresh({
     enabled: hasWebSession,
@@ -421,7 +399,6 @@ export function MemberProfileContent({
         onToggleFollow={() => void handleToggleFollow()}
         onMemberMore={handleMemberMore}
         coin={counts?.coin}
-        badges={counts?.badges}
         readme={counts?.readme}
         onOpenReadme={() => setReadmeVisible(true)}
       />

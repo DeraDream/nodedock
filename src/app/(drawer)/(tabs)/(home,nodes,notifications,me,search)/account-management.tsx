@@ -1,6 +1,6 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
-import { Form, Host, Section, Text as NativeText } from '@expo/ui/swift-ui';
-import { font, foregroundStyle, tint } from '@expo/ui/swift-ui/modifiers';
+import { Form, Host, Section } from '@expo/ui/swift-ui';
+import { tint } from '@expo/ui/swift-ui/modifiers';
 import * as Haptics from 'expo-haptics';
 import { router, Stack } from 'expo-router';
 import React from 'react';
@@ -14,7 +14,7 @@ import { useAppTheme } from '@/theme/ThemeProvider';
 import { typography } from '@/theme/tokens';
 
 export default function AccountManagementScreen() {
-  const { hasWebSession, webSession } = useAuth();
+  const { hasWebSession } = useAuth();
   const { colors } = useAppTheme();
 
   return (
@@ -37,19 +37,7 @@ export default function AccountManagementScreen() {
       ) : Platform.OS === 'ios' ? (
         <Host style={{ flex: 1 }} colorScheme={colors.isDark ? 'dark' : 'light'}>
           <Form modifiers={[tint(colors.brand)]}>
-            <Section
-              title="账号管理"
-              footer={
-                <NativeText
-                  modifiers={[
-                    font({ textStyle: 'footnote' }),
-                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
-                  ]}
-                >
-                  {`当前账号：@${webSession?.username ?? ''}`}
-                </NativeText>
-              }
-            >
+            <Section title="账号管理">
               <SettingsLinkRow
                 title="编辑资料"
                 systemName="person.crop.circle.fill"
@@ -118,9 +106,6 @@ export default function AccountManagementScreen() {
               </React.Fragment>
             ))}
           </View>
-          <Text style={[typography.metadata, { color: colors.textSecondary, marginTop: 12 }]}>
-            当前账号：@{webSession?.username}
-          </Text>
         </ScrollView>
       )}
     </SafeScreen>

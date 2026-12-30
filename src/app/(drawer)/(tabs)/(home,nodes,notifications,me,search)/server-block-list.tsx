@@ -9,7 +9,7 @@ import {
   Text as NativeText,
   VStack,
 } from '@expo/ui/swift-ui';
-import { disabled, font, foregroundStyle, tint } from '@expo/ui/swift-ui/modifiers';
+import { buttonStyle, disabled, font, foregroundStyle, tint } from '@expo/ui/swift-ui/modifiers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
@@ -301,24 +301,13 @@ function ServerBlockListContent() {
       ) : Platform.OS === 'ios' ? (
         <Host style={{ flex: 1 }} colorScheme={colors.isDark ? 'dark' : 'light'}>
           <Form modifiers={[tint(colors.brand)]}>
-            <Section
-              title={`已屏蔽用户 (${data?.length ?? 0})`}
-              footer={
-                <NativeText
-                  modifiers={[
-                    font({ textStyle: 'footnote' }),
-                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
-                  ]}
-                >
-                  {`当前账号：@${webSession?.username ?? ''}。此名单保存在 NodeSeek，与本机屏蔽列表分开。向左滑动或点击右侧按钮解除屏蔽。`}
-                </NativeText>
-              }
-            >
+            <Section title={`当前账号：@${webSession?.username ?? ''}`}>
               {data?.length ? (
                 data.map((member) => (
                   <SwipeActions key={member.block_member_id}>
                     <HStack spacing={12}>
                       <Button
+                        modifiers={[buttonStyle('borderless')]}
                         onPress={() =>
                           router.push({
                             pathname: '/member/[username]',
@@ -347,7 +336,7 @@ function ServerBlockListContent() {
                       <Spacer />
                       <Button
                         label={deletingId === member.block_member_id ? '处理中…' : '解除'}
-                        modifiers={[disabled(deletingId !== null)]}
+                        modifiers={[buttonStyle('borderless'), disabled(deletingId !== null)]}
                         onPress={() => confirmRemove(member)}
                       />
                     </HStack>
@@ -374,9 +363,6 @@ function ServerBlockListContent() {
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
           <Text style={{ color: colors.textSecondary }}>当前账号：@{webSession?.username}</Text>
-          <Text style={{ color: colors.textSecondary }}>
-            此名单保存在 NodeSeek，与本机屏蔽列表分开。
-          </Text>
           {data?.length ? (
             data.map((member) => (
               <View
