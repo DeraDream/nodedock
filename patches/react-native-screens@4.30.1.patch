@@ -1,0 +1,38 @@
+diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
+index 5da11964f5932cb44e1131c44a2480803c0a62b5..2f444b07f338bc196a2cdb9f0161329b1692970e 100644
+--- a/ios/RNSScreenStack.mm
++++ b/ios/RNSScreenStack.mm
+@@ -337,6 +337,33 @@ namespace react = facebook::react;
+     return;
+   }
+   auto *screenView = static_cast<RNSScreenView *>(viewController.view);
++#if RNS_UITAB_API_SDK_AVAILABLE && RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV && !TARGET_OS_VISION
++  if (@available(iOS 26.1, *)) {
++    UITabBarController *tabs = navigationController.tabBarController;
++    UITab *selectedTab = tabs.selectedTab;
++    id<UIViewControllerTransitionCoordinator> transition =
++        navigationController.transitionCoordinator ?: viewController.transitionCoordinator;
++    UIViewController *fromController = [transition viewControllerForKey:UITransitionContextFromViewControllerKey];
++    // A search tab whose bar is still hidden when its root appears can attach its
++    // search controller to the navigation header instead of the bottom bar. Reveal
++    // the real bar synchronously before UIKit lays out the returning root screen.
++    if ([selectedTab isKindOfClass:UISearchTab.class] && tabs.isTabBarHidden &&
++        ((transition != nil && fromController != nil && fromController != viewController) || (!animated && transition == nil)) &&
++        navigationController.viewControllers.firstObject == viewController &&
++        viewController.navigationItem.searchController != nil) {
++      [tabs setTabBarHidden:NO animated:animated];
++      [transition animateAlongsideTransition:nil
++                                 completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
++        // A cancelled interactive pop leaves the detail screen visible; restore
++        // its real hidden state, but never hide a tab selected during the gesture.
++        if (context.isCancelled && tabs.selectedTab == selectedTab &&
++            navigationController.topViewController != viewController) {
++          [tabs setTabBarHidden:YES animated:NO];
++        }
++      }];
++    }
++  }
++#endif
+   [RNSScreenStackHeaderConfig willShowViewController:viewController
+                                             animated:animated
+                                           withConfig:screenView.findHeaderConfig];

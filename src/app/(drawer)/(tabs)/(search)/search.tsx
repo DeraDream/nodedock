@@ -48,11 +48,6 @@ import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useSplitOwnerKey, useSplitTopicPane } from '@/hooks/useSplitTopicPane';
 import { useAuth } from '@/store/AuthProvider';
 import { useModeration } from '@/store/ModerationProvider';
-import {
-  getSearchNavigationExperimentMode,
-  setSearchNavigationExperimentMode,
-  useSearchNavigationExperimentMode,
-} from '@/store/searchNavigationExperiment';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
@@ -99,7 +94,6 @@ export default function SearchScreen({
   selectionSearch = false,
 }: { selectionSearch?: boolean } = {}) {
   const { colors, viewMode } = useAppTheme();
-  const experimentMode = useSearchNavigationExperimentMode();
   const { accountKey, isHydrated } = useAuth();
   const { isFocused, hasVisited } = useHasVisitedScreen();
   const { isUserBlocked, isTopicHidden, isTitleBlocked } = useModeration();
@@ -248,7 +242,6 @@ export default function SearchScreen({
       `away=${searchWasAwayRef.current}`,
       `submitted=${Boolean(submittedQueryRef.current.trim())}`,
       `wouldRestore=${shouldRestore}`,
-      `mode=${getSearchNavigationExperimentMode()}`,
       'autoRestore=disabled',
     );
     searchHasFocusedRef.current = true;
@@ -264,11 +257,7 @@ export default function SearchScreen({
     if (Platform.OS !== 'ios' || !isFocused || selectionSearch) return;
     let retapDiagnostic: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = subscribeSearchTabRetap(() => {
-      logger.info(
-        'Search event: retap-handler',
-        `mode=${getSearchNavigationExperimentMode()}`,
-        'autoRestore=disabled',
-      );
+      logger.info('Search event: retap-handler', 'autoRestore=disabled');
       void logSearchRestorationStatus('retap-request');
       if (retapDiagnostic) clearTimeout(retapDiagnostic);
       retapDiagnostic = setTimeout(() => void logSearchRestorationStatus('retap-after'), 700);
@@ -380,7 +369,7 @@ export default function SearchScreen({
 
   const handleOpenTopic = useCallback(
     (topic: TopicSummary | number) => {
-      logger.info('Search event: open-topic', `mode=${getSearchNavigationExperimentMode()}`);
+      logger.info('Search event: open-topic');
       if (Platform.OS === 'ios' && !selectionSearch)
         void logSearchRestorationStatus('open-topic-request');
       void Haptics.selectionAsync();
@@ -460,43 +449,6 @@ export default function SearchScreen({
           ? null
           : topicsPullRefresh;
 
-  const experimentControl =
-    Platform.OS === 'ios' && !selectionSearch ? (
-      <View
-        style={[styles.experiment, { backgroundColor: colors.card, borderColor: colors.divider }]}
-      >
-        <Text
-          style={[typography.metadata, styles.experimentTitle, { color: colors.textSecondary }]}
-        >
-          导航诊断：详情页底栏
-        </Text>
-        {(['A', 'B'] as const).map((mode) => (
-          <Pressable
-            key={mode}
-            accessibilityRole="button"
-            accessibilityState={{ selected: experimentMode === mode }}
-            onPress={() => {
-              setSearchNavigationExperimentMode(mode);
-              logger.info('Search experiment: selected', `mode=${mode}`);
-            }}
-            style={[
-              styles.experimentButton,
-              { backgroundColor: experimentMode === mode ? colors.brand : colors.surface2 },
-            ]}
-          >
-            <Text
-              style={[
-                typography.metadata,
-                { color: experimentMode === mode ? '#fff' : colors.textSecondary },
-              ]}
-            >
-              {mode === 'A' ? 'A 隐藏' : 'B 保留'}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-    ) : null;
-
   const searchBody = (
     <View style={styles.discoveryScroll}>
       {activeQuery.length === 0 ? (
@@ -508,7 +460,6 @@ export default function SearchScreen({
           keyboardShouldPersistTaps="handled"
           refreshControl={discoveryPullRefresh.refreshControl}
         >
-          {experimentControl}
           {/* 1. 最近搜索 */}
           {history.length > 0 ? (
             <View style={styles.section}>
@@ -773,7 +724,6 @@ export default function SearchScreen({
           bottomPadding={bottomPadding}
           header={
             <View>
-              {experimentControl}
               <FilterPills
                 options={SEARCH_SCOPES}
                 selectedKey={scope}
@@ -798,7 +748,6 @@ export default function SearchScreen({
           contentContainerStyle={[styles.listContent, { paddingBottom: bottomPadding }]}
           ListHeaderComponent={
             <View>
-              {experimentControl}
               <FilterPills
                 options={SEARCH_SCOPES}
                 selectedKey={scope}
@@ -857,7 +806,6 @@ export default function SearchScreen({
           ]}
           ListHeaderComponent={
             <View>
-              {experimentControl}
               <FilterPills
                 options={SEARCH_SCOPES}
                 selectedKey={scope}
@@ -1029,19 +977,6 @@ export default function SearchScreen({
 }
 
 const styles = StyleSheet.create({
-  experiment: {
-    marginHorizontal: spacing.md,
-    marginVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  experimentTitle: { flex: 1 },
-  experimentButton: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
   discoveryScroll: {
     flex: 1,
   },
