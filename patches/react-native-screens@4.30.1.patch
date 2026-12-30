@@ -1,5 +1,5 @@
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
-index 5da11964f5932cb44e1131c44a2480803c0a62b5..2f444b07f338bc196a2cdb9f0161329b1692970e 100644
+index 5da11964f5932cb44e1131c44a2480803c0a62b5..de8ec0f203c1a7c3e7750bc1b4f5c07d9c8bc23b 100644
 --- a/ios/RNSScreenStack.mm
 +++ b/ios/RNSScreenStack.mm
 @@ -337,6 +337,33 @@ namespace react = facebook::react;
@@ -16,8 +16,8 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..2f444b07f338bc196a2cdb9f0161329b
 +    // A search tab whose bar is still hidden when its root appears can attach its
 +    // search controller to the navigation header instead of the bottom bar. Reveal
 +    // the real bar synchronously before UIKit lays out the returning root screen.
-+    if ([selectedTab isKindOfClass:UISearchTab.class] && tabs.isTabBarHidden &&
-+        ((transition != nil && fromController != nil && fromController != viewController) || (!animated && transition == nil)) &&
++    if ([selectedTab isKindOfClass:UISearchTab.class] && tabs.isTabBarHidden && transition != nil &&
++        fromController != nil && fromController != viewController &&
 +        navigationController.viewControllers.firstObject == viewController &&
 +        viewController.navigationItem.searchController != nil) {
 +      [tabs setTabBarHidden:NO animated:animated];
@@ -36,3 +36,23 @@ index 5da11964f5932cb44e1131c44a2480803c0a62b5..2f444b07f338bc196a2cdb9f0161329b
    [RNSScreenStackHeaderConfig willShowViewController:viewController
                                              animated:animated
                                            withConfig:screenView.findHeaderConfig];
+@@ -699,6 +726,19 @@ RNS_IGNORE_SUPER_CALL_END
+   UIViewController *top = controllers.lastObject;
+   UIViewController *previousTop = _controller.topViewController;
+ 
++#if RNS_UITAB_API_SDK_AVAILABLE && RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV && !TARGET_OS_VISION
++  if (@available(iOS 26.1, *)) {
++    UITabBarController *tabs = _controller.tabBarController;
++    // JS-driven stack updates may change UIKit's visible screen synchronously,
++    // including without an animation coordinator. Reveal the search tab first.
++    if ([tabs.selectedTab isKindOfClass:UISearchTab.class] && tabs.isTabBarHidden && controllers.count == 1 &&
++        _controller.viewControllers.count > 1 && top == _controller.viewControllers.firstObject &&
++        previousTop != top && top.navigationItem.searchController != nil) {
++      [tabs setTabBarHidden:NO animated:YES];
++    }
++  }
++#endif
++
+   // At the start we set viewControllers to contain a single UIViewController
+   // instance. This is a workaround for header height adjustment bug (see comment
+   // in the init function). Here, we need to detect if the initial empty
