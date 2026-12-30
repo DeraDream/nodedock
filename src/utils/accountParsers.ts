@@ -34,6 +34,7 @@ export interface StardustPage {
 }
 
 export interface MemberProfileDetail {
+  badges?: string[];
   uid: number;
   username: string;
   bio: string;
@@ -151,7 +152,18 @@ export function parseMemberProfileDetail(raw: unknown): MemberProfileDetail | nu
     Number.isFinite(parsedCreatedMs) && parsedCreatedMs > 0
       ? Math.floor(parsedCreatedMs / 1000)
       : optNumber(detail.created);
+  const badges = Array.isArray(detail.roles)
+    ? detail.roles.flatMap((role: unknown) => {
+        if (typeof role === 'string') return role.trim() ? [role.trim()] : [];
+        if (!role || typeof role !== 'object') return [];
+        const item = role as Record<string, unknown>;
+        const label = str(item.display_text || item.title || item.name).trim();
+        return label ? [label] : [];
+      })
+    : [];
+  if (detail.isAdmin === 1 || detail.isAdmin === true) badges.unshift('管理');
   return {
+    badges: [...new Set(badges)],
     uid,
     username,
     bio: str(detail.bio),

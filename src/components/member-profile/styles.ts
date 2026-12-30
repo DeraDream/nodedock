@@ -67,8 +67,19 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexWrap: 'wrap',
     gap: 7,
   },
+  readmeEntry: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.pill,
+  },
+  readmePreview: { color: 'rgba(255, 255, 255, 0.75)', flex: 1, fontSize: 12 },
   usernameText: {
     fontSize: 22,
     lineHeight: 28,
@@ -98,6 +109,7 @@ export const styles = StyleSheet.create({
     textAlign: 'center',
   },
   metaRow: {
+    maxWidth: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',

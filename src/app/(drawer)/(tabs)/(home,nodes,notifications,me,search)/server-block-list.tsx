@@ -1,3 +1,15 @@
+import {
+  Button,
+  Form,
+  HStack,
+  Host,
+  Section,
+  Spacer,
+  SwipeActions,
+  Text as NativeText,
+  VStack,
+} from '@expo/ui/swift-ui';
+import { disabled, font, foregroundStyle, tint } from '@expo/ui/swift-ui/modifiers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
@@ -21,6 +33,7 @@ import {
 } from '@/api/account';
 import { EmptyState } from '@/components/EmptyState';
 import { SafeScreen } from '@/components/SafeScreen';
+import { getIosNativeFormScreenOptions, SettingsIcon } from '@/components/settings/SettingsRows';
 import { useAuth } from '@/store/AuthProvider';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { toastError, toastSuccess } from '@/utils/toast';
@@ -50,8 +63,34 @@ function ServerBlockListContent() {
     };
   }, [accountKey]);
 
-  const handleAdd = async () => {
-    const name = username.trim();
+  const promptAdd = (initialValue = '') => {
+    Alert.prompt(
+      '添加屏蔽用户',
+      '输入要屏蔽的 NodeSeek 用户名',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '添加',
+          onPress: (value) => {
+            const name = (value ?? '').trim();
+            if (!name) {
+              Alert.alert('无法添加', '请输入用户名', [
+                { text: '取消', style: 'cancel' },
+                { text: '重新编辑', onPress: () => promptAdd(value ?? '') },
+              ]);
+              return;
+            }
+            void handleAdd(name);
+          },
+        },
+      ],
+      'plain-text',
+      initialValue,
+    );
+  };
+
+  const handleAdd = async (input = username) => {
+    const name = input.trim();
     if (!name || submitting.current || !hasWebSession) return;
     const submittedAccount = accountKey;
     submitting.current = true;
@@ -69,7 +108,15 @@ function ServerBlockListContent() {
       }
     } catch (err) {
       if (activeAccount.current === submittedAccount) {
-        setSubmitError(err instanceof Error ? err.message : '添加失败，请稍后重试');
+        const message = err instanceof Error ? err.message : '添加失败，请稍后重试';
+        if (Platform.OS === 'ios') {
+          Alert.alert('添加失败', message, [
+            { text: '取消', style: 'cancel' },
+            { text: '重新编辑', onPress: () => promptAdd(input) },
+          ]);
+        } else {
+          setSubmitError(message);
+        }
       }
     } finally {
       submitting.current = false;
@@ -124,7 +171,9 @@ function ServerBlockListContent() {
     <SafeScreen>
       <Stack.Screen
         options={{
-          title: 'NodeSeek 屏蔽名单',
+          ...(Platform.OS === 'ios'
+            ? getIosNativeFormScreenOptions('NodeSeek 屏蔽名单', colors.isDark)
+            : { title: 'NodeSeek 屏蔽名单' }),
           ...(Platform.OS !== 'ios' && hasWebSession
             ? {
                 headerRight: () => (
@@ -145,7 +194,7 @@ function ServerBlockListContent() {
           <Stack.Toolbar.Button
             icon="plus"
             accessibilityLabel="添加屏蔽用户"
-            onPress={() => setVisible(true)}
+            onPress={() => promptAdd()}
           />
         </Stack.Toolbar>
       ) : null}
@@ -249,6 +298,79 @@ function ServerBlockListContent() {
           actionLabel="重试"
           onAction={() => void refetch()}
         />
+      ) : Platform.OS === 'ios' ? (
+        <Host style={{ flex: 1 }} colorScheme={colors.isDark ? 'dark' : 'light'}>
+          <Form modifiers={[tint(colors.brand)]}>
+            <Section
+              title={`已屏蔽用户 (${data?.length ?? 0})`}
+              footer={
+                <NativeText
+                  modifiers={[
+                    font({ textStyle: 'footnote' }),
+                    foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                  ]}
+                >
+                  {`当前账号：@${webSession?.username ?? ''}。此名单保存在 NodeSeek，与本机屏蔽列表分开。向左滑动或点击右侧按钮解除屏蔽。`}
+                </NativeText>
+              }
+            >
+              {data?.length ? (
+                data.map((member) => (
+                  <SwipeActions key={member.block_member_id}>
+                    <HStack spacing={12}>
+                      <Button
+                        onPress={() =>
+                          router.push({
+                            pathname: '/member/[username]',
+                            params: { username: member.block_member_name },
+                          })
+                        }
+                      >
+                        <HStack spacing={12}>
+                          <SettingsIcon systemName="person.crop.circle.badge.xmark" color="red" />
+                          <VStack alignment="leading" spacing={2}>
+                            <NativeText
+                              modifiers={[
+                                font({ weight: 'semibold' }),
+                                foregroundStyle({ type: 'hierarchical', style: 'primary' }),
+                              ]}
+                            >{`@${member.block_member_name}`}</NativeText>
+                            <NativeText
+                              modifiers={[
+                                font({ textStyle: 'caption' }),
+                                foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
+                              ]}
+                            >{`用户 ID：${member.block_member_id}`}</NativeText>
+                          </VStack>
+                        </HStack>
+                      </Button>
+                      <Spacer />
+                      <Button
+                        label={deletingId === member.block_member_id ? '处理中…' : '解除'}
+                        modifiers={[disabled(deletingId !== null)]}
+                        onPress={() => confirmRemove(member)}
+                      />
+                    </HStack>
+                    <SwipeActions.Actions edge="trailing">
+                      <Button
+                        role="destructive"
+                        label="解除屏蔽"
+                        modifiers={[disabled(deletingId !== null)]}
+                        onPress={() => confirmRemove(member)}
+                      />
+                    </SwipeActions.Actions>
+                  </SwipeActions>
+                ))
+              ) : (
+                <NativeText
+                  modifiers={[foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}
+                >
+                  暂无屏蔽用户
+                </NativeText>
+              )}
+            </Section>
+          </Form>
+        </Host>
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
           <Text style={{ color: colors.textSecondary }}>当前账号：@{webSession?.username}</Text>

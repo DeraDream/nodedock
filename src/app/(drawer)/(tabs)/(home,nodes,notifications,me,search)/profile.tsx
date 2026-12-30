@@ -1,9 +1,10 @@
+import Ionicons from '@react-native-vector-icons/ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, Pressable } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { useCurrentMember } from '@/api';
@@ -15,6 +16,7 @@ import { USER_LISTS_SNAPSHOT_KEY_BUILDERS } from '@/components/UserListsSnapshot
 import { useDuoSplitLayout } from '@/hooks/useDuo';
 import { useIosHeaderInset } from '@/hooks/useIosHeaderInset';
 import { useAuth } from '@/store/AuthProvider';
+import { useAppTheme } from '@/theme/ThemeProvider';
 import { matchMemberForUsername } from '@/utils/memberProfilePolicy';
 import {
   PROFILE_COVER_PRESETS,
@@ -26,6 +28,7 @@ import { hydrateUserListsSnapshotIfNeeded } from '@/utils/userListsSnapshotCache
 /** 当前登录账号的个人主页（从「我的」顶部账号卡片 / 侧边栏「个人资料」进入） */
 export default function MyProfileScreen() {
   const { isAuthenticated, accountKey, hasWebSession, webSession } = useAuth();
+  const { colors } = useAppTheme();
   const queryClient = useQueryClient();
   const isFocused = useIsFocused();
   const { isSplitMode } = useDuoSplitLayout();
@@ -84,6 +87,20 @@ export default function MyProfileScreen() {
       <Stack.Screen
         options={{
           title: navTitleText,
+          ...(Platform.OS !== 'ios'
+            ? {
+                headerRight: () => (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="账号管理"
+                    onPress={() => router.push('/account-management')}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="settings-outline" size={22} color={colors.textPrimary} />
+                  </Pressable>
+                ),
+              }
+            : {}),
           ...(useImmersiveIosCover
             ? {
                 headerTransparent: true,
@@ -116,26 +133,11 @@ export default function MyProfileScreen() {
               按账号自动配色
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
-          <Stack.Toolbar.Menu icon="gearshape" accessibilityLabel="账号管理">
-            <Stack.Toolbar.MenuAction
-              icon="square.and.pencil"
-              onPress={() => router.push('/profile-edit')}
-            >
-              编辑资料
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction
-              icon="person.crop.circle.badge.minus"
-              onPress={() => router.push('/server-block-list')}
-            >
-              NodeSeek 屏蔽名单
-            </Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction
-              icon="lock.shield"
-              onPress={() => router.push('/account-security')}
-            >
-              账号安全
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
+          <Stack.Toolbar.Button
+            icon="gearshape"
+            accessibilityLabel="账号管理"
+            onPress={() => router.push('/account-management')}
+          />
         </Stack.Toolbar>
       ) : null}
       <MemberProfileSplit

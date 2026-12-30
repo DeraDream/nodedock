@@ -2,7 +2,7 @@ import Ionicons from '@react-native-vector-icons/ionicons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useCollapseProgress } from 'react-native-collapsible-tab';
 import Animated, {
   Extrapolation,
@@ -24,6 +24,7 @@ import { useUserTag } from '@/store/userTagsStore';
 import { typography, type AppColors } from '@/theme/tokens';
 import { formatDate } from '@/utils/format';
 import { memberLevelColors } from '@/theme/memberLevel';
+import { toPlainText } from '@/utils/topicSearch';
 import type { ProfileCoverPreset } from '@/utils/profileCoverTheme';
 
 import { AVATAR_SIZE, styles } from './styles';
@@ -47,6 +48,10 @@ export interface ProfileHeaderCardProps {
   isTogglingFollow: boolean;
   onToggleFollow: () => void;
   onMemberMore: () => void;
+  coin?: number;
+  badges?: string[];
+  readme?: string;
+  onOpenReadme: () => void;
 }
 
 export function ProfileHeaderCard({
@@ -66,7 +71,12 @@ export function ProfileHeaderCard({
   isTogglingFollow,
   onToggleFollow,
   onMemberMore,
+  coin,
+  badges,
+  readme,
+  onOpenReadme,
 }: ProfileHeaderCardProps) {
+  const { width } = useWindowDimensions();
   const selfBalanceRank = myBalance ? (myBalance.rank ?? myBalance.silver ?? 0) : 0;
   const rank = isSelf ? selfBalanceRank || (member?.rank ?? 0) : (member?.rank ?? 0);
   const level = memberLevelColors(rank, colors.isDark);
@@ -152,7 +162,6 @@ export function ProfileHeaderCard({
               {member?.username ?? username ?? (isLoadingMember ? '加载中...' : 'NodeSeek 用户')}
             </Text>
             {member?.isPro ? <ProBadge /> : null}
-            <RoleBadges badges={member?.badges} skipPro={Boolean(member?.isPro)} onCover />
             {rank > 0 ? (
               <View style={[styles.levelPill, level?.badge]}>
                 <Text style={styles.levelPillText} allowFontScaling={false}>
@@ -160,6 +169,11 @@ export function ProfileHeaderCard({
                 </Text>
               </View>
             ) : null}
+            <RoleBadges
+              badges={[...(member?.badges ?? []), ...(badges ?? [])]}
+              skipPro={Boolean(member?.isPro)}
+              onCover
+            />
             {!isSelf && userTag ? (
               <Pressable
                 hitSlop={6}
@@ -191,19 +205,27 @@ export function ProfileHeaderCard({
             </Text>
           ) : null}
 
-          {member?.id || member?.created ? (
+          {member?.id || member?.created || coin !== undefined ? (
             <View style={styles.metaRow}>
-              {member?.id ? (
-                <Text style={[typography.metadata, styles.metaText]} maxFontSizeMultiplier={1.35}>
-                  第 {member.id} 号会员
-                </Text>
-              ) : null}
-              {member?.created ? (
-                <Text style={[typography.metadata, styles.metaText]} maxFontSizeMultiplier={1.35}>
-                  {member?.id ? '· ' : ''}加入于 {formatDate(member.created)}
-                  {joinDaysLabel ? `（${joinDaysLabel}）` : ''}
-                </Text>
-              ) : null}
+              <Text
+                style={[typography.metadata, styles.metaText]}
+                maxFontSizeMultiplier={1.35}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {[
+                  member?.id ? `第 ${member.id} 号会员` : '',
+                  member?.created
+                    ? width < 430 && joinDaysLabel
+                      ? `加入 ${joinDaysLabel}`
+                      : `加入于 ${formatDate(member.created)}${joinDaysLabel ? `（${joinDaysLabel}）` : ''}`
+                    : '',
+                  coin !== undefined ? `🍗 ${coin}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
             </View>
           ) : null}
         </View>
@@ -292,6 +314,24 @@ export function ProfileHeaderCard({
         ) : null}
 
         {isSelf ? <AccountShortcuts colors={colors} balance={myBalance} onCover /> : null}
+        {readme?.trim() ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="查看个人介绍"
+            onPress={onOpenReadme}
+            style={({ pressed }) => [
+              styles.peerFrostedPill,
+              styles.readmeEntry,
+              { opacity: pressed ? 0.74 : 1 },
+            ]}
+          >
+            <Text style={[styles.peerPillLabel, { color: '#FFFFFF' }]}>个人介绍</Text>
+            <Text style={styles.readmePreview} numberOfLines={1}>
+              {toPlainText(readme)}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
+          </Pressable>
+        ) : null}
       </Animated.View>
     </View>
   );

@@ -121,6 +121,67 @@ export async function removeServerBlockedMember(memberId: number): Promise<void>
   }
 }
 
+export interface SignInHistoryEntry {
+  ip: string;
+  time: string;
+}
+
+export async function fetchSignInHistory(signal?: AbortSignal): Promise<SignInHistoryEntry[]> {
+  const raw = await requestNodeSeekJson<{
+    success?: boolean;
+    message?: string;
+    historyIp?: unknown;
+  }>('/api/account/signIn-history', { refererPath: '/setting', signal });
+  if (!raw || raw.success !== true || !Array.isArray(raw.historyIp)) {
+    throw new NodeSeekApiError(raw?.message || '读取登录记录失败', 200, 'API_ERROR');
+  }
+  if (
+    !raw.historyIp.every(
+      (item) => item && typeof item.ip === 'string' && typeof item.time === 'string',
+    )
+  ) {
+    throw new NodeSeekApiError('登录记录格式无法识别', 200, 'API_ERROR');
+  }
+  return [...raw.historyIp].sort((a, b) => {
+    const aTime = Date.parse(a.time);
+    const bTime = Date.parse(b.time);
+    return (Number.isFinite(bTime) ? bTime : 0) - (Number.isFinite(aTime) ? aTime : 0);
+  });
+}
+
+export async function fetchTwoFactorStatus(signal?: AbortSignal): Promise<boolean> {
+  const raw = await requestNodeSeekJson<{ success?: boolean; enabled?: unknown; message?: string }>(
+    '/api/account/otp-status',
+    { refererPath: '/setting', signal },
+  );
+  if (!raw || raw.success !== true || typeof raw.enabled !== 'boolean') {
+    throw new NodeSeekApiError(raw?.message || '读取双因素认证状态失败', 200, 'API_ERROR');
+  }
+  return raw.enabled;
+}
+
+/** 不自动重试：请求超时也可能已经改变服务端状态。 */
+export async function changeTwoFactor(
+  action: 'create' | 'remove',
+  password: string,
+): Promise<{ secret?: string; uri?: string }> {
+  const raw = await requestNodeSeekJson<{
+    success?: boolean;
+    message?: string;
+    secret?: string;
+    uri?: string;
+  }>('/api/account/otp', {
+    method: 'POST',
+    refererPath: '/setting',
+    body: { action, password },
+    timeoutMs: 15_000,
+  });
+  if (!raw || raw.success !== true) {
+    throw new NodeSeekApiError(raw?.message || '操作失败', 400, 'API_ERROR');
+  }
+  return { secret: raw.secret, uri: raw.uri };
+}
+
 // MARK: 投票
 
 export async function fetchVoteInfo(voteId: number, refererPath = '/'): Promise<VoteInfo> {

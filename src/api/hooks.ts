@@ -811,7 +811,7 @@ export function useMemberListCounts(uid?: number) {
   const { isHydrated, accountKey } = useAuth();
   return useQuery({
     queryKey: [...queryKeys.all, 'memberTopicCount', accountKey, uid ?? 0],
-    queryFn: () => fetchMemberProfileDetail(uid!, { summaryOnly: true }),
+    queryFn: () => fetchMemberProfileDetail(uid!),
     enabled: isHydrated && Number.isSafeInteger(uid) && (uid ?? 0) > 0,
     staleTime: 0,
     refetchOnMount: 'always',

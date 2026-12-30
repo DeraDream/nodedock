@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
 import { Tabs, type TabBarRenderProps } from 'react-native-collapsible-tab';
 import type { SharedValue } from 'react-native-reanimated';
@@ -28,6 +28,7 @@ import {
   MemberTopicsTab,
 } from '@/components/member-profile/MemberTabsLists';
 import { ProfileHeaderCard } from '@/components/member-profile/ProfileHeaderCard';
+import { MemberReadmeModal } from '@/components/member-profile/MemberReadmeModal';
 import { styles } from '@/components/member-profile/styles';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
@@ -74,6 +75,7 @@ export function MemberProfileContent({
   selectedTopicId = null,
 }: MemberProfileContentProps) {
   const { colors, viewMode } = useAppTheme();
+  const [readmeVisible, setReadmeVisible] = useState(false);
   const { accountKey, hasWebSession, webSession, isHydrated } = useAuth();
   const { preference: coverPreference } = useProfileCoverPreference(accountKey);
   const {
@@ -174,7 +176,7 @@ export function MemberProfileContent({
     Boolean(username || (isSelf && hasWebSession)) &&
     (!isHydrated ||
       (topicCountUid ? memberCounts.isPending || memberCounts.isFetching : isLoadingMember));
-  const counts = !isResolvingTopicCount && !memberCounts.isError ? memberCounts.data : undefined;
+  const counts = memberCounts.data;
   const totalTopics = counts?.nPost;
   const cover = useMemo(
     () =>
@@ -418,6 +420,10 @@ export function MemberProfileContent({
         isTogglingFollow={toggleFollowMutation.isPending}
         onToggleFollow={() => void handleToggleFollow()}
         onMemberMore={handleMemberMore}
+        coin={counts?.coin}
+        badges={counts?.badges}
+        readme={counts?.readme}
+        onOpenReadme={() => setReadmeVisible(true)}
       />
     ),
     [
@@ -437,6 +443,7 @@ export function MemberProfileContent({
       toggleFollowMutation.isPending,
       handleToggleFollow,
       handleMemberMore,
+      counts,
     ],
   );
 
@@ -447,144 +454,151 @@ export function MemberProfileContent({
     [isSelf],
   );
 
-  const topicsLabel = isSelf ? '我的主题' : '主题';
-  const repliesLabel = isSelf ? '我的回复' : '回复';
+  const topicsLabel = `${isSelf ? '我的主题' : '主题'}${counts?.nPost !== undefined ? ` ${counts.nPost}` : ''}`;
+  const repliesLabel = `${isSelf ? '我的回复' : '回复'}${counts?.nComment !== undefined ? ` ${counts.nComment}` : ''}`;
 
   return (
-    <Tabs.Container
-      lazy
-      minHeaderHeight={topHeaderInset}
-      renderHeader={renderHeader}
-      renderTabBar={renderTabBar}
-      headerBackgroundColor={cover.bottomColor}
-      headerContainerStyle={[styles.headerContainer, { backgroundColor: cover.bottomColor }]}
-      onTabChange={() => {
-        void Haptics.selectionAsync();
-        if (isSelf) {
-          scheduleTabBarScrollSync();
-        }
-      }}
-    >
-      <Tabs.Tab name="topics" label={topicsLabel}>
-        <MemberTopicsTab
-          colors={colors}
-          viewMode={viewMode}
-          bottomInset={insets.bottom}
-          topics={topics}
-          isOwnProfile={isOwnProfile}
-          isSelf={isSelf}
-          isBlocked={isBlocked}
-          targetUsername={targetUsername}
-          hasTopicsData={Boolean(topicsData)}
-          isLoadingMember={isLoadingMember}
-          isLoadingTopics={isLoadingTopics || isResolvingTopicCount}
-          isRefetchingTopics={isRefetchingTopics}
-          isFetchingMoreTopics={isFetchingMoreTopics}
-          isResolvingTopicCount={isResolvingTopicCount}
-          topicsNextPageError={topicsNextPageError}
-          hasMoreTopics={Boolean(hasMoreTopics)}
-          topicsError={topicsError}
-          refreshControl={topicsPullRefresh.refreshControl}
-          onRefetchTopics={() => void refetchTopics()}
-          onFetchMoreTopics={() => void fetchMoreTopics()}
-          selectedTopicId={selectedTopicId}
-          onUnblockUser={(name) => void unblockUser(name)}
-          onOpenTopic={handleOpenTopic}
-          onOpenNode={handleOpenNode}
-        />
-      </Tabs.Tab>
-
-      <Tabs.Tab name="replies" label={repliesLabel}>
-        <MemberRepliesTab
-          colors={colors}
-          viewMode={viewMode}
-          bottomInset={insets.bottom}
-          replies={replies}
-          repliesPrivate={repliesPrivate}
-          isOwnProfile={isOwnProfile}
-          isSelf={isSelf}
-          isBlocked={isBlocked}
-          targetUsername={targetUsername}
-          hasRepliesData={Boolean(repliesData)}
-          isLoadingMember={isLoadingMember}
-          isLoadingReplies={isLoadingReplies || isResolvingTopicCount}
-          isRefetchingReplies={isRefetchingReplies}
-          isFetchingMoreReplies={isFetchingMoreReplies}
-          isResolvingCounts={isResolvingTopicCount}
-          repliesNextPageError={repliesNextPageError}
-          hasMoreReplies={Boolean(hasMoreReplies)}
-          repliesError={repliesError}
-          refreshControl={repliesPullRefresh.refreshControl}
-          onRefetchReplies={() => void refetchReplies()}
-          onFetchMoreReplies={() => void fetchMoreReplies()}
-          selectedTopicId={selectedTopicId}
-          onUnblockUser={(name) => void unblockUser(name)}
-          onOpenReplyTopic={handleOpenReplyTopic}
-          onOpenTopicFromTop={(item) => handleOpenTopic(item.topicId, { floor: 0 })}
-        />
-      </Tabs.Tab>
-
-      {isSelf ? (
-        <Tabs.Tab name="favorite-topics" label="主题收藏">
-          <FavoriteTopicsTab
+    <>
+      <MemberReadmeModal
+        visible={readmeVisible}
+        readme={counts?.readme ?? ''}
+        onClose={() => setReadmeVisible(false)}
+      />
+      <Tabs.Container
+        lazy
+        minHeaderHeight={topHeaderInset}
+        renderHeader={renderHeader}
+        renderTabBar={renderTabBar}
+        headerBackgroundColor={cover.bottomColor}
+        headerContainerStyle={[styles.headerContainer, { backgroundColor: cover.bottomColor }]}
+        onTabChange={() => {
+          void Haptics.selectionAsync();
+          if (isSelf) {
+            scheduleTabBarScrollSync();
+          }
+        }}
+      >
+        <Tabs.Tab name="topics" label={topicsLabel}>
+          <MemberTopicsTab
             colors={colors}
             viewMode={viewMode}
             bottomInset={insets.bottom}
-            hasWebSession={hasWebSession}
-            favTopics={favTopics}
-            hasFavTopicsData={Boolean(favTopicsData)}
-            isLoadingFavTopics={isLoadingFavTopics || isResolvingTopicCount}
-            isRefetchingFavTopics={isRefetchingFavTopics}
-            isFetchingMoreFavTopics={isFetchingMoreFavTopics}
+            topics={topics}
+            isOwnProfile={isOwnProfile}
+            isSelf={isSelf}
+            isBlocked={isBlocked}
+            targetUsername={targetUsername}
+            hasTopicsData={Boolean(topicsData)}
+            isLoadingMember={isLoadingMember}
+            isLoadingTopics={isLoadingTopics || isResolvingTopicCount}
+            isRefetchingTopics={isRefetchingTopics}
+            isFetchingMoreTopics={isFetchingMoreTopics}
+            isResolvingTopicCount={isResolvingTopicCount}
+            topicsNextPageError={topicsNextPageError}
+            hasMoreTopics={Boolean(hasMoreTopics)}
+            topicsError={topicsError}
+            refreshControl={topicsPullRefresh.refreshControl}
+            onRefetchTopics={() => void refetchTopics()}
+            onFetchMoreTopics={() => void fetchMoreTopics()}
+            selectedTopicId={selectedTopicId}
+            onUnblockUser={(name) => void unblockUser(name)}
+            onOpenTopic={handleOpenTopic}
+            onOpenNode={handleOpenNode}
+          />
+        </Tabs.Tab>
+
+        <Tabs.Tab name="replies" label={repliesLabel}>
+          <MemberRepliesTab
+            colors={colors}
+            viewMode={viewMode}
+            bottomInset={insets.bottom}
+            replies={replies}
+            repliesPrivate={repliesPrivate}
+            isOwnProfile={isOwnProfile}
+            isSelf={isSelf}
+            isBlocked={isBlocked}
+            targetUsername={targetUsername}
+            hasRepliesData={Boolean(repliesData)}
+            isLoadingMember={isLoadingMember}
+            isLoadingReplies={isLoadingReplies || isResolvingTopicCount}
+            isRefetchingReplies={isRefetchingReplies}
+            isFetchingMoreReplies={isFetchingMoreReplies}
             isResolvingCounts={isResolvingTopicCount}
-            favTopicsNextPageError={favTopicsNextPageError}
-            hasMoreFavTopics={Boolean(hasMoreFavTopics)}
-            favTopicsError={favTopicsError}
-            refreshControl={favTopicsPullRefresh.refreshControl}
-            onRefetchFavTopics={() => void refetchFavTopics()}
-            onFetchMoreFavTopics={() => void fetchMoreFavTopics()}
+            repliesNextPageError={repliesNextPageError}
+            hasMoreReplies={Boolean(hasMoreReplies)}
+            repliesError={repliesError}
+            refreshControl={repliesPullRefresh.refreshControl}
+            onRefetchReplies={() => void refetchReplies()}
+            onFetchMoreReplies={() => void fetchMoreReplies()}
             selectedTopicId={selectedTopicId}
-            onOpenTopic={handleOpenTopic}
-            onOpenNode={handleOpenNode}
+            onUnblockUser={(name) => void unblockUser(name)}
+            onOpenReplyTopic={handleOpenReplyTopic}
+            onOpenTopicFromTop={(item) => handleOpenTopic(item.topicId, { floor: 0 })}
           />
         </Tabs.Tab>
-      ) : null}
 
-      {isSelf ? (
-        <Tabs.Tab name="favorite-nodes" label="节点收藏">
-          <FavoriteNodesTab
-            colors={colors}
-            bottomInset={insets.bottom}
-            hasWebSession={hasWebSession}
-            favNodes={favNodes}
-            hasFavNodesData={favNodesData !== undefined}
-            isLoadingFavNodes={isLoadingFavNodes}
-            isRefetchingFavNodes={isRefetchingFavNodes}
-            favNodesError={favNodesError}
-            refreshControl={favNodesPullRefresh.refreshControl}
-            onRefetchFavNodes={() => void refetchFavNodes()}
-            onOpenNode={handleOpenNode}
-          />
-        </Tabs.Tab>
-      ) : null}
+        {isSelf ? (
+          <Tabs.Tab name="favorite-topics" label="主题收藏">
+            <FavoriteTopicsTab
+              colors={colors}
+              viewMode={viewMode}
+              bottomInset={insets.bottom}
+              hasWebSession={hasWebSession}
+              favTopics={favTopics}
+              hasFavTopicsData={Boolean(favTopicsData)}
+              isLoadingFavTopics={isLoadingFavTopics || isResolvingTopicCount}
+              isRefetchingFavTopics={isRefetchingFavTopics}
+              isFetchingMoreFavTopics={isFetchingMoreFavTopics}
+              isResolvingCounts={isResolvingTopicCount}
+              favTopicsNextPageError={favTopicsNextPageError}
+              hasMoreFavTopics={Boolean(hasMoreFavTopics)}
+              favTopicsError={favTopicsError}
+              refreshControl={favTopicsPullRefresh.refreshControl}
+              onRefetchFavTopics={() => void refetchFavTopics()}
+              onFetchMoreFavTopics={() => void fetchMoreFavTopics()}
+              selectedTopicId={selectedTopicId}
+              onOpenTopic={handleOpenTopic}
+              onOpenNode={handleOpenNode}
+            />
+          </Tabs.Tab>
+        ) : null}
 
-      {isSelf ? (
-        <Tabs.Tab name="history" label="浏览历史">
-          <BrowsingHistoryTab
-            colors={colors}
-            viewMode={viewMode}
-            bottomInset={insets.bottom}
-            historyItems={historyItems}
-            selectedTopicId={selectedTopicId}
-            isHistoryLoaded={isHistoryLoaded}
-            onConfirmClearHistory={handleConfirmClearHistory}
-            onOpenTopic={handleOpenTopic}
-            onHistoryLongPress={handleHistoryLongPress}
-            onOpenNode={handleOpenNode}
-            onOpenMember={handleOpenMember}
-          />
-        </Tabs.Tab>
-      ) : null}
-    </Tabs.Container>
+        {isSelf ? (
+          <Tabs.Tab name="favorite-nodes" label="节点收藏">
+            <FavoriteNodesTab
+              colors={colors}
+              bottomInset={insets.bottom}
+              hasWebSession={hasWebSession}
+              favNodes={favNodes}
+              hasFavNodesData={favNodesData !== undefined}
+              isLoadingFavNodes={isLoadingFavNodes}
+              isRefetchingFavNodes={isRefetchingFavNodes}
+              favNodesError={favNodesError}
+              refreshControl={favNodesPullRefresh.refreshControl}
+              onRefetchFavNodes={() => void refetchFavNodes()}
+              onOpenNode={handleOpenNode}
+            />
+          </Tabs.Tab>
+        ) : null}
+
+        {isSelf ? (
+          <Tabs.Tab name="history" label="浏览历史">
+            <BrowsingHistoryTab
+              colors={colors}
+              viewMode={viewMode}
+              bottomInset={insets.bottom}
+              historyItems={historyItems}
+              selectedTopicId={selectedTopicId}
+              isHistoryLoaded={isHistoryLoaded}
+              onConfirmClearHistory={handleConfirmClearHistory}
+              onOpenTopic={handleOpenTopic}
+              onHistoryLongPress={handleHistoryLongPress}
+              onOpenNode={handleOpenNode}
+              onOpenMember={handleOpenMember}
+            />
+          </Tabs.Tab>
+        ) : null}
+      </Tabs.Container>
+    </>
   );
 }

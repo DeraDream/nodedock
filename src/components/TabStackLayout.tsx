@@ -62,6 +62,14 @@ export function TabStackLayout() {
         }}
       />
       <Stack.Screen
+        name="account-management"
+        options={{ title: '账号管理', headerBackButtonDisplayMode: 'minimal' }}
+      />
+      <Stack.Screen
+        name="two-factor"
+        options={{ title: '双因素认证', headerBackButtonDisplayMode: 'minimal' }}
+      />
+      <Stack.Screen
         name="account-security"
         options={{ title: '账号安全', headerBackButtonDisplayMode: 'minimal' }}
       />

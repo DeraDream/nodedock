@@ -135,6 +135,32 @@ describe('Issue #6: passive member level/join-days cache & account/getInfo parse
     expect(detail?.created).toBe(Math.floor(Date.parse('2024-06-01T08:00:00.000Z') / 1000));
   });
 
+  it('parses profile roles, readme and zero-valued counters', () => {
+    const detail = parseMemberProfileDetail({
+      success: true,
+      detail: {
+        member_id: 1541,
+        member_name: '可乐',
+        coin: 0,
+        nPost: 0,
+        nComment: 3480,
+        readme: '[链接](https://example.com)',
+        roles: [
+          { name: 'agency', display_text: '交易中介' },
+          { name: 'ai-service', display_text: 'AI 服务' },
+          { name: 'agency', display_text: '交易中介' },
+        ],
+      },
+    });
+    expect(detail).toMatchObject({
+      coin: 0,
+      nPost: 0,
+      nComment: 3480,
+      readme: '[链接](https://example.com)',
+      badges: ['交易中介', 'AI 服务'],
+    });
+  });
+
   it('formats trust summary (Lv.X · XXX天) and drops expired 7-day entries', () => {
     const nowMs = Date.parse('2026-12-24T00:00:00.000Z');
     const hundredDaysAgoSec = Math.floor((nowMs - 100 * 86_400_000) / 1000);
