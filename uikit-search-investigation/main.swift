@@ -22,7 +22,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
   var tabs: UITabBarController!
   var nav: UINavigationController!
   var search: UISearchController!
-  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition", "E_willShow", "F_willShow_async", "G_immediately_after_pop", "H_cancel_interactive"]
+  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition", "E_willShow", "F_willShow_async", "G_immediately_after_pop", "H_cancel_interactive", "I_nonanimated_pop"]
   var interaction: UIPercentDrivenInteractiveTransition?
   let animator = PopAnimator()
 
@@ -36,11 +36,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
   func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
     guard scenario >= 4, tabs != nil, tabs.isTabBarHidden,
           viewController === navigationController.viewControllers.first else { return }
-    if scenario == 4 || scenario == 7 {
+    if scenario == 4 || scenario == 7 || scenario == 8 {
       let coordinator = navigationController.transitionCoordinator ?? viewController.transitionCoordinator
       let from = coordinator?.viewController(forKey: .from)
       output("willShow coordinator=\(coordinator != nil) fromIsDetail=\(from != nil && from !== viewController) rootSearch=\(viewController.navigationItem.searchController != nil)")
-      tabs.setTabBarHidden(false, animated: true)
+      tabs.setTabBarHidden(false, animated: animated)
       let selectedTab = tabs.selectedTab
       coordinator?.animate(alongsideTransition: nil) { context in
         if context.isCancelled && self.tabs.selectedTab === selectedTab && navigationController.topViewController !== viewController {
@@ -107,7 +107,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
           self.snapshot("before-pop")
           if self.scenario == 2 { self.tabs.setTabBarHidden(false, animated: true) }
           if self.scenario == 7 { self.interaction = UIPercentDrivenInteractiveTransition() }
-          self.nav.popViewController(animated: true)
+          self.nav.popViewController(animated: self.scenario != 8)
           if self.scenario == 7 {
             self.interaction?.update(0.3)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.interaction?.cancel() }
