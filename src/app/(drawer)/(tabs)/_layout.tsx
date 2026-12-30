@@ -15,16 +15,13 @@ import {
 } from '@/services/backgroundNotifications';
 import { useAuth } from '@/store/AuthProvider';
 import { useDevicePrefs } from '@/store/devicePrefs';
-import {
-  shouldHideTabBarForExperiment,
-  useSearchNavigationExperimentMode,
-} from '@/store/searchNavigationExperiment';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { emitHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { notifyDrawerClosed } from '@/utils/drawerTransition';
 import { logger } from '@/utils/logger';
 import { emitSearchTabRetap } from '@/utils/searchTabRetapBus';
 import { scheduleTabBarScrollSync, SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
+import { shouldHideTabBarForRoute } from '@/utils/tabBarVisibility';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -51,7 +48,6 @@ export default function TabsLayout() {
   const { data: myBalance } = useMyBalance();
   const segments: string[] = useSegments();
   const [isTabBarHidden, setIsTabBarHidden] = useState(false);
-  const searchExperimentMode = useSearchNavigationExperimentMode();
 
   const isOnHomeRoot =
     segments[1] === '(tabs)' &&
@@ -78,7 +74,7 @@ export default function TabsLayout() {
   }, [unreadCount]);
 
   if (segments[1] === '(tabs)') {
-    const shouldHide = shouldHideTabBarForExperiment(segments, searchExperimentMode);
+    const shouldHide = shouldHideTabBarForRoute(segments[3]);
     if (shouldHide !== isTabBarHidden) {
       setIsTabBarHidden(shouldHide);
     }
@@ -89,14 +85,9 @@ export default function TabsLayout() {
   const isSearchTab = isTabsActive && segments[2] === '(search)';
   useEffect(() => {
     if (Platform.OS === 'ios' && isSearchTab) {
-      logger.info(
-        'Search event: tabbar',
-        `mode=${searchExperimentMode}`,
-        `hidden=${isTabBarHidden}`,
-        `root=${isOnSearchRoot}`,
-      );
+      logger.info('Search event: tabbar', `hidden=${isTabBarHidden}`, `root=${isOnSearchRoot}`);
     }
-  }, [isOnSearchRoot, isSearchTab, isTabBarHidden, searchExperimentMode]);
+  }, [isOnSearchRoot, isSearchTab, isTabBarHidden]);
   useEffect(() => {
     if (!isTabsActive || isTabBarHidden || !autoMinimizeTabBar) return;
     scheduleTabBarScrollSync({ force: true });
