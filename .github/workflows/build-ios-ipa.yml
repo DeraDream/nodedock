@@ -1,64 +1,16 @@
-name: Build unsigned iOS IPA
+name: UIKit search investigation
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  build:
+  inspect:
     runs-on: [self-hosted, macOS, ARM64, mac-mini]
-    timeout-minutes: 120
-    env:
-      CI: '1'
-      EXPO_PRODUCTION_BUILD: '1'
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Prepare project
-        run: |
-          echo '/opt/homebrew/bin' >> "$GITHUB_PATH"
-          npm install --prefix "$RUNNER_TEMP/nodedock-tools" pnpm@10
-          export PATH="$RUNNER_TEMP/nodedock-tools/node_modules/.bin:$PATH"
-          echo "$RUNNER_TEMP/nodedock-tools/node_modules/.bin" >> "$GITHUB_PATH"
-          pnpm install --frozen-lockfile
-      - name: Check types, lint, formatting and tests
-        run: |
-          pnpm run check
-          python3 -m unittest discover -s scripts -p 'test_*.py'
-      - name: Generate iOS workspace
+      - name: Inspect simulator environment
         run: |
           xcodebuild -version
-          pnpm exec expo prebuild --platform ios --no-install
-          cd ios && pod install
-      - name: Build and package for a physical device
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/nodedock-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -p "$out/Payload"
-          xcodebuild -quiet -workspace ios/NodeDock.xcworkspace -scheme NodeDock \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$out/build" CODE_SIGNING_ALLOWED=NO build
-          app="$out/build/Build/Products/Release-iphoneos/NodeDock.app"
-          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")
-          test "$version" = "$(node -p "require('./app.json').expo.version")"
-          face_id_usage=$(/usr/libexec/PlistBuddy -c 'Print NSFaceIDUsageDescription' "$app/Info.plist")
-          test -n "$face_id_usage"
-          xcodebuild -workspace ios/NodeDock.xcworkspace -scheme NodeDock \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$out/build" CODE_SIGNING_ALLOWED=NO \
-            -showBuildSettings -json > "$out/build-settings.json"
-          ditto "$app" "$out/Payload/NodeDock.app"
-          python3 scripts/ios_entitlements.py export "$out/build-settings.json" \
-            "$out/Payload/NodeDock.app/SayoSign-entitlements.plist" --app-config app.json
-          ipa="$GITHUB_WORKSPACE/NodeDock-$version-unsigned.ipa"
-          (cd "$out" && /usr/bin/zip -qry "$ipa" Payload)
-          python3 scripts/ios_entitlements.py verify "$out/build-settings.json" "$ipa" --app-config app.json
-          rm -rf "$out"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NodeDock-iOS-unsigned
-          path: NodeDock-*-unsigned.ipa
-          if-no-files-found: error
+          xcodebuild -showsdks
+          xcrun simctl list devices available
+          xcrun simctl list runtimes
