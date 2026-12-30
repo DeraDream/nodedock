@@ -255,6 +255,17 @@ describe('Issue #6: local custom user tags & notes store', () => {
   });
 });
 
+describe('member space fallback parsing', () => {
+  it('keeps the resolved UID for a numeric username when the page has a generic title', () => {
+    const html =
+      '<html><head><title>NodeSeek-用户空间</title></head><body class="nsk-body"><a href="/space/999">other</a></body></html>';
+    const parsed = parseNodeSeekMemberFromSpaceHtml(html, '114514', 702);
+    expect(parsed?.id).toBe(702);
+    expect(parsed?.username).toBe('114514');
+    expect(parsed?.avatar).toContain('/avatar/702.png');
+  });
+});
+
 describe('Non-role topic status badge filtering (只读 / 锁定)', () => {
   it('ignores topic-level 只读 nsk-badge on home HTML when parsing current member profile', () => {
     expect(resolveAuthorBadgeVisual('只读')).toBeNull();

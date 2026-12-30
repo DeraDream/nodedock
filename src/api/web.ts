@@ -1178,7 +1178,11 @@ export const web = {
       if (isSelf) {
         try {
           const html = await requestWeb('/', { refererPath: '/' });
-          const parsed = parseNodeSeekMemberFromSpaceHtml(html, session.username);
+          const parsed = parseNodeSeekMemberFromSpaceHtml(
+            html,
+            session.username,
+            session.uid ?? undefined,
+          );
           if (parsed) {
             if (parsed.id) rememberMemberUid(parsed.username, parsed.id);
             return await enrichMemberFromAccountInfo(parsed, session.uid ?? uid ?? undefined);
@@ -1208,9 +1212,9 @@ export const web = {
       if (uid) {
         try {
           const html = await requestWeb(`/space/${uid}`, { refererPath: '/' });
-          const parsed = parseNodeSeekMemberFromSpaceHtml(html, usernameOrUid);
-          if (parsed) {
-            rememberMemberUid(parsed.username, parsed.id || uid);
+          const parsed = parseNodeSeekMemberFromSpaceHtml(html, usernameOrUid, uid);
+          if (parsed && (!parsed.id || parsed.id === uid)) {
+            rememberMemberUid(parsed.username, uid);
             return await enrichMemberFromAccountInfo(
               {
                 ...parsed,

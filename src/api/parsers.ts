@@ -1593,6 +1593,7 @@ export function parseTopicRepliesHtml(html: string, page = 1): PaginatedResult<R
 export function parseNodeSeekMemberFromSpaceHtml(
   html: string,
   usernameOrUid: string,
+  knownUid?: number,
 ): Member | null {
   const tempRoot = parseNodeSeekTempScript(html);
 
@@ -1664,10 +1665,8 @@ export function parseNodeSeekMemberFromSpaceHtml(
   }
 
   const uidMatch =
-    (/^\d+$/.test(usernameOrUid) ? [usernameOrUid, usernameOrUid] : null) ??
-    html.match(/href=["']\/space\/(\d+)["']/i) ??
-    html.match(/\/avatar\/(\d+)\.png/i);
-  const uid = uidMatch ? Number(uidMatch[1]) : 0;
+    html.match(/href=["']\/space\/(\d+)["']/i) ?? html.match(/\/avatar\/(\d+)\.png/i);
+  const uid = knownUid || (uidMatch ? Number(uidMatch[1]) : 0);
 
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
   const rawTitle = stripHtml(titleMatch?.[1])
@@ -1675,7 +1674,8 @@ export function parseNodeSeekMemberFromSpaceHtml(
     .replace(/的个人空间|的主页/g, '')
     .trim();
 
-  const resolvedName = rawTitle && rawTitle !== 'NodeSeek' ? rawTitle : usernameOrUid;
+  const resolvedName =
+    rawTitle && !/^NodeSeek(?:[-|–]\s*用户空间)?$/i.test(rawTitle) ? rawTitle : usernameOrUid;
 
   if (!uid && resolvedName === usernameOrUid && !html.includes('nsk-body')) {
     return null;
