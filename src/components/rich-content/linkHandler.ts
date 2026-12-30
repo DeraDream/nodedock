@@ -79,6 +79,18 @@ function tryOpenNodeSeekPath(
     return true;
   }
 
+  // Management records use a hash-based page number, e.g. /ruling#/p-2.
+  if (/^\/ruling\/?$/i.test(pathname)) {
+    const match = /^#\/p-(\d+)\/?$/i.exec(hash);
+    const page = match ? Number(match[1]) : 1;
+    if (!Number.isSafeInteger(page) || page < 1 || page > 100) {
+      toastError('管理记录仅支持第 1 至 100 页');
+      return true;
+    }
+    router.push({ pathname: '/rulings', params: { page: String(page) } });
+    return true;
+  }
+
   // NodeSeek category route: /categories/tech (plus legacy /go/tech)
   const nodeMatch = pathname.match(/^\/(?:categories|go)\/([^/?#]+)(?:\/|$)/i);
   if (nodeMatch) {

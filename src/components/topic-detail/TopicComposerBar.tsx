@@ -34,7 +34,7 @@ import Animated, {
 
 import { ENABLE_IMAGE_UPLOAD, type Reply } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
-
+import { DiagonalArrowsIcon } from '@/components/DiagonalArrowsIcon';
 import {
   NODESEEK_STICKER_PANEL_BODY_HEIGHT,
   NodeSeekStickerPanel,
@@ -673,59 +673,65 @@ export function TopicComposerBar({
 
   const expandedComposerContent = (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="展开回复编辑器"
-        disabled={isUploadingImage || isSubmittingReply}
-        onPress={() => {
-          const session = startReplyEditorSession({
-            mode: 'reply',
-            text: draftState.text,
-            keyboardVisible: Keyboard.isVisible(),
-            onChange: updateDraftText,
-            onSubmit: (text) => onSubmitReply(text.trim()),
-            onReturn: (snapshot) => {
-              pendingEditorFocusRef.current = snapshot.keyboardVisible;
-              setNativePageOpen(false);
-            },
-            onClose: (snapshot, discard) => {
-              pendingEditorFocusRef.current = false;
-              setNativePageOpen(false);
-              if (discard) {
-                setDraftState(EMPTY_DRAFT_STATE);
-                void clearReplyDraft(accountKey, topicId);
-              } else {
-                updateDraftText(snapshot.text);
-                void saveReplyDraft(accountKey, topicId, snapshot.text);
-              }
-              collapseComposer();
-            },
-          });
-          if (!session) return;
-          setStickerPanelOpen(false);
-          setNativePageOpen(true);
-          Keyboard.dismiss();
-          router.push({ pathname: '/reply-editor', params: { id: String(session.id) } });
-        }}
-        style={{ alignSelf: 'flex-end', padding: 8 }}
-      >
-        <Ionicons name="expand-outline" size={19} color={colors.textSecondary} />
-      </Pressable>
-      <TextInput
-        ref={inputRef}
-        onChangeText={handleInputChangeText}
-        onFocus={() => setStickerPanelOpen(false)}
-        onSelectionChange={(e) => {
-          replySelectionRef.current = e.nativeEvent.selection;
-        }}
-        placeholder="添加回复..."
-        placeholderTextColor={colors.textTertiary}
-        multiline
-        maxLength={4000}
-        style={[styles.composerCardInput, { color: colors.textPrimary }]}
-      >
-        {highlightedChildren}
-      </TextInput>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+        <TextInput
+          ref={inputRef}
+          onChangeText={handleInputChangeText}
+          onFocus={() => setStickerPanelOpen(false)}
+          onSelectionChange={(e) => {
+            replySelectionRef.current = e.nativeEvent.selection;
+          }}
+          placeholder="添加回复..."
+          placeholderTextColor={colors.textTertiary}
+          multiline
+          maxLength={4000}
+          style={[
+            styles.composerCardInput,
+            { color: colors.textPrimary, width: undefined, flex: 1, minWidth: 0 },
+          ]}
+        >
+          {highlightedChildren}
+        </TextInput>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="展开回复编辑器"
+          disabled={isUploadingImage || isSubmittingReply}
+          onPress={() => {
+            const session = startReplyEditorSession({
+              mode: 'reply',
+              text: draftState.text,
+              keyboardVisible: Keyboard.isVisible(),
+              onChange: updateDraftText,
+              onSubmit: (text) => onSubmitReply(text.trim()),
+              onReturn: (snapshot) => {
+                pendingEditorFocusRef.current = snapshot.keyboardVisible;
+                setNativePageOpen(false);
+              },
+              onClose: (snapshot, discard) => {
+                pendingEditorFocusRef.current = false;
+                setNativePageOpen(false);
+                if (discard) {
+                  setDraftState(EMPTY_DRAFT_STATE);
+                  void clearReplyDraft(accountKey, topicId);
+                } else {
+                  updateDraftText(snapshot.text);
+                  void saveReplyDraft(accountKey, topicId, snapshot.text);
+                }
+                collapseComposer();
+              },
+            });
+            if (!session) return;
+            setStickerPanelOpen(false);
+            setNativePageOpen(true);
+            Keyboard.dismiss();
+            router.push({ pathname: '/reply-editor', params: { id: String(session.id) } });
+          }}
+          hitSlop={4}
+          style={{ width: 34, height: 34, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <DiagonalArrowsIcon direction="out" color={colors.textSecondary} />
+        </Pressable>
+      </View>
       <View style={styles.composerToolbar}>
         <View style={styles.composerToolbarLeft}>
           <Pressable

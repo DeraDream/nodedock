@@ -10,6 +10,7 @@ import {
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, Keyboard, Platform, Pressable, TextInput } from 'react-native';
 
+import { DiagonalArrowsIcon } from '@/components/DiagonalArrowsIcon';
 import { NativeReplyEditorBody } from '@/components/NativeReplyEditorBody';
 import { SafeScreen } from '@/components/SafeScreen';
 import { getReplyEditorSession } from '@/store/replyEditorSession';
@@ -177,9 +178,9 @@ export default function ReplyEditorScreen() {
                       onPress={minimize}
                       disabled={uploading}
                       accessibilityLabel="切换悬浮回复框"
-                      style={{ padding: 8 }}
+                      style={{ padding: 8, borderRadius: 20, backgroundColor: colors.surface2 }}
                     >
-                      <Ionicons name="contract-outline" size={21} color={colors.textSecondary} />
+                      <DiagonalArrowsIcon direction="in" color={colors.textSecondary} size={21} />
                     </Pressable>
                     <Pressable onPress={submit} disabled={!canSubmit} accessibilityLabel={label}>
                       <Ionicons
@@ -208,7 +209,7 @@ export default function ReplyEditorScreen() {
           </Stack.Toolbar>
           <Stack.Toolbar placement="right">
             <Stack.Toolbar.Button
-              icon="arrow.down.right.and.arrow.up.left"
+              icon="arrow.down.left.and.arrow.up.right"
               accessibilityLabel="切换悬浮回复框"
               disabled={uploading}
               onPress={minimize}

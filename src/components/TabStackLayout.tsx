@@ -12,6 +12,7 @@ export function TabStackLayout() {
     <Stack
       screenOptions={{
         headerShadowVisible: false,
+        headerBackButtonDisplayMode: 'minimal',
         headerStyle: { backgroundColor: colors.tabBarBg },
         headerTintColor: colors.textPrimary,
         headerTitleStyle: { color: colors.textPrimary },
@@ -57,6 +58,21 @@ export function TabStackLayout() {
         name="profile"
         options={{
           title: '个人主页',
+          headerBackButtonDisplayMode: 'minimal',
+        }}
+      />
+      <Stack.Screen
+        name="account-security"
+        options={{ title: '账号安全', headerBackButtonDisplayMode: 'minimal' }}
+      />
+      <Stack.Screen
+        name="server-block-list"
+        options={{ title: 'NodeSeek 屏蔽名单', headerBackButtonDisplayMode: 'minimal' }}
+      />
+      <Stack.Screen
+        name="rulings"
+        options={{
+          title: '管理记录',
           headerBackButtonDisplayMode: 'minimal',
         }}
       />

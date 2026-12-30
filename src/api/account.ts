@@ -76,6 +76,51 @@ export function memberAvatarUrl(uid: number): string {
   return `${DEFAULT_API_HOST}/avatar/${uid}.png`;
 }
 
+export interface ServerBlockedMember {
+  block_member_id: number;
+  block_member_name: string;
+}
+
+/** 获取当前登录账号在 NodeSeek 上的屏蔽名单。 */
+export async function fetchServerBlockList(signal?: AbortSignal): Promise<ServerBlockedMember[]> {
+  const raw = await requestNodeSeekJson<{
+    success?: boolean;
+    message?: string;
+    data?: unknown;
+  }>('/api/block-list/list', { refererPath: '/setting', signal });
+  if (!raw || raw.success !== true || !Array.isArray(raw.data)) {
+    throw new NodeSeekApiError(raw?.message || '读取屏蔽名单失败', 200, 'API_ERROR');
+  }
+  return raw.data.filter(
+    (item): item is ServerBlockedMember =>
+      item != null &&
+      typeof item.block_member_id === 'number' &&
+      typeof item.block_member_name === 'string',
+  );
+}
+
+export async function addServerBlockedMember(username: string): Promise<void> {
+  const result = await postAction<SuccessJson>('/api/block-list/add', '/setting', {
+    block_member_name: username,
+  });
+  if (result.success !== true) {
+    throw new NodeSeekApiError(
+      result.message || result.msg || '添加屏蔽用户失败',
+      200,
+      'API_ERROR',
+    );
+  }
+}
+
+export async function removeServerBlockedMember(memberId: number): Promise<void> {
+  const result = await postAction<SuccessJson>('/api/block-list/del', '/setting', {
+    block_member_id: memberId,
+  });
+  if (result.success !== true) {
+    throw new NodeSeekApiError(result.message || result.msg || '解除屏蔽失败', 200, 'API_ERROR');
+  }
+}
+
 // MARK: 投票
 
 export async function fetchVoteInfo(voteId: number, refererPath = '/'): Promise<VoteInfo> {

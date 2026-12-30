@@ -1,22 +1,21 @@
-import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
+import * as Haptics from 'expo-haptics';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
 import { Base64EncodeModal } from '@/components/Base64EncodeModal';
 import { LinkInsertModal } from '@/components/LinkInsertModal';
+import { LiquidGlassTabBar } from '@/components/LiquidGlassTabBar';
 import { MarkdownToolbar, type MarkdownFormatAction } from '@/components/MarkdownToolbar';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { RichContent } from '@/components/RichContent';
@@ -31,6 +30,9 @@ import {
 } from '@/utils/markdownEditorActions';
 import { insertNodeSeekStickerToken } from '@/utils/nodeseekStickers';
 
+const TAB_NAMES = ['edit', 'preview'];
+const TAB_LABELS = { edit: '编辑', preview: '预览' };
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
@@ -40,12 +42,9 @@ interface Props {
 
 /** Editor content hosted inside the same native navigation modal as create-topic. */
 export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingChange }: Props) {
-  const { colors, accentColor } = useAppTheme();
-  const useLiquidGlass = Platform.OS === 'ios' && isLiquidGlassAvailable();
-  const tabPosition = useSharedValue(0);
-  const tabPillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: tabPosition.value * 72 }],
-  }));
+  const { colors } = useAppTheme();
+  const tabIndex = useSharedValue(0);
+  const focusedTab = useSharedValue('edit');
   const insets = useSafeAreaInsets();
   const selectionRef = useRef<EditorSelection | null>(null);
   const valueRef = useRef(value);
@@ -128,70 +127,25 @@ export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingCh
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 92 : 0}
       >
-        <View style={styles.header}>
-          <View
-            accessibilityRole="tablist"
-            style={[
-              styles.tabs,
-              {
-                backgroundColor: colors.isDark
-                  ? 'rgba(255,255,255,0.065)'
-                  : 'rgba(118,118,128,0.105)',
-              },
-            ]}
-          >
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                styles.tabPill,
-                !useLiquidGlass && {
-                  backgroundColor: colors.isDark ? 'rgba(99,99,104,0.78)' : '#fff',
-                },
-                tabPillStyle,
-              ]}
-            >
-              {useLiquidGlass ? (
-                <GlassView
-                  glassEffectStyle="regular"
-                  colorScheme={colors.isDark ? 'dark' : 'light'}
-                  style={StyleSheet.absoluteFill}
-                />
-              ) : null}
-            </Animated.View>
-            {([false, true] as const).map((isPreview) => (
-              <Pressable
-                key={String(isPreview)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: preview === isPreview }}
-                onPress={() => {
-                  setPreview(isPreview);
-                  tabPosition.set(
-                    withSpring(isPreview ? 1 : 0, { damping: 24, stiffness: 280, mass: 0.82 }),
-                  );
-                  if (isPreview) {
-                    Keyboard.dismiss();
-                    setStickers(false);
-                  }
-                }}
-                style={styles.tab}
-              >
-                <Text
-                  style={{
-                    color:
-                      preview === isPreview
-                        ? accentColor === 'default'
-                          ? colors.textPrimary
-                          : colors.brand
-                        : colors.textSecondary,
-                    fontWeight: preview === isPreview ? '700' : '400',
-                  }}
-                >
-                  {isPreview ? '预览' : '编辑'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
+        <LiquidGlassTabBar
+          tabNames={TAB_NAMES}
+          tabLabels={TAB_LABELS}
+          focusedTab={focusedTab}
+          indexDecimal={tabIndex}
+          activeIndex={preview ? 1 : 0}
+          onTabPress={(name) => {
+            const nextPreview = name === 'preview';
+            if (nextPreview === preview) return;
+            void Haptics.selectionAsync();
+            setPreview(nextPreview);
+            focusedTab.set(name);
+            tabIndex.set(nextPreview ? 1 : 0);
+            if (nextPreview) {
+              Keyboard.dismiss();
+              setStickers(false);
+            }
+          }}
+        />
         {preview ? (
           <ScrollView
             style={styles.body}
@@ -259,24 +213,6 @@ export function NativeReplyEditorBody({ value, onChange, inputRef, onUploadingCh
 
 const styles = StyleSheet.create({
   sheet: { flex: 1 },
-  header: {
-    minHeight: 44,
-    paddingHorizontal: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabs: { flexDirection: 'row', borderRadius: 16, padding: 3, overflow: 'hidden' },
-  tabPill: {
-    position: 'absolute',
-    left: 3,
-    top: 3,
-    bottom: 3,
-    width: 72,
-    borderRadius: 13,
-    overflow: 'hidden',
-  },
-  tab: { width: 72, paddingVertical: 5, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1 },
   input: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 16, fontSize: 16 },
   preview: { padding: 16 },

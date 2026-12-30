@@ -5,6 +5,7 @@ interface TabBarScrollSyncNativeModule {
   syncActiveScrollView(): void;
   searchDiameter?(): Promise<number>;
   forceSyncActiveScrollView?(): void;
+  activateCurrentSearch?(focus: boolean): void;
 }
 
 const nativeModule =
@@ -17,6 +18,14 @@ export async function readSearchDiameter(): Promise<number> {
     return (await nativeModule?.searchDiameter?.()) ?? 0;
   } catch {
     return 0;
+  }
+}
+
+export function activateCurrentSearch(options?: { focus?: boolean }): void {
+  try {
+    nativeModule?.activateCurrentSearch?.(options?.focus ?? false);
+  } catch {
+    // The module can be unavailable in an older installed binary.
   }
 }
 

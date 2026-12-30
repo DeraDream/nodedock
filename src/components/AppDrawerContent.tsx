@@ -294,6 +294,11 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
             onPress={() => closeAndRun(() => router.navigate('/nodes'))}
           />
           <QingboMenuRow
+            icon="shield-checkmark-outline"
+            title="管理记录"
+            onPress={() => closeAndRun(() => router.push('/rulings'))}
+          />
+          <QingboMenuRow
             icon="time-outline"
             title="浏览历史"
             pending={pendingDestination === 'history'}

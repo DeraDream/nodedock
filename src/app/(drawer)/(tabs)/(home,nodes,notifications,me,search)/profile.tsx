@@ -116,11 +116,26 @@ export default function MyProfileScreen() {
               按账号自动配色
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
-          <Stack.Toolbar.Button
-            icon="square.and.pencil"
-            accessibilityLabel="编辑资料"
-            onPress={() => router.push('/profile-edit')}
-          />
+          <Stack.Toolbar.Menu icon="gearshape" accessibilityLabel="账号管理">
+            <Stack.Toolbar.MenuAction
+              icon="square.and.pencil"
+              onPress={() => router.push('/profile-edit')}
+            >
+              编辑资料
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="person.crop.circle.badge.minus"
+              onPress={() => router.push('/server-block-list')}
+            >
+              NodeSeek 屏蔽名单
+            </Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction
+              icon="lock.shield"
+              onPress={() => router.push('/account-security')}
+            >
+              账号安全
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       ) : null}
       <MemberProfileSplit

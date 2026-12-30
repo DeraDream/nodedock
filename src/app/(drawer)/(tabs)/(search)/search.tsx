@@ -55,6 +55,11 @@ import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils
 import { formatCount } from '@/utils/format';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
+import {
+  restoreNativeSearch,
+  shouldRestoreSearchOnReturn,
+  subscribeSearchTabRetap,
+} from '@/utils/searchTabRetapBus';
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
@@ -96,6 +101,9 @@ export default function SearchScreen({
   const searchBarInteracted = useRef(false);
   const [inputText, setInputText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
+  const submittedQueryRef = useRef('');
+  const searchHasFocusedRef = useRef(false);
+  const searchWasAwayRef = useRef(false);
   const [scope, setScope] = useState<SearchScope>('sumup');
   const [history, setHistory] = useState<string[]>([]);
   const [visibleNodeCount, setVisibleNodeCount] = useState(NODES_PAGE_SIZE);
@@ -194,6 +202,37 @@ export default function SearchScreen({
     },
     [accountKey],
   );
+
+  useEffect(() => {
+    submittedQueryRef.current = submittedQuery;
+  }, [submittedQuery]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || selectionSearch) return;
+    if (!isFocused) {
+      if (searchHasFocusedRef.current) searchWasAwayRef.current = true;
+      return;
+    }
+    const shouldRestore = shouldRestoreSearchOnReturn(
+      searchHasFocusedRef.current,
+      searchWasAwayRef.current,
+      submittedQueryRef.current,
+    );
+    searchHasFocusedRef.current = true;
+    searchWasAwayRef.current = false;
+    if (!shouldRestore) return;
+    // Native-stack pop and the tab bar can finish at different times. Native code
+    // checks the selected tab and stack depth before applying each attempt.
+    const timers = [0, 200, 500, 800].map((delay) =>
+      setTimeout(() => restoreNativeSearch(), delay),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [isFocused, selectionSearch]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !isFocused || selectionSearch) return;
+    return subscribeSearchTabRetap(() => restoreNativeSearch(true));
+  }, [isFocused, selectionSearch]);
 
   const sortMode: SearchSortMode = scope === 'created' ? 'created' : 'sumup';
   const activeQuery = inputText.trim() ? submittedQuery.trim() : '';

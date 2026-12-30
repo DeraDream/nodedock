@@ -18,6 +18,7 @@ import { useDevicePrefs } from '@/store/devicePrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { emitHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { notifyDrawerClosed } from '@/utils/drawerTransition';
+import { emitSearchTabRetap } from '@/utils/searchTabRetapBus';
 import { scheduleTabBarScrollSync, SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 
 const TOP_LEVEL_TAB_SEGMENTS = new Set(['index', 'nodes', 'notifications', 'me', 'search']);
@@ -54,6 +55,10 @@ export default function TabsLayout() {
     (!segments[3] || segments[3] === 'index');
   const isOnHomeRootRef = useRef(isOnHomeRoot);
   isOnHomeRootRef.current = isOnHomeRoot;
+  const isOnSearchRoot =
+    segments[1] === '(tabs)' &&
+    segments[2] === '(search)' &&
+    (!segments[3] || segments[3] === 'search' || segments[3] === 'index');
 
   const unreadCount = isAuthenticated ? (myBalance?.unreadNotifications ?? 0) : 0;
   const unreadBadge =
@@ -194,7 +199,16 @@ export default function TabsLayout() {
           />
         </NativeTabs.Trigger>
 
-        <NativeTabs.Trigger name="(search)" role="search" contentStyle={contentStyle}>
+        <NativeTabs.Trigger
+          name="(search)"
+          role="search"
+          contentStyle={contentStyle}
+          listeners={{
+            tabPress: () => {
+              if (isOnSearchRoot) emitSearchTabRetap();
+            },
+          }}
+        >
           <NativeTabs.Trigger.Label>搜索</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon
             renderingMode="template"

@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ENABLE_IMAGE_UPLOAD } from '@/api';
 import { startReplyEditorSession, type ReplyEditorSession } from '@/store/replyEditorSession';
+import { DiagonalArrowsIcon } from '@/components/DiagonalArrowsIcon';
 import { NodeSeekStickerPanel } from '@/components/NodeSeekStickerPanel';
 import { useNodeImageUpload } from '@/hooks/useNodeImageUpload';
 import { useAppTheme } from '@/theme/ThemeProvider';
@@ -242,31 +243,41 @@ export function EditContentModal({ target, submitting, onClose, onSubmit }: Edit
                 style={StyleSheet.absoluteFill}
               />
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="展开回复编辑器"
-              disabled={isUploading || submitting}
-              onPress={openPage}
-              style={{ alignSelf: 'flex-end', padding: 6 }}
-            >
-              <Ionicons name="expand-outline" size={19} color={colors.textSecondary} />
-            </Pressable>
-            <TextInput
-              ref={bodyInputRef}
-              value={draftContent}
-              onChangeText={setDraftContent}
-              onSelectionChange={(event) => {
-                bodySelectionRef.current = event.nativeEvent.selection;
-              }}
-              multiline
-              editable={!submitting}
-              placeholder="修改你的回复内容..."
-              placeholderTextColor={colors.textTertiary}
-              style={[
-                typography.body,
-                { color: colors.textPrimary, minHeight: 38, maxHeight: 128, paddingHorizontal: 6 },
-              ]}
-            />
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+              <TextInput
+                ref={bodyInputRef}
+                value={draftContent}
+                onChangeText={setDraftContent}
+                onSelectionChange={(event) => {
+                  bodySelectionRef.current = event.nativeEvent.selection;
+                }}
+                multiline
+                editable={!submitting}
+                placeholder="修改你的回复内容..."
+                placeholderTextColor={colors.textTertiary}
+                style={[
+                  typography.body,
+                  {
+                    color: colors.textPrimary,
+                    minHeight: 38,
+                    maxHeight: 128,
+                    paddingHorizontal: 6,
+                    flex: 1,
+                    minWidth: 0,
+                  },
+                ]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="展开回复编辑器"
+                disabled={isUploading || submitting}
+                onPress={openPage}
+                hitSlop={4}
+                style={{ width: 34, height: 34, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <DiagonalArrowsIcon direction="out" color={colors.textSecondary} />
+              </Pressable>
+            </View>
             <View
               style={{
                 flexDirection: 'row',

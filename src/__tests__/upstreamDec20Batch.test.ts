@@ -328,6 +328,19 @@ describe('moderationSnapshot, tabBarScrollSync & typography cache', () => {
     }
   });
 
+  it('opens management-record links at the specified page', () => {
+    const pushSpy = jest.spyOn(router, 'push').mockImplementation(() => {});
+    try {
+      openRichContentLink('https://www.nodeseek.com/ruling#/p-2');
+      expect(pushSpy).toHaveBeenCalledWith({ pathname: '/rulings', params: { page: '2' } });
+      pushSpy.mockClear();
+      openRichContentLink('/ruling#/p-101');
+      expect(pushSpy).not.toHaveBeenCalled();
+    } finally {
+      pushSpy.mockRestore();
+    }
+  });
+
   it('jumps within the current topic without pushing a new screen', () => {
     const pushSpy = jest.spyOn(router, 'push').mockImplementation(() => {});
     const jumpToFloor = jest.fn();

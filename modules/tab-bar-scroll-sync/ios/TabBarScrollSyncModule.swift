@@ -29,6 +29,40 @@ public class TabBarScrollSyncModule: Module {
         Self.syncActiveScrollViewOnMain(forceRebind: true)
       }
     }
+
+    Function("activateCurrentSearch") { (focus: Bool) in
+      DispatchQueue.main.async {
+        Self.activateCurrentSearchOnMain(focus: focus)
+      }
+    }
+  }
+
+  /// Restore the search controller only on the selected native search tab's root.
+  /// Do not touch a pushed detail page or another tab while a transition is running.
+  @MainActor
+  private static func activateCurrentSearchOnMain(focus: Bool) {
+    guard #available(iOS 26.0, *),
+          let (_, tabs) = findActiveAppTabBarController(),
+          !tabs.isTabBarHidden,
+          tabs.selectedTab is UISearchTab,
+          let selected = selectedTabViewController(in: tabs),
+          let navigation = findNavigationController(from: selected),
+          navigation.viewControllers.count == 1,
+          let screen = navigation.topViewController,
+          let search = screen.navigationItem.searchController,
+          screen.viewIfLoaded?.window != nil else { return }
+
+    let wasEditing = search.searchBar.searchTextField.isFirstResponder
+    if !search.isActive {
+      search.isActive = true
+    }
+    if focus {
+      search.searchBar.becomeFirstResponder()
+    } else if !wasEditing {
+      // Restoring a results page must not summon the keyboard.
+      search.searchBar.resignFirstResponder()
+      search.searchBar.searchTextField.resignFirstResponder()
+    }
   }
 
   // UIKit keeps the tab bar's outer frame stable while shrinking the standalone

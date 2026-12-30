@@ -114,6 +114,7 @@ function RootNavigator() {
       <Stack
         screenOptions={{
           headerShadowVisible: false,
+          headerBackButtonDisplayMode: 'minimal',
           headerStyle: { backgroundColor: colors.tabBarBg },
           headerTintColor: colors.textPrimary,
           contentStyle: { backgroundColor: navigationBackgroundColor },
