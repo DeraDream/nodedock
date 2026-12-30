@@ -1,6 +1,20 @@
 import UIKit
 import Darwin
 
+final class PopAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+  func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { 0.6 }
+  func animateTransition(using context: UIViewControllerContextTransitioning) {
+    guard let from = context.view(forKey: .from), let to = context.view(forKey: .to) else { context.completeTransition(false); return }
+    let container = context.containerView
+    container.insertSubview(to, belowSubview: from)
+    to.frame = container.bounds
+    UIView.animate(withDuration: 0.6, animations: { from.transform = CGAffineTransform(translationX: container.bounds.width, y: 0) }) { _ in
+      from.transform = .identity
+      context.completeTransition(!context.transitionWasCancelled)
+    }
+  }
+}
+
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDelegate {
   var window: UIWindow?
@@ -8,17 +22,30 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
   var tabs: UITabBarController!
   var nav: UINavigationController!
   var search: UISearchController!
-  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition", "E_willShow", "F_willShow_async", "G_immediately_after_pop"]
+  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition", "E_willShow", "F_willShow_async", "G_immediately_after_pop", "H_cancel_interactive"]
+  var interaction: UIPercentDrivenInteractiveTransition?
+  let animator = PopAnimator()
+
+  func navigationController(_ navigationController: UINavigationController, animationControllerFor operation: UINavigationController.Operation, from fromVC: UIViewController, to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+    return scenario == 7 && operation == .pop ? animator : nil
+  }
+  func navigationController(_ navigationController: UINavigationController, interactionControllerFor animationController: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
+    return animationController === animator ? interaction : nil
+  }
 
   func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
     guard scenario >= 4, tabs != nil, tabs.isTabBarHidden,
           viewController === navigationController.viewControllers.first else { return }
-    if scenario == 4 {
+    if scenario == 4 || scenario == 7 {
       let coordinator = navigationController.transitionCoordinator ?? viewController.transitionCoordinator
       let from = coordinator?.viewController(forKey: .from)
       output("willShow coordinator=\(coordinator != nil) fromIsDetail=\(from != nil && from !== viewController) rootSearch=\(viewController.navigationItem.searchController != nil)")
       tabs.setTabBarHidden(false, animated: true)
+      let selectedTab = tabs.selectedTab
       coordinator?.animate(alongsideTransition: nil) { context in
+        if context.isCancelled && self.tabs.selectedTab === selectedTab && navigationController.topViewController !== viewController {
+          self.tabs.setTabBarHidden(true, animated: false)
+        }
         self.output("willShow completion cancelled=\(context.isCancelled)")
       }
     } else if scenario == 5 {
@@ -79,7 +106,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
           self.snapshot("before-pop")
           if self.scenario == 2 { self.tabs.setTabBarHidden(false, animated: true) }
+          if self.scenario == 7 { self.interaction = UIPercentDrivenInteractiveTransition() }
           self.nav.popViewController(animated: true)
+          if self.scenario == 7 {
+            self.interaction?.update(0.3)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.interaction?.cancel() }
+          }
           if self.scenario == 1 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { self.tabs.setTabBarHidden(false, animated: true) }
           } else if self.scenario == 3 {
