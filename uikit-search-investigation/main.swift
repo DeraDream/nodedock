@@ -22,7 +22,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
   var tabs: UITabBarController!
   var nav: UINavigationController!
   var search: UISearchController!
-  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition", "E_willShow", "F_willShow_async", "G_immediately_after_pop", "H_cancel_interactive", "I_nonanimated_pop"]
+  let scenarios = ["B_keep_visible", "A_reveal_after_pop", "C_reveal_before_pop", "D_reveal_after_transition", "E_willShow", "F_willShow_async", "G_immediately_after_pop", "H_cancel_interactive", "I_nonanimated_pop", "J_reveal_before_setViewControllers"]
   var interaction: UIPercentDrivenInteractiveTransition?
   let animator = PopAnimator()
 
@@ -105,9 +105,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
         if self.scenario != 0 { self.tabs.setTabBarHidden(true, animated: true) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
           self.snapshot("before-pop")
-          if self.scenario == 2 { self.tabs.setTabBarHidden(false, animated: true) }
+          if self.scenario == 2 || self.scenario == 9 { self.tabs.setTabBarHidden(false, animated: true) }
           if self.scenario == 7 { self.interaction = UIPercentDrivenInteractiveTransition() }
-          self.nav.popViewController(animated: self.scenario != 8)
+          if self.scenario == 9 {
+            self.nav.setViewControllers([self.nav.viewControllers.first!], animated: false)
+          } else {
+            self.nav.popViewController(animated: self.scenario != 8)
+          }
           if self.scenario == 7 {
             self.interaction?.update(0.3)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.interaction?.cancel() }
