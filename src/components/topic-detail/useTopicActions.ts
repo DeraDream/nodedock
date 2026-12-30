@@ -39,6 +39,7 @@ export interface UseTopicActionsParams {
   colors: AppColors;
   hasWebSession: boolean;
   confirmChickenLeg: (onConfirm: () => void) => void;
+  confirmReplyUpvote: (onConfirm: () => void) => void;
   webSession: WebSession | null;
   editTarget: EditContentModalTarget | null;
   setEditTarget: (target: EditContentModalTarget | null) => void;
@@ -102,6 +103,7 @@ export function useTopicActions({
   colors,
   hasWebSession,
   confirmChickenLeg,
+  confirmReplyUpvote,
   webSession,
   editTarget,
   setEditTarget,
@@ -596,63 +598,41 @@ export function useTopicActions({
     });
   };
 
-  const handleThankReply = (reply: Reply) => {
+  const handleUpvoteReply = async (reply: Reply) => {
     if (pendingChickenLegs.current.has(reply.id)) return;
-    const alreadyUpvoted = Boolean(reply.isLiked) || Boolean(upvotedReplySet?.has(reply.id));
-    const alreadyChickenLegged =
-      Boolean(reply.isChickenLegged) || Boolean(chickenLeggedReplySet?.has(reply.id));
-    if (alreadyUpvoted && alreadyChickenLegged) return;
-    if (!hasWebSession) {
-      promptWebLoginForAction('互动点赞');
+    const cachedAction = queryClient.getQueryData<TopicActionState>(
+      queryKeys.topicActionState(topicId),
+    );
+    if (
+      reply.isLiked ||
+      upvotedReplySet?.has(reply.id) ||
+      cachedAction?.upvotedReplyIds?.includes(reply.id)
+    ) {
+      toastInfo('已经点过赞');
       return;
     }
-    const currentThanks = Math.max(reply.thanks ?? 0, actionState?.replyThanksMap?.[reply.id] ?? 0);
-    const message = alreadyUpvoted
-      ? `你已点赞过 @${reply.member.username} 的这条回复，还可以继续加鸡腿：`
-      : alreadyChickenLegged
-        ? `你已给 @${reply.member.username} 的这条回复加过鸡腿，还可以免费点赞：`
-        : `支持 @${reply.member.username} 的这条回复：`;
-
-    const buttons: {
-      text: string;
-      style?: 'default' | 'cancel' | 'destructive';
-      onPress?: () => void;
-    }[] = [{ text: '取消', style: 'cancel' }];
-
-    if (!alreadyUpvoted) {
-      buttons.push({
-        text: '点赞（免费）',
-        onPress: async () => {
-          await runExclusiveReplyReaction(pendingChickenLegs.current, reply.id, async () => {
-            try {
-              await thankReplyMutation.mutateAsync({
-                replyId: reply.id,
-                once: actionState?.once,
-                currentThanks,
-                reaction: 'upvote',
-              });
-              toastSuccess('已点赞回复', {
-                iosIcon: 'hand.thumbsup.fill',
-                iosIconColor: colors.brand,
-              });
-            } catch (err) {
-              toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
-            }
+    if (!hasWebSession) {
+      promptWebLoginForAction('点赞回复');
+      return;
+    }
+    confirmReplyUpvote(() => {
+      void runExclusiveReplyReaction(pendingChickenLegs.current, reply.id, async () => {
+        try {
+          await thankReplyMutation.mutateAsync({
+            replyId: reply.id,
+            once: actionState?.once,
+            currentThanks: Math.max(
+              reply.thanks ?? 0,
+              actionState?.replyThanksMap?.[reply.id] ?? 0,
+            ),
+            reaction: 'upvote',
           });
-        },
+          toastSuccess('已点赞回复', { iosIcon: 'hand.thumbsup.fill', iosIconColor: colors.brand });
+        } catch (err) {
+          toastError('点赞失败', err instanceof Error ? err.message : '请稍后重试');
+        }
       });
-    }
-
-    if (!alreadyChickenLegged) {
-      buttons.push({
-        text: '加鸡腿 🍗',
-        onPress: () => {
-          void handleChickenLegReply(reply);
-        },
-      });
-    }
-
-    Alert.alert('互动支持回复', message, buttons);
+    });
   };
 
   return {
@@ -676,7 +656,7 @@ export function useTopicActions({
     handleToggleFavorite,
     handleTopicReaction,
     handleThankTopic,
-    handleThankReply,
+    handleUpvoteReply,
     handleChickenLegReply,
   };
 }

@@ -16,9 +16,10 @@ export function projectExpandedReplyTrees(
   source: ReplyTreeSnapshot[],
   opUsername: string | undefined,
   collapsedIds: ReadonlySet<number>,
+  serverOrder?: ReadonlyMap<number, number>,
 ): DisplayRow[] {
   return source.flatMap((tree) =>
-    buildReplyThreadRows(tree.replies, opUsername, collapsedIds).rows.map((row) => ({
+    buildReplyThreadRows(tree.replies, opUsername, collapsedIds, serverOrder).rows.map((row) => ({
       rowKey: `thread-r-${row.reply.id}`,
       reply: row.reply,
       floor: row.floor,
@@ -35,13 +36,16 @@ export function useStableReplyTrees({
   opUsername,
   collapsedIds,
 }: StableReplyTreesOptions) {
-  const { pinnedRows, source } = useMemo(
-    () => (enabled ? prepareReplyTrees(replies, opUsername) : { pinnedRows: [], source: [] }),
+  const { pinnedRows, source, serverOrder } = useMemo(
+    () =>
+      enabled
+        ? prepareReplyTrees(replies, opUsername)
+        : { pinnedRows: [], source: [], serverOrder: undefined },
     [enabled, replies, opUsername],
   );
   const rows = useMemo<DisplayRow[]>(() => {
-    const treeRows = projectExpandedReplyTrees(source, opUsername, collapsedIds);
+    const treeRows = projectExpandedReplyTrees(source, opUsername, collapsedIds, serverOrder);
     return [...pinnedRows, ...treeRows];
-  }, [source, pinnedRows, opUsername, collapsedIds]);
+  }, [source, pinnedRows, opUsername, collapsedIds, serverOrder]);
   return { rows };
 }

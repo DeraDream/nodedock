@@ -101,15 +101,11 @@ import { orderReplyRows } from '@/utils/replyOrder';
 import { mergeReplyPages } from '@/utils/mergeReplyPages';
 
 const HEADER_HIDE_OFFSET = 36;
-const HEADER_SHOW_TOP_OFFSET = 24;
-const HEADER_HIDE_DELTA = 12;
-const HEADER_SHOW_DELTA = 16;
 const HEADER_FADE_DURATION_MS = 200;
 const DEFAULT_TOPIC_TITLE_BOTTOM_OFFSET = 96;
 const HEADER_TITLE_SWITCH_HYSTERESIS = 16;
 const HEADER_BACKDROP_SHOW_OFFSET = 16;
 const HEADER_BACKDROP_HIDE_OFFSET = 8;
-const HEADER_BACKDROP_FEATHER_TAIL = 36;
 const VIEWABILITY_CONFIG = { viewAreaCoveragePercentThreshold: 10, minimumViewTime: 0 };
 
 function computeInitialAnchorPage(floor: number | null | undefined, perPage = 10): number {
@@ -174,8 +170,6 @@ export function TopicDetailContent({
   const topicTitleBottomYRef = useRef<number | null>(null);
   const hasTopicTitleRef = useRef(false);
   const restScrollOffsetYRef = useRef<number | null>(null);
-  const lastScrollYRef = useRef<number | null>(null);
-  const scrollDeltaRef = useRef(0);
 
   const [prevTopicId, setPrevTopicId] = useState(topicId);
   const [anchorPage, setAnchorPage] = useState(() => computeInitialAnchorPage(initialFloor));
@@ -430,8 +424,6 @@ export function TopicDetailContent({
     isHeaderBackdropVisibleRef.current = false;
     topicTitleBottomYRef.current = null;
     restScrollOffsetYRef.current = null;
-    lastScrollYRef.current = null;
-    scrollDeltaRef.current = 0;
     headerTitleModeStore.setShowTopicTitle(false);
     cancelAnimation(headerTitleVisibility);
     cancelAnimation(headerBackdropVisibility);
@@ -464,8 +456,6 @@ export function TopicDetailContent({
       if (restScrollOffsetYRef.current === null && Math.abs(y - expectedRestY) <= 28) {
         restScrollOffsetYRef.current = y;
       }
-      lastScrollYRef.current = y;
-      scrollDeltaRef.current = 0;
     },
     [embedded, frostedHeaderInset, useFrostedIosHeader],
   );
@@ -522,8 +512,6 @@ export function TopicDetailContent({
         headerTitleModeStore.setShowTopicTitle(false);
         setHeaderTitleHidden(false);
         syncHeaderBackdropVisibility();
-        lastScrollYRef.current = y;
-        scrollDeltaRef.current = 0;
         return;
       }
 
@@ -546,52 +534,10 @@ export function TopicDetailContent({
       } else if (scrolledY >= titleSwitchOffset) {
         headerTitleModeStore.setShowTopicTitle(true);
       }
-
-      if (scrolledY <= HEADER_SHOW_TOP_OFFSET) {
-        headerTitleModeStore.setShowTopicTitle(false);
-        setHeaderTitleHidden(false);
-        syncHeaderBackdropVisibility();
-        lastScrollYRef.current = y;
-        scrollDeltaRef.current = 0;
-        return;
-      }
-
-      const prevY = lastScrollYRef.current;
-      lastScrollYRef.current = y;
-      if (prevY === null) return;
-
-      const dy = y - prevY;
-      if (Math.abs(dy) < 0.5) return;
-
-      const maxRestingOffsetY = Math.max(
-        restY,
-        contentSize.height - layoutMeasurement.height + insets.bottom,
-      );
-      if (dy < 0 && y > maxRestingOffsetY) {
-        scrollDeltaRef.current = 0;
-        return;
-      }
-
-      if ((dy > 0 && scrollDeltaRef.current < 0) || (dy < 0 && scrollDeltaRef.current > 0)) {
-        scrollDeltaRef.current = dy;
-      } else {
-        scrollDeltaRef.current += dy;
-      }
-
-      if (
-        !isHeaderTitleHiddenRef.current &&
-        scrolledY > HEADER_HIDE_OFFSET &&
-        scrollDeltaRef.current > HEADER_HIDE_DELTA
-      ) {
-        setHeaderTitleHidden(true);
-        scrollDeltaRef.current = 0;
-      } else if (isHeaderTitleHiddenRef.current && scrollDeltaRef.current < -HEADER_SHOW_DELTA) {
-        setHeaderTitleHidden(false);
-        scrollDeltaRef.current = 0;
-      }
     },
     [
       embedded,
+      frostedHeaderInset,
       headerTitleModeStore,
       insets.bottom,
       insets.top,
@@ -606,7 +552,6 @@ export function TopicDetailContent({
     replyScrollAnchorYRef.current = 0;
     updateReplyBarExpanded(false);
     if (embedded) return;
-    scrollDeltaRef.current = 0;
     isScrolledPastTopRef.current = false;
     headerTitleModeStore.setShowTopicTitle(false);
     setHeaderTitleHidden(false);
@@ -1076,7 +1021,7 @@ export function TopicDetailContent({
     handleBlockReplyAuthor,
     handleToggleFavorite,
     handleTopicReaction,
-    handleThankReply,
+    handleUpvoteReply,
     handleChickenLegReply,
   } = useTopicActions({
     topicId,
@@ -1086,6 +1031,8 @@ export function TopicDetailContent({
     hasWebSession,
     confirmChickenLeg: (onConfirm) =>
       setReactionConfirmation({ topicId, accountKey, message: '确认投喂鸡腿？', onConfirm }),
+    confirmReplyUpvote: (onConfirm) =>
+      setReactionConfirmation({ topicId, accountKey, message: '确认点赞这条回复？', onConfirm }),
     webSession,
     editTarget,
     setEditTarget,
@@ -1541,7 +1488,7 @@ export function TopicDetailContent({
                   onToggleThreadCollapse={handleToggleThreadCollapse}
                   isHighlighted={highlightedReplyId === item.reply.id}
                   onReplyToUser={handleReplyToUser}
-                  onThankReply={handleThankReply}
+                  onUpvoteReply={handleUpvoteReply}
                   onChickenLegReply={handleChickenLegReply}
                   canEdit={isSelfReply(item.reply) && !topic?.isLocked}
                   isSelf={isSelfReply(item.reply)}
@@ -1896,7 +1843,7 @@ export function TopicDetailContent({
           visibility={headerBackdropVisibility}
           isDark={colors.isDark}
           surfaceColor={colors.card}
-          height={frostedHeaderInset + HEADER_BACKDROP_FEATHER_TAIL}
+          height={frostedHeaderInset}
         />
       ) : null}
     </SafeScreen>

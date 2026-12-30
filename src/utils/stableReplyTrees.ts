@@ -38,8 +38,8 @@ export function prepareReplyTrees(replies: readonly Reply[], opUsername?: string
       }
     }
   }
-  // The first page may put hot replies ahead of older floors, or omit their normal copy.
-  // Build parent links in floor order, not server order.
+  // Preserve server order separately: parent resolution still needs floor order.
+  const serverOrder = new Map(regular.map((reply, index) => [reply.id, index]));
   const inFloorOrder = regular
     .map((reply, index) => ({ reply, index }))
     .sort(
@@ -47,8 +47,8 @@ export function prepareReplyTrees(replies: readonly Reply[], opUsername?: string
         (a.reply.floor ?? a.index + 1) - (b.reply.floor ?? b.index + 1) || a.index - b.index,
     )
     .map(({ reply }) => reply);
-  const thread = buildReplyThreadRows(inFloorOrder, opUsername);
-  return { pinnedRows, source: groupReplyTrees(thread.rows) };
+  const thread = buildReplyThreadRows(inFloorOrder, opUsername, undefined, serverOrder);
+  return { pinnedRows, source: groupReplyTrees(thread.rows), serverOrder };
 }
 
 export function groupReplyTrees(rows: readonly ReplyThreadRow[]): ReplyTreeSnapshot[] {

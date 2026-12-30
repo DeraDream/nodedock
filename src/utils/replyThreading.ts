@@ -56,6 +56,8 @@ export interface ReplyThreadRow {
   depth: number;
   parentReplyId: number | null;
   parentFloor: number | null;
+  /** Explicitly referenced floor when the matching parent is not in the loaded tree. */
+  unresolvedParentFloor?: number;
   /**
    * 长度为 `depth` 的布尔数组（索引 `k` 对应 `depth = k` 祖先的竖向脊线）：
    * `true` 表示该祖先在后续行仍有未结束的兄弟子树，脊线需贯穿整行高度。
@@ -97,6 +99,7 @@ export function buildReplyThreadRows(
   replies: readonly Reply[],
   opUsername?: string,
   collapsedReplyIds: ReadonlySet<number> = new Set(),
+  serverOrder?: ReadonlyMap<number, number>,
 ): {
   rows: ReplyThreadRow[];
   parentByReplyId: Map<number, number>;
@@ -109,6 +112,7 @@ export function buildReplyThreadRows(
   }
 
   const parentIdx = new Array<number>(count).fill(-1);
+  const unresolvedParentFloors: (number | undefined)[] = new Array(count);
   const childrenIdx: number[][] = Array.from({ length: count }, () => []);
   const latestIdxByUser = new Map<string, number>();
   const idxByFloor = new Map<number, number>();
@@ -138,27 +142,35 @@ export function buildReplyThreadRows(
         parentIdx[i] = target;
         childrenIdx[target].push(i);
         parentByReplyId.set(reply.id, replies[target].id);
+      } else if (lead.floor !== undefined && lead.floor > 0) {
+        unresolvedParentFloors[i] = lead.floor;
       }
     }
     latestIdxByUser.set(reply.member.username.toLowerCase(), i);
     idxByFloor.set(floor, i);
   }
 
-  // Promote hot replies only among siblings, never above their actual parent.
-  for (const children of childrenIdx) {
-    children.sort(
-      (a, b) =>
-        Number(Boolean(replies[b].isHot)) - Number(Boolean(replies[a].isHot)) ||
-        (replies[a].floor ?? a + 1) - (replies[b].floor ?? b + 1),
-    );
-  }
-
-  // Reverse pass sums descendant count for each subtree in O(N)
+  // Parent links are built in floor order. A subtree's display priority is the
+  // earliest server position of any member, even if that member is collapsed.
+  const priority = replies.map((reply) => serverOrder?.get(reply.id) ?? Infinity);
   const descendants = new Array<number>(count).fill(0);
   for (let i = count - 1; i >= 0; i -= 1) {
     const p = parentIdx[i];
     if (p >= 0) {
       descendants[p] += descendants[i] + 1;
+      priority[p] = Math.min(priority[p], priority[i]);
+    }
+  }
+  const comparePriority = (a: number, b: number) =>
+    priority[a] === priority[b] ? a - b : priority[a] - priority[b];
+  for (const children of childrenIdx) {
+    if (serverOrder) children.sort(comparePriority);
+    else {
+      children.sort(
+        (a, b) =>
+          Number(Boolean(replies[b].isHot)) - Number(Boolean(replies[a].isHot)) ||
+          (replies[a].floor ?? a + 1) - (replies[b].floor ?? b + 1),
+      );
     }
   }
 
@@ -191,11 +203,9 @@ export function buildReplyThreadRows(
     }
   };
 
-  for (let i = 0; i < count; i += 1) {
-    if (parentIdx[i] < 0) {
-      walk(i, false);
-    }
-  }
+  const roots = Array.from({ length: count }, (_, i) => i).filter((i) => parentIdx[i] < 0);
+  if (serverOrder) roots.sort(comparePriority);
+  for (const root of roots) walk(root, false);
   for (let i = 0; i < count; i += 1) {
     walk(i, false);
   }
@@ -237,6 +247,7 @@ export function buildReplyThreadRows(
       depth: item.depth,
       parentReplyId: parentReply ? parentReply.id : null,
       parentFloor,
+      unresolvedParentFloor: unresolvedParentFloors[item.index],
       ancestorContinues: continuesByOffset[offset],
       extendsOwnLine,
       hasChildren,

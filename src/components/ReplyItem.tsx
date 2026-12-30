@@ -16,7 +16,6 @@ import { UserMetaBadges } from '@/components/UserMetaBadges';
 import { UserSignature } from '@/components/UserSignature';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
-import { chickenLegDisplay } from '@/utils/chickenLegDisplay';
 import { formatRelativeTime } from '@/utils/format';
 import { toastError } from '@/utils/toast';
 import { THREAD_GEOMETRY, type ReplyThreadRow } from '@/utils/replyThreading';
@@ -36,7 +35,7 @@ interface ReplyItemProps {
   onToggleThreadCollapse?: (replyId: number) => void;
   isHighlighted?: boolean;
   onReplyToUser?: (username: string, floor?: number) => void;
-  onThankReply?: (reply: Reply) => void;
+  onUpvoteReply?: (reply: Reply) => Promise<void>;
   onChickenLegReply?: (reply: Reply) => Promise<void>;
   onEditReply?: (reply: Reply, floor: number) => void;
   canEdit?: boolean;
@@ -80,14 +79,13 @@ function ReplyItemBody({
   topicId,
   commentsPerPage,
   isOp,
-  isThanked = false,
   isUpvoted = false,
   isChickenLegged = false,
   threadRow,
   onToggleThreadCollapse,
   isHighlighted = false,
   onReplyToUser,
-  onThankReply,
+  onUpvoteReply,
   onChickenLegReply,
   onEditReply,
   canEdit = false,
@@ -100,8 +98,10 @@ function ReplyItemBody({
 }: ReplyItemProps) {
   const { colors, typography, viewMode } = useAppTheme();
   const isCard = viewMode === 'card';
-  const isAnyThanked = isThanked || isUpvoted || isChickenLegged;
-  const chickenLeg = chickenLegDisplay(reply.chickenLegCount, isChickenLegged);
+  const likeCount = Math.max(0, reply.likeCount ?? 0);
+  const chickenLegCount = Math.max(0, reply.chickenLegCount ?? 0);
+  const [pendingUpvoteReplyId, setPendingUpvoteReplyId] = useState<number | null>(null);
+  const isUpvotePending = pendingUpvoteReplyId === reply.id;
   const [pendingChickenReplyId, setPendingChickenReplyId] = useState<number | null>(null);
   const isChickenPending = pendingChickenReplyId === reply.id;
   const handlePressAuthorCard = (focusTagEditor = false) => {
@@ -298,6 +298,15 @@ function ReplyItemBody({
           </Text>
         </View>
 
+        {threadRow?.unresolvedParentFloor ? (
+          <Text
+            style={[typography.metadata, { color: colors.textSecondary, marginBottom: spacing.xs }]}
+            maxFontSizeMultiplier={1.35}
+          >
+            回复 #{threadRow.unresolvedParentFloor} 楼
+          </Text>
+        ) : null}
+
         <RichContent
           content={reply.content}
           contentRendered={reply.contentRendered}
@@ -309,21 +318,48 @@ function ReplyItemBody({
         <UserSignature signature={reply.signatureHtml ?? reply.signature} />
 
         <View style={styles.threadActions}>
-          {onReplyToUser ? (
+          {onUpvoteReply ? (
             <Pressable
               hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel={`点赞 ${likeCount}`}
+              accessibilityState={{
+                selected: isUpvoted,
+                busy: isUpvotePending,
+                disabled: isUpvotePending,
+              }}
+              disabled={isUpvotePending}
               onPress={() => {
                 void Haptics.selectionAsync();
-                onReplyToUser(reply.member.username, floor);
+                const id = reply.id;
+                setPendingUpvoteReplyId(id);
+                void onUpvoteReply(reply)
+                  .catch((error) =>
+                    toastError('点赞失败', error instanceof Error ? error.message : '请稍后重试'),
+                  )
+                  .finally(() =>
+                    setPendingUpvoteReplyId((current) => (current === id ? null : current)),
+                  );
               }}
-              style={styles.replyAction}
+              style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
             >
-              <Ionicons name="arrow-undo-outline" size={14} color={colors.iconInactive} />
+              {isUpvotePending ? (
+                <ActivityIndicator size="small" color={colors.brand} />
+              ) : (
+                <Ionicons
+                  name={isUpvoted ? 'thumbs-up' : 'thumbs-up-outline'}
+                  size={15}
+                  color={isUpvoted ? colors.brand : colors.iconInactive}
+                />
+              )}
               <Text
-                style={[typography.metadata, { color: colors.textSecondary }]}
+                style={[
+                  typography.metadata,
+                  { color: isUpvoted ? colors.brand : colors.textSecondary },
+                ]}
                 maxFontSizeMultiplier={1.35}
               >
-                回复
+                {likeCount}
               </Text>
             </Pressable>
           ) : null}
@@ -354,38 +390,36 @@ function ReplyItemBody({
               ) : (
                 <DrumstickIcon
                   size={15}
-                  color={chickenLeg.active ? colors.brand : colors.iconInactive}
+                  color={isChickenLegged ? colors.brand : colors.iconInactive}
                 />
               )}
-              {chickenLeg.label ? (
-                <Text
-                  style={[
-                    typography.metadata,
-                    { color: chickenLeg.active ? colors.brand : colors.textSecondary },
-                  ]}
-                  maxFontSizeMultiplier={1.35}
-                >
-                  {chickenLeg.label}
-                </Text>
-              ) : null}
+              <Text
+                style={[
+                  typography.metadata,
+                  { color: isChickenLegged ? colors.brand : colors.textSecondary },
+                ]}
+                maxFontSizeMultiplier={1.35}
+              >
+                {chickenLegCount}
+              </Text>
             </Pressable>
           ) : null}
 
-          {canEdit && onEditReply ? (
+          {onReplyToUser ? (
             <Pressable
               hitSlop={12}
               onPress={() => {
                 void Haptics.selectionAsync();
-                onEditReply(reply, floor);
+                onReplyToUser(reply.member.username, floor);
               }}
-              style={({ pressed }) => [styles.replyAction, pressed ? { opacity: 0.65 } : null]}
+              style={styles.replyAction}
             >
-              <Ionicons name="create-outline" size={14} color={colors.iconInactive} />
+              <Ionicons name="arrow-undo-outline" size={14} color={colors.iconInactive} />
               <Text
                 style={[typography.metadata, { color: colors.textSecondary }]}
                 maxFontSizeMultiplier={1.35}
               >
-                编辑
+                回复
               </Text>
             </Pressable>
           ) : null}
@@ -396,12 +430,8 @@ function ReplyItemBody({
               floor={floor}
               canEdit={canEdit}
               isSelf={isSelf}
-              isThanked={isAnyThanked}
-              isUpvoted={isUpvoted}
-              isChickenLegged={isChickenLegged}
               onMore={onMore}
               onReplyToUser={onReplyToUser}
-              onThankReply={onThankReply}
               onCopyReply={onCopyReply}
               onEditReply={onEditReply}
               onReportReply={onReportReply}

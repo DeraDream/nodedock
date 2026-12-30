@@ -18,8 +18,6 @@ import { useDevicePrefs } from '@/store/devicePrefs';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { emitHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { notifyDrawerClosed } from '@/utils/drawerTransition';
-import { logger } from '@/utils/logger';
-import { emitSearchTabRetap } from '@/utils/searchTabRetapBus';
 import { scheduleTabBarScrollSync, SUPPORTS_TAB_BAR_MINIMIZE } from '@/utils/tabBarScrollSync';
 import { shouldHideTabBarForRoute } from '@/utils/tabBarVisibility';
 
@@ -55,11 +53,6 @@ export default function TabsLayout() {
     (!segments[3] || segments[3] === 'index');
   const isOnHomeRootRef = useRef(isOnHomeRoot);
   isOnHomeRootRef.current = isOnHomeRoot;
-  const isOnSearchRoot =
-    segments[1] === '(tabs)' &&
-    segments[2] === '(search)' &&
-    (!segments[3] || segments[3] === 'search' || segments[3] === 'index');
-
   const unreadCount = isAuthenticated ? (myBalance?.unreadNotifications ?? 0) : 0;
   const unreadBadge =
     unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : undefined;
@@ -82,12 +75,6 @@ export default function TabsLayout() {
 
   const routeSignature = segments.join('/');
   const isTabsActive = segments[1] === '(tabs)';
-  const isSearchTab = isTabsActive && segments[2] === '(search)';
-  useEffect(() => {
-    if (Platform.OS === 'ios' && isSearchTab) {
-      logger.info('Search event: tabbar', `hidden=${isTabBarHidden}`, `root=${isOnSearchRoot}`);
-    }
-  }, [isOnSearchRoot, isSearchTab, isTabBarHidden]);
   useEffect(() => {
     if (!isTabsActive || isTabBarHidden || !autoMinimizeTabBar) return;
     scheduleTabBarScrollSync({ force: true });
@@ -204,16 +191,7 @@ export default function TabsLayout() {
           />
         </NativeTabs.Trigger>
 
-        <NativeTabs.Trigger
-          name="(search)"
-          role="search"
-          contentStyle={contentStyle}
-          listeners={{
-            tabPress: () => {
-              if (isOnSearchRoot) emitSearchTabRetap();
-            },
-          }}
-        >
+        <NativeTabs.Trigger name="(search)" role="search" contentStyle={contentStyle}>
           <NativeTabs.Trigger.Label>搜索</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon
             renderingMode="template"

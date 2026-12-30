@@ -11,12 +11,8 @@ export interface ReplyMoreMenuProps {
   floor: number;
   canEdit?: boolean;
   isSelf?: boolean;
-  isThanked?: boolean;
-  isUpvoted?: boolean;
-  isChickenLegged?: boolean;
   onMore?: (reply: Reply) => void;
   onReplyToUser?: (username: string, floor?: number) => void;
-  onThankReply?: (reply: Reply) => void;
   onCopyReply?: (reply: Reply) => void;
   onEditReply?: (reply: Reply, floor: number) => void;
   onReportReply?: (reply: Reply, reason: string) => void;

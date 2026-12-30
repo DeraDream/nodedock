@@ -8,16 +8,6 @@ public class TabBarScrollSyncModule: Module {
   private static weak var lastSyncedScreenVC: UIViewController?
   @MainActor
   private static weak var lastSyncedScrollView: UIScrollView?
-  @MainActor
-  private static weak var lastReattachedSearch: UISearchController?
-  @MainActor
-  private static var lastSearchReattachTime: TimeInterval = 0
-  @MainActor
-  private static var searchRestoreTrace: [String] = []
-  @MainActor
-  private static var lastSearchTraceTime: TimeInterval = 0
-  @MainActor
-  private static var searchTraceStartTime: TimeInterval = 0
 
   public func definition() -> ModuleDefinition {
     Name("TabBarScrollSync")
@@ -39,150 +29,6 @@ public class TabBarScrollSyncModule: Module {
         Self.syncActiveScrollViewOnMain(forceRebind: true)
       }
     }
-
-    Function("activateCurrentSearch") { (focus: Bool) in
-      DispatchQueue.main.async {
-        Self.activateCurrentSearchOnMain(focus: focus)
-      }
-    }
-
-    AsyncFunction("searchRestorationStatus") { (promise: Promise) in
-      Task { @MainActor in
-        promise.resolve(Self.searchRestorationStatusOnMain())
-      }
-    }
-
-    AsyncFunction("searchRestorationDetails") { (promise: Promise) in
-      Task { @MainActor in
-        promise.resolve(Self.searchRestorationDetailsOnMain())
-      }
-    }
-  }
-
-  @MainActor
-  private static func recordSearchRestoreTrace(_ entry: String) {
-    let now = ProcessInfo.processInfo.systemUptime
-    if now - lastSearchTraceTime > 2 {
-      searchRestoreTrace.removeAll()
-      searchTraceStartTime = now
-    }
-    lastSearchTraceTime = now
-    let elapsed = Int((now - searchTraceStartTime) * 1000)
-    searchRestoreTrace.append("\(elapsed)ms:\(entry)")
-    if searchRestoreTrace.count > 8 { searchRestoreTrace.removeFirst() }
-  }
-
-  private static func searchDiagnosticInteger(_ value: CGFloat) -> Int {
-    guard value.isFinite else { return 0 }
-    return Int(max(-1_000_000, min(1_000_000, value.rounded())))
-  }
-
-  @MainActor
-  private static func withSearchRestoreTrace(_ status: String) -> String {
-    let age = ProcessInfo.processInfo.systemUptime - lastSearchTraceTime
-    guard age <= 2 else { return status }
-    let trace = searchRestoreTrace.joined(separator: ",")
-    return trace.isEmpty ? status : "\(status) trace=\(trace)"
-  }
-
-  /// Restore the search controller only on the selected native search tab's root.
-  /// Do not touch a pushed detail page or another tab while a transition is running.
-  @MainActor
-  private static func activateCurrentSearchOnMain(focus: Bool) {
-    let source = focus ? "tap" : "return"
-    guard #available(iOS 26.0, *) else { recordSearchRestoreTrace("\(source):os"); return }
-    guard let (_, tabs) = findActiveAppTabBarController() else { recordSearchRestoreTrace("\(source):no-tabs"); return }
-    guard !tabs.isTabBarHidden else { recordSearchRestoreTrace("\(source):hidden"); return }
-    guard tabs.selectedTab is UISearchTab else { recordSearchRestoreTrace("\(source):wrong-tab"); return }
-    guard let selected = selectedTabViewController(in: tabs),
-          let navigation = findNavigationController(from: selected) else { recordSearchRestoreTrace("\(source):no-nav"); return }
-    guard navigation.viewControllers.count == 1 else { recordSearchRestoreTrace("\(source):depth-\(navigation.viewControllers.count)"); return }
-    guard let screen = navigation.topViewController,
-          let search = screen.navigationItem.searchController else { recordSearchRestoreTrace("\(source):no-search"); return }
-    guard screen.viewIfLoaded?.window != nil else { recordSearchRestoreTrace("\(source):no-window"); return }
-
-    let wasEditing = search.searchBar.searchTextField.isFirstResponder
-    // UIKit can retain an active controller in the navigation header after the
-    // search tab bar was hidden and shown. isActive alone is not sufficient.
-    let bar = search.searchBar
-    let frameInWindow = bar.window.map { bar.convert(bar.bounds, to: $0) }
-    let isInHeader = bar.window != nil && !bar.isHidden && bar.alpha > 0.1 &&
-      (frameInWindow?.height ?? 0) > 0 &&
-      (frameInWindow?.midY ?? .greatestFiniteMagnitude) < (bar.window?.bounds.midY ?? 0)
-    let now = ProcessInfo.processInfo.systemUptime
-    let recentlyReattached = lastReattachedSearch === search && now - lastSearchReattachTime < 2
-    let wasActive = search.isActive
-    var action = "none"
-    if search.isActive && isInHeader && !wasEditing && !recentlyReattached {
-      action = "reattach"
-      // Re-attach without sending a false cancel/text-change event to React.
-      // Preserve the query: the user is returning to an existing result list.
-      let savedText = bar.text
-      let savedDelegate = bar.delegate
-      bar.delegate = nil
-      search.isActive = false
-      bar.text = savedText
-      search.isActive = true
-      bar.text = savedText
-      bar.delegate = savedDelegate
-      lastReattachedSearch = search
-      lastSearchReattachTime = now
-    } else if !search.isActive {
-      action = "activate"
-      search.isActive = true
-    }
-    if focus {
-      search.searchBar.becomeFirstResponder()
-    } else if !wasEditing {
-      // Restoring a results page must not summon the keyboard.
-      search.searchBar.resignFirstResponder()
-      search.searchBar.searchTextField.resignFirstResponder()
-    }
-    recordSearchRestoreTrace("\(source):a\(wasActive ? 1 : 0)e\(wasEditing ? 1 : 0)h\(isInHeader ? 1 : 0)-\(action)-a\(search.isActive ? 1 : 0)e\(bar.searchTextField.isFirstResponder ? 1 : 0)")
-  }
-
-  /// Diagnostic flags only: never include the search query or page content.
-  @MainActor
-  private static func searchRestorationStatusOnMain() -> String {
-    guard #available(iOS 26.0, *) else { return withSearchRestoreTrace("unsupported-ios") }
-    guard let (_, tabs) = findActiveAppTabBarController() else { return withSearchRestoreTrace("no-tab-controller") }
-    guard tabs.selectedTab is UISearchTab else { return withSearchRestoreTrace("search-tab-not-selected") }
-    guard let selected = selectedTabViewController(in: tabs),
-          let navigation = findNavigationController(from: selected) else { return withSearchRestoreTrace("no-navigation-controller") }
-    guard let screen = navigation.topViewController,
-          let search = screen.navigationItem.searchController else {
-      return withSearchRestoreTrace("no-search-controller depth=\(navigation.viewControllers.count)")
-    }
-    let bar = search.searchBar
-    let frame = bar.window.map { bar.convert(bar.bounds, to: $0) }
-    let position: String
-    if let window = bar.window, let frame, frame.height > 0 {
-      position = frame.midY < window.bounds.midY ? "top" : "bottom"
-    } else {
-      position = "unattached"
-    }
-    return withSearchRestoreTrace("hidden=\(tabs.isTabBarHidden) depth=\(navigation.viewControllers.count) active=\(search.isActive) editing=\(bar.searchTextField.isFirstResponder) position=\(position)")
-  }
-
-  /// Additional geometry and UIKit configuration, with no search text or URLs.
-  @MainActor
-  private static func searchRestorationDetailsOnMain() -> String {
-    guard #available(iOS 26.0, *) else { return "unsupported-ios" }
-    guard let (window, tabs) = findActiveAppTabBarController() else { return "no-tab-controller" }
-    guard let searchTab = tabs.selectedTab as? UISearchTab else { return "search-tab-not-selected" }
-    guard let selected = selectedTabViewController(in: tabs),
-          let navigation = findNavigationController(from: selected),
-          let screen = navigation.topViewController,
-          let search = screen.navigationItem.searchController else { return "no-search-controller" }
-    let bar = search.searchBar
-    let barFrame = bar.window.map { bar.convert(bar.bounds, to: $0) }
-    let barY = barFrame.map { searchDiagnosticInteger($0.minY) } ?? -1
-    let barHeight = barFrame.map { searchDiagnosticInteger($0.height) } ?? 0
-    let scroll = screen.viewIfLoaded.flatMap { findPrimaryVerticalScrollView(in: $0, window: window) }
-    let scrollY = scroll.map { searchDiagnosticInteger($0.contentOffset.y) } ?? 0
-    let scrollTop = scroll.map { searchDiagnosticInteger(-$0.adjustedContentInset.top) } ?? 0
-    let placement = String(describing: screen.navigationItem.preferredSearchBarPlacement)
-    return "auto=\(searchTab.automaticallyActivatesSearch) tabWindow=\(tabs.tabBar.window != nil) screenWindow=\(screen.viewIfLoaded?.window != nil) barWindow=\(bar.window != nil) barHidden=\(bar.isHidden) barY=\(barY) barH=\(barHeight) navHidden=\(navigation.isNavigationBarHidden) placement=\(placement) hideOnScroll=\(screen.navigationItem.hidesSearchBarWhenScrolling) scrollFound=\(scroll != nil) scrollY=\(scrollY) scrollTop=\(scrollTop)"
   }
 
   // UIKit keeps the tab bar's outer frame stable while shrinking the standalone
@@ -265,12 +111,6 @@ public class TabBarScrollSyncModule: Module {
       activeScreenVC.contentScrollView(for: .bottom) !== targetScrollView ||
       (selectedVC !== activeScreenVC && selectedVC.contentScrollView(for: .bottom) !== targetScrollView)
     let shouldResetBeforeBind = !isActivelyScrolling && (forceRebind || didTargetChange)
-
-    if #available(iOS 26.0, *), tabBarController.selectedTab is UISearchTab {
-      let offset = searchDiagnosticInteger(targetScrollView.contentOffset.y)
-      let top = searchDiagnosticInteger(-targetScrollView.adjustedContentInset.top)
-      recordSearchRestoreTrace("sync:r\(shouldResetBeforeBind ? 1 : 0)c\(didTargetChange ? 1 : 0)y\(offset)t\(top)")
-    }
 
     if didTargetChange || lostSystemBinding || shouldResetBeforeBind {
       var cursor: UIViewController? = activeScreenVC
