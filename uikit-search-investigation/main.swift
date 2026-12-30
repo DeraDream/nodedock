@@ -14,7 +14,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UINavigationControllerDel
     guard scenario >= 4, tabs != nil, tabs.isTabBarHidden,
           viewController === navigationController.viewControllers.first else { return }
     if scenario == 4 {
+      let coordinator = navigationController.transitionCoordinator ?? viewController.transitionCoordinator
+      let from = coordinator?.viewController(forKey: .from)
+      output("willShow coordinator=\(coordinator != nil) fromIsDetail=\(from != nil && from !== viewController) rootSearch=\(viewController.navigationItem.searchController != nil)")
       tabs.setTabBarHidden(false, animated: true)
+      coordinator?.animate(alongsideTransition: nil) { context in
+        self.output("willShow completion cancelled=\(context.isCancelled)")
+      }
     } else if scenario == 5 {
       DispatchQueue.main.async { self.tabs.setTabBarHidden(false, animated: true) }
     }
