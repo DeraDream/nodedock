@@ -3,10 +3,10 @@ import {
   clearWebGetMicroCache,
   getCsrfToken,
   getWebSession,
-  hasWebSession,
+  // hasWebSession, // RSS 详情兜底暂时停用。
   isAbortError,
   requestNodeSeekJson,
-  requestNodeSeekRss,
+  // requestNodeSeekRss, // RSS 兜底暂时停用，保留以便恢复。
   requestWeb,
   setCsrfToken,
   NodeSeekApiError,
@@ -30,7 +30,7 @@ import {
   parseNodeSeekMemberFromSpaceHtml,
   parseNodeSeekPostListHtml,
   parseNodeSeekPostPageHtml,
-  parseNodeSeekRssXml,
+  // parseNodeSeekRssXml, // RSS 兜底暂时停用。
   parseWebUserFromHtml,
   stripHtml,
   type BalanceInfo,
@@ -176,12 +176,50 @@ function rememberMembersFromReplies(replies: Reply[]) {
 interface CachedPostPageEntry {
   expiresAt: number;
   promise: Promise<ParsedNodeSeekPostPage>;
+  controller: AbortController;
+  waiters: number;
+  settled: boolean;
 }
 
 const POST_PAGE_CACHE_TTL_MS = 45_000;
 const POST_PAGE_REQUEST_TIMEOUT_MS = 18_000;
 const postPageCache = new Map<string, CachedPostPageEntry>();
 const postPageNoCacheUntil = new Map<number, number>();
+
+/** A caller cancelling must not abort a page still needed by another caller. */
+function awaitPostPage(entry: CachedPostPageEntry, key: string, signal?: AbortSignal) {
+  if (signal?.aborted) {
+    const error = new Error('The operation was aborted.');
+    error.name = 'AbortError';
+    return Promise.reject(error);
+  }
+  entry.waiters += 1;
+  return new Promise<ParsedNodeSeekPostPage>((resolve, reject) => {
+    let done = false;
+    const finish = (callback: () => void) => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener('abort', onAbort);
+      entry.waiters -= 1;
+      if (!entry.settled && entry.waiters === 0) {
+        if (postPageCache.get(key) === entry) postPageCache.delete(key);
+        entry.controller.abort();
+      }
+      callback();
+    };
+    const onAbort = () =>
+      finish(() => {
+        const error = new Error('The operation was aborted.');
+        error.name = 'AbortError';
+        reject(error);
+      });
+    signal?.addEventListener('abort', onAbort, { once: true });
+    entry.promise.then(
+      (value) => finish(() => resolve(value)),
+      (error) => finish(() => reject(error)),
+    );
+  });
+}
 
 export function invalidatePostPageCache(topicId?: number) {
   clearWebGetMicroCache();
@@ -199,7 +237,8 @@ export function invalidatePostPageCache(topicId?: number) {
   }
 }
 
-/** RSS 短时缓存（避免游客模式下多个 Tab 同时拉取 RSS） */
+/* RSS 兜底暂时停用，保留缓存实现以便恢复。
+// RSS 短时缓存（避免游客模式下多个 Tab 同时拉取 RSS）
 let cachedRssEntry: { expiresAt: number; promise: Promise<TopicSummary[]> } | null = null;
 
 async function fetchRssTopicsCached(signal?: AbortSignal): Promise<TopicSummary[]> {
@@ -224,22 +263,30 @@ async function fetchRssTopicsCached(signal?: AbortSignal): Promise<TopicSummary[
   };
   return promise;
 }
+*/
 
 async function fetchParsedPostPage(
   topicId: number,
   page = 1,
-  signal?: AbortSignal,
+  callerSignal?: AbortSignal,
 ): Promise<ParsedNodeSeekPostPage> {
+  if (callerSignal?.aborted) {
+    const error = new Error('The operation was aborted.');
+    error.name = 'AbortError';
+    throw error;
+  }
   const normalizedPage = Math.max(1, Math.floor(page));
   // 私有帖对作者和其他账号的可见性不同，切换账号后不能复用同一页。
   const cacheKey = `${topicId}:${normalizedPage}:${getWebSession()?.username ?? ''}`;
   const now = Date.now();
   const hit = postPageCache.get(cacheKey);
   if (hit && hit.expiresAt > now) {
-    return hit.promise;
+    return awaitPostPage(hit, cacheKey, callerSignal);
   }
 
   const noCache = (postPageNoCacheUntil.get(topicId) ?? 0) > now;
+  const controller = new AbortController();
+  const signal = controller.signal;
   let promise!: Promise<ParsedNodeSeekPostPage>;
   promise = (async (): Promise<ParsedNodeSeekPostPage> => {
     try {
@@ -321,6 +368,7 @@ async function fetchParsedPostPage(
       if (isAbortError(err)) {
         throw err;
       }
+      /* RSS 兜底暂时停用，保留以便恢复。
       // 游客未过盾时尝试从官方 RSS 缓存中提取摘要兜底
       if (
         normalizedPage === 1 &&
@@ -356,16 +404,29 @@ async function fetchParsedPostPage(
           // ignore RSS fallback failure and rethrow original error
         }
       }
+      */
       throw err;
     }
   })();
 
-  postPageCache.set(cacheKey, {
+  const entry: CachedPostPageEntry = {
     expiresAt: now + POST_PAGE_CACHE_TTL_MS,
     promise,
-  });
+    controller,
+    waiters: 0,
+    settled: false,
+  };
+  postPageCache.set(cacheKey, entry);
+  void promise.then(
+    () => {
+      entry.settled = true;
+    },
+    () => {
+      entry.settled = true;
+    },
+  );
 
-  return promise;
+  return awaitPostPage(entry, cacheKey, callerSignal);
 }
 
 export async function ensureCsrfToken(refererPath = '/'): Promise<string | undefined> {
@@ -546,6 +607,15 @@ export const web = {
       const fallbackNode = catMeta ? { name: catMeta.name, title: catMeta.title } : undefined;
       const path = buildNodeSeekListPath(categoryName, page, sortBy);
 
+      const html = await requestWeb(path, { refererPath: '/', signal });
+      const result = parseNodeSeekPostListHtml(html, page, fallbackNode);
+      rememberMembersFromTopics(result.items);
+      if (result.items.length === 0 && page === 1) {
+        throw new NodeSeekApiError('无法获取帖子列表，请稍后重试', 0, 'API_ERROR');
+      }
+      return result;
+
+      /* RSS 兜底暂时停用，保留以便恢复。
       try {
         const html = await requestWeb(path, { refererPath: '/', signal });
         const result = parseNodeSeekPostListHtml(html, page, fallbackNode);
@@ -581,6 +651,7 @@ export const web = {
         hasMore: false,
         source: 'rss',
       };
+      */
     },
 
     recent(page = 1, signal?: AbortSignal): Promise<PaginatedResult<TopicSummary>> {
@@ -1895,6 +1966,7 @@ export const web = {
       query: string,
       page = 1,
       _sort: SearchSortMode = 'sumup',
+      signal?: AbortSignal,
     ): Promise<PaginatedResult<TopicSummary>> {
       const trimmed = query.trim();
       if (!trimmed) {
@@ -1908,11 +1980,12 @@ export const web = {
           : `/search?q=${encodeURIComponent(trimmed)}`;
 
       try {
-        const html = await requestWeb(searchPath, { refererPath: '/' });
+        const html = await requestWeb(searchPath, { refererPath: '/', signal });
         const parsed = parseNodeSeekPostListHtml(html, normalizedPage);
         rememberMembersFromTopics(parsed.items);
         return parsed;
       } catch (err) {
+        /* RSS 兜底暂时停用，保留以便恢复。
         // Guest RSS local search fallback if main site search requires Cloudflare verification
         if (
           normalizedPage === 1 &&
@@ -1934,6 +2007,7 @@ export const web = {
             source: 'rss',
           };
         }
+        */
         throw err;
       }
     },

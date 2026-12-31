@@ -9,6 +9,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNodeDetail, useNodeTopics, type TopicSummary } from '@/api';
 import { EmptyState } from '@/components/EmptyState';
 import { ListFooter } from '@/components/ListFooter';
+import { ListErrorBanner } from '@/components/ListErrorBanner';
+import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { RefreshFeedbackPill } from '@/components/RefreshFeedbackPill';
 import { SafeScreen } from '@/components/SafeScreen';
 import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
@@ -121,6 +123,7 @@ export function NodeDetailContent({
     isLoading,
     isRefetching,
     isFetchingNextPage,
+    isFetchNextPageError,
     hasNextPage,
     error,
     refetch,
@@ -256,7 +259,14 @@ export function NodeDetailContent({
         estimatedItemSize={120}
         recycleItems
         contentInsetAdjustmentBehavior={embedded ? 'never' : 'automatic'}
-        ListHeaderComponent={headerComponent}
+        ListHeaderComponent={
+          <>
+            {headerComponent}
+            {error && !isFetchNextPageError && topics.length > 0 ? (
+              <ListErrorBanner error={error} onRetry={() => void refetch()} />
+            ) : null}
+          </>
+        }
         contentContainerStyle={
           viewMode === 'card' ? styles.cardListContent : styles.classicListContent
         }
@@ -287,8 +297,14 @@ export function NodeDetailContent({
               icon="cloud-offline-outline"
               title="加载节点失败"
               description={error instanceof Error ? error.message : '请稍后重试'}
-              actionLabel="重试"
-              onAction={() => void refetch()}
+              actionLabel={isChallengeRequiredError(error) ? '打开网页完成验证' : '重试'}
+              onAction={
+                isChallengeRequiredError(error)
+                  ? () => openChallengeVerificationPage('/')
+                  : () => void refetch()
+              }
+              secondaryActionLabel={isChallengeRequiredError(error) ? '重试' : undefined}
+              onSecondaryAction={isChallengeRequiredError(error) ? () => void refetch() : undefined}
             />
           ) : emptyFill.capped ? (
             <EmptyState
@@ -305,8 +321,12 @@ export function NodeDetailContent({
         ListFooterComponent={
           <ListFooter
             isLoadingMore={isFetchingNextPage}
-            hasMore={Boolean(hasNextPage) && !error}
+            hasMore={Boolean(error) || Boolean(hasNextPage)}
             hasItems={topics.length > 0}
+            actionLabel={isFetchNextPageError ? '加载失败，点击重试' : undefined}
+            onAction={
+              isFetchNextPageError ? () => void fetchNextPage({ cancelRefetch: false }) : undefined
+            }
             endLabel="已加载全部主题"
           />
         }

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { router, useIsFocused } from 'expo-router';
 import type { LegendListRef } from '@legendapp/list/react-native';
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { useCurrentTabScrollY, useIsTabFocused } from 'react-native-collapsible-tab';
 import { TabLegendList } from 'react-native-collapsible-tab/legend-list';
@@ -15,6 +15,7 @@ import { renderFeedScrollView } from '@/components/FeedScrollView';
 import { FeedUpdatesBanner } from '@/components/FeedUpdatesBanner';
 import { useHomeListActionController } from '@/components/HomeListActionProvider';
 import { ListFooter } from '@/components/ListFooter';
+import { ListErrorBanner } from '@/components/ListErrorBanner';
 import { SwipeableTopicCard } from '@/components/SwipeableTopicCard';
 import { TopicListSkeleton } from '@/components/TopicListSkeleton';
 import { useFeedUpdateCheck } from '@/hooks/useFeedUpdateCheck';
@@ -31,7 +32,7 @@ import { subscribeHomeTabRetap } from '@/utils/homeTabRetapBus';
 import { performHomeListAction } from '@/utils/homeListAction';
 import { countFeedUpdates } from '@/utils/feedUpdates';
 import { ensureTabBarScrollViewBound } from '@/utils/tabBarScrollSync';
-import { toastError, toastInfo, toastSuccess } from '@/utils/toast';
+import { toastInfo, toastSuccess } from '@/utils/toast';
 import { shouldRecoverRefreshOverscroll } from '@/utils/refreshRecovery';
 
 /** 非热门 Tab 下拉刷新时，联动刷新顶部「今日热议」的最小冷却间隔，避免连续下拉触发限流 */
@@ -66,6 +67,7 @@ export function FeedTabPanel({
     isFetching,
     isRefetching,
     isFetchingNextPage,
+    isFetchNextPageError,
     hasNextPage,
     error,
     refetch,
@@ -89,10 +91,12 @@ export function FeedTabPanel({
   const refreshSequence = useRef(0);
   const isDraggingRef = useRef(false);
   const pendingBounceRecovery = useRef(false);
+  const [refreshTimedOut, setRefreshTimedOut] = useState(false);
 
   const handleRefresh = useCallback(async () => {
     // Keep the active query's sort preset; today's trending list is not part of the count.
     const sequence = ++refreshSequence.current;
+    setRefreshTimedOut(false);
     const feedRequest = refetch();
 
     const trendingKey = queryKeys.trending(10);
@@ -112,6 +116,7 @@ export function FeedTabPanel({
       feedResult.status === 'fulfilled' &&
       feedResult.value.isSuccess
     ) {
+      setRefreshTimedOut(false);
       updatedCount.current = countFeedUpdates(topics, visibleTopics(feedResult.value.data)).total;
     }
     return feedResult;
@@ -129,9 +134,7 @@ export function FeedTabPanel({
     hideIosNativeSpinner: false,
     maxDurationMs: FEED_REFRESH_UI_TIMEOUT_MS,
     onTimeout: () => {
-      if (isTabFocused && isScreenFocused) {
-        toastError('刷新耗时较长', '网络请求仍在后台进行，可稍后再试');
-      }
+      setRefreshTimedOut(true);
     },
   });
 
@@ -270,6 +273,15 @@ export function FeedTabPanel({
         { paddingBottom: insets.bottom + spacing.lg },
       ]}
       refreshControl={refreshControl}
+      ListHeaderComponent={
+        (refreshTimedOut || (error && !isFetchNextPageError)) && topics.length > 0 ? (
+          <ListErrorBanner
+            error={error}
+            timedOut={refreshTimedOut && !error}
+            onRetry={refreshCurrentList}
+          />
+        ) : null
+      }
       onScrollBeginDrag={() => {
         isDraggingRef.current = true;
         if (!refreshing) pendingBounceRecovery.current = false;
@@ -331,10 +343,12 @@ export function FeedTabPanel({
       ListFooterComponent={
         <ListFooter
           isLoadingMore={isFetchingNextPage}
-          hasMore={Boolean(hasNextPage) && !error}
+          hasMore={Boolean(error) || Boolean(hasNextPage)}
           hasItems={topics.length > 0}
-          actionLabel={error ? '加载失败，点击刷新' : undefined}
-          onAction={error ? () => void refetch() : undefined}
+          actionLabel={isFetchNextPageError ? '加载失败，点击重试' : undefined}
+          onAction={
+            isFetchNextPageError ? () => void fetchNextPage({ cancelRefetch: false }) : undefined
+          }
         />
       }
     />

@@ -842,8 +842,10 @@ export function TopicDetailContent({
     fetchNextPage,
   });
 
-  const treePrefetchProgress = useReplyTreePrefetch({
+  const treePrefetch = useReplyTreePrefetch({
     topicId,
+    accountKey,
+    isAuthenticated,
     enabled:
       entryReady &&
       Boolean(topic) &&
@@ -857,7 +859,6 @@ export function TopicDetailContent({
     hasNextPage: Boolean(hasNextPage),
     isFetching: isFetchingReplies,
     hasError: Boolean(repliesError),
-    fetchNextPage,
   });
 
   const displayFloors = useMemo(() => displayRows.map((row) => row.floor), [displayRows]);
@@ -1317,7 +1318,9 @@ export function TopicDetailContent({
         replyDisplayMode={effectiveDisplayMode}
         reverseReplies={reverseReplies}
         onToggleReverseReplies={handleToggleReverseReplies}
-        treePrefetchProgress={treePrefetchProgress}
+        treePrefetchProgress={treePrefetch.progress}
+        treePrefetchError={treePrefetch.error}
+        onRetryTreePrefetch={treePrefetch.retry}
         onTitleLayout={embedded ? undefined : handleTopicTitleLayout}
         onOpenMember={handleOpenMember}
         onOpenEditTopic={handleOpenEditTopic}

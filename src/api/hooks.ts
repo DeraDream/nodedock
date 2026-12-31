@@ -15,6 +15,7 @@ import type { BalanceInfo, DailyCheckinStatus } from '@/api/parsers';
 import { isWithinUnreadMutationCooldown, noteUnreadStateMutated } from '@/api/unreadCooldown';
 import { queryKeys } from '@/api/queryKeys';
 import { feedOptions, nodeDetailOptions, replyOptions, topicOptions } from '@/api/readingQueries';
+import { withReadRequestTimeout } from '@/api/readRequestTimeout';
 import type {
   EditReplyParams,
   EditTopicParams,
@@ -131,7 +132,11 @@ export function useNodeTopics(nodeName: string) {
   const sortBy = useNodeSortMode(nodeName);
   return useInfiniteQuery({
     queryKey: queryKeys.nodeTopics(nodeName, isAuthenticated, sortBy),
-    queryFn: ({ pageParam, signal }) => nodes.topics(nodeName, pageParam, signal, sortBy),
+    queryFn: ({ pageParam, signal }) =>
+      withReadRequestTimeout((s) => nodes.topics(nodeName, pageParam, s, sortBy), signal),
+    networkMode: 'always',
+    retry: false,
+    refetchOnReconnect: true,
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: isHydrated && Boolean(nodeName),
@@ -444,8 +449,9 @@ export function useCreateReply(topicId: number) {
         prev ? { ...prev, replies: (prev.replies ?? 0) + 1 } : prev,
       );
 
-      // 只静默刷新主楼元数据与已处于末尾的那一页，避免长帖发表回复后串行重拉全部历史分页
-      void queryClient.invalidateQueries({ queryKey: topicKey });
+      // 主楼由提交页面主动刷新；这里只标记过期，避免并发刷新互相取消。
+      // 仅刷新已处于末尾的那一页，避免长帖串行重拉全部历史分页。
+      void queryClient.invalidateQueries({ queryKey: topicKey, refetchType: 'none' });
       for (const pageNum of tailPagesToRefresh) {
         void topics
           .replies(topicId, pageNum)
@@ -958,7 +964,11 @@ export function useSearchTopics(query: string, sort: SearchSortMode = 'sumup') {
   const trimmed = query.trim();
   return useInfiniteQuery({
     queryKey: queryKeys.searchTopics(trimmed, sort),
-    queryFn: ({ pageParam }) => search.topics(trimmed, pageParam, sort),
+    queryFn: ({ pageParam, signal }) =>
+      withReadRequestTimeout((s) => search.topics(trimmed, pageParam, sort, s), signal),
+    networkMode: 'always',
+    retry: false,
+    refetchOnReconnect: true,
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: trimmed.length > 0,

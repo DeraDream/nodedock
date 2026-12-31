@@ -52,6 +52,7 @@ import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/stor
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius, spacing, typography } from '@/theme/tokens';
 import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
+import { ListErrorBanner } from '@/components/ListErrorBanner';
 import { formatCount } from '@/utils/format';
 import { extractQueryDataIds } from '@/utils/refreshResult';
 import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/searchTopicLink';
@@ -223,6 +224,7 @@ export default function SearchScreen({
     isLoading: isLoadingTopics,
     isRefetching: isRefetchingTopics,
     isFetchingNextPage: isFetchingMoreTopics,
+    isFetchNextPageError: isMoreTopicsError,
     hasNextPage: hasMoreTopics,
     error: topicsError,
     refetch: refetchTopics,
@@ -762,6 +764,9 @@ export default function SearchScreen({
                   <Ionicons name="chevron-forward" size={15} color={colors.textTertiary} />
                 </Pressable>
               ) : null}
+              {topicsError && !isMoreTopicsError && topics.length > 0 ? (
+                <ListErrorBanner error={topicsError} onRetry={() => void refetchTopics()} />
+              ) : null}
             </View>
           }
           refreshControl={topicsPullRefresh.refreshControl}
@@ -812,10 +817,12 @@ export default function SearchScreen({
           ListFooterComponent={
             <ListFooter
               isLoadingMore={isFetchingMoreTopics}
-              hasMore={Boolean(hasMoreTopics) && !topicsError}
+              hasMore={Boolean(topicsError) || Boolean(hasMoreTopics)}
               hasItems={topics.length > 0}
-              actionLabel={topicsError ? '加载失败，点击重试' : undefined}
-              onAction={() => void refetchTopics()}
+              actionLabel={isMoreTopicsError ? '加载失败，点击重试' : undefined}
+              onAction={
+                isMoreTopicsError ? () => void fetchMoreTopics({ cancelRefetch: false }) : undefined
+              }
               endLabel="已加载全部搜索结果"
             />
           }

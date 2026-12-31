@@ -64,13 +64,16 @@ describe('web.topics.list', () => {
     expect(result.items.map((t) => t.id)).toEqual([500001, 500002]);
   });
 
-  it('第 1 页遇到 Cloudflare 质询时回退到 RSS', async () => {
+  it('第 1 页遇到 Cloudflare 质询时抛错，不使用 RSS', async () => {
     mockRequestWeb.mockRejectedValueOnce(challengeError());
-    mockRequestRss.mockResolvedValueOnce(loadFixture('rss.xml'));
-    const result = await web.topics.list('trade', 1);
-    expect(result.source).toBe('rss');
-    expect(result.hasMore).toBe(false);
-    expect(result.items.map((t) => t.id)).toEqual([500003]);
+    await expect(web.topics.list('trade', 1)).rejects.toMatchObject({ code: 'CHALLENGE_REQUIRED' });
+    expect(mockRequestRss).not.toHaveBeenCalled();
+  });
+
+  it('第一页解析不到列表时提示失败，不使用 RSS', async () => {
+    mockRequestWeb.mockResolvedValueOnce('<html></html>');
+    await expect(web.topics.list(null, 1)).rejects.toMatchObject({ code: 'API_ERROR' });
+    expect(mockRequestRss).not.toHaveBeenCalled();
   });
 
   it('第 2 页遇到质询时直接抛错，不回退', async () => {
@@ -93,6 +96,59 @@ describe('web.topics.detail / replies', () => {
     expect(replies.items).toHaveLength(2);
   });
 
+  it('取消主楼请求不会中断共用的评论页请求', async () => {
+    invalidatePostPageCache(500001);
+    let resolvePage!: (html: string) => void;
+    let requestSignal: AbortSignal | undefined;
+    mockRequestWeb.mockImplementationOnce((_path, options) => {
+      requestSignal = (options as { signal?: AbortSignal } | undefined)?.signal;
+      return new Promise<string>((resolve, reject) => {
+        resolvePage = resolve;
+        requestSignal?.addEventListener('abort', () => {
+          const error = new Error('aborted');
+          error.name = 'AbortError';
+          reject(error);
+        });
+      });
+    });
+    const controller = new AbortController();
+    const detail = web.topics.detail(500001, controller.signal);
+    const replies = web.topics.replies(500001, 1);
+    const cancelled = expect(detail).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await cancelled;
+    expect(requestSignal?.aborted).toBe(false);
+    resolvePage(loadFixture('post-page-1.html'));
+    expect((await replies).items).toHaveLength(2);
+    expect(mockRequestWeb).toHaveBeenCalledTimes(1);
+    invalidatePostPageCache();
+  });
+
+  it('所有调用方取消后终止请求，之后可重新请求', async () => {
+    invalidatePostPageCache(500001);
+    let requestSignal: AbortSignal | undefined;
+    mockRequestWeb.mockImplementationOnce((_path, options) => {
+      requestSignal = (options as { signal?: AbortSignal } | undefined)?.signal;
+      return new Promise<string>((_resolve, reject) => {
+        requestSignal?.addEventListener('abort', () => {
+          const error = new Error('aborted');
+          error.name = 'AbortError';
+          reject(error);
+        });
+      });
+    });
+    const controller = new AbortController();
+    const detail = web.topics.detail(500001, controller.signal);
+    const cancelled = expect(detail).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await cancelled;
+    expect(requestSignal?.aborted).toBe(true);
+    mockRequestWeb.mockResolvedValueOnce(loadFixture('post-page-1.html'));
+    expect((await web.topics.detail(500001)).id).toBe(500001);
+    expect(mockRequestWeb).toHaveBeenCalledTimes(2);
+    invalidatePostPageCache();
+  });
+
   it('强制刷新遇到质询时不使用旧 RSS 摘要冒充详情', async () => {
     invalidatePostPageCache(500004);
     mockRequestWeb.mockRejectedValueOnce(challengeError());
@@ -101,12 +157,11 @@ describe('web.topics.detail / replies', () => {
     invalidatePostPageCache();
   });
 
-  it('游客遇到质询时从 RSS 兜底主题摘要', async () => {
+  it('游客遇到质询时不使用 RSS 兜底主题摘要', async () => {
+    invalidatePostPageCache(500004);
     mockRequestWeb.mockRejectedValueOnce(challengeError());
-    mockRequestRss.mockResolvedValue(loadFixture('rss.xml'));
-    const detail = await web.topics.detail(500004);
-    expect(detail.title).toBe('没有分类的帖子');
-    expect(detail.totalPages).toBe(1);
+    await expect(web.topics.detail(500004)).rejects.toMatchObject({ code: 'CHALLENGE_REQUIRED' });
+    expect(mockRequestRss).not.toHaveBeenCalled();
   });
 });
 
@@ -362,11 +417,9 @@ describe('web.search.topics', () => {
     expect(mockRequestWeb).not.toHaveBeenCalled();
   });
 
-  it('质询时在 RSS 中本地搜索', async () => {
+  it('质询时不在 RSS 中搜索', async () => {
     mockRequestWeb.mockRejectedValueOnce(challengeError());
-    mockRequestRss.mockResolvedValue(loadFixture('rss.xml'));
-    const result = await web.search.topics('vps');
-    expect(result.source).toBe('rss');
-    expect(result.items.map((t) => t.id)).toEqual([500003]);
+    await expect(web.search.topics('vps')).rejects.toMatchObject({ code: 'CHALLENGE_REQUIRED' });
+    expect(mockRequestRss).not.toHaveBeenCalled();
   });
 });

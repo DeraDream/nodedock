@@ -17,6 +17,8 @@ import { UserSignature } from '@/components/UserSignature';
 import type { ReplyDisplayMode } from '@/theme/ThemeProvider';
 import type { AppColors, AppTypography } from '@/theme/tokens';
 import { formatRelativeTime } from '@/utils/format';
+import { getLoadErrorKind } from '@/utils/floorJump';
+import { openChallengeVerificationPage } from '@/utils/challengeRecovery';
 import { REPLY_MODE_OPTIONS } from '@/utils/replyDisplayMode';
 import type { ReplyTreePrefetchProgress } from '@/utils/replyTreePrefetch';
 
@@ -37,6 +39,8 @@ export interface TopicHeaderProps {
   reverseReplies: boolean;
   onToggleReverseReplies: () => void;
   treePrefetchProgress?: ReplyTreePrefetchProgress | null;
+  treePrefetchError?: unknown;
+  onRetryTreePrefetch?: () => void;
   onTitleLayout?: (event: LayoutChangeEvent) => void;
   onOpenMember: (username?: string, uid?: number) => void;
   onOpenEditTopic: () => void;
@@ -58,6 +62,8 @@ export function TopicHeader({
   reverseReplies,
   onToggleReverseReplies,
   treePrefetchProgress,
+  treePrefetchError,
+  onRetryTreePrefetch,
   onTitleLayout,
   onOpenMember,
   onOpenEditTopic,
@@ -265,9 +271,32 @@ export function TopicHeader({
               >
                 <ActivityIndicator size="small" color={colors.textTertiary} />
                 <Text style={[styles.replyTreeProgressText, { color: colors.textTertiary }]}>
-                  正在整理 · {treePrefetchProgress.loadedPages}/{treePrefetchProgress.targetPages}{' '}
+                  加载并整理 · {treePrefetchProgress.loadedPages}/{treePrefetchProgress.targetPages}{' '}
                   页
                 </Text>
+              </View>
+            ) : treePrefetchError ? (
+              <View style={styles.replyTreeProgress}>
+                <Text style={[styles.replyTreeProgressText, { color: colors.textSecondary }]}>
+                  {getLoadErrorKind(treePrefetchError) === 'rate-limited'
+                    ? '请求过于频繁，请稍后再试'
+                    : getLoadErrorKind(treePrefetchError) === 'challenge'
+                      ? '需要完成安全验证'
+                      : '整理暂停'}
+                </Text>
+                {getLoadErrorKind(treePrefetchError) === 'challenge' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => openChallengeVerificationPage(`/post-${topic.id}-1`)}
+                  >
+                    <Text style={[styles.replyTreeProgressText, { color: colors.brand }]}>
+                      去验证
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Pressable accessibilityRole="button" onPress={onRetryTreePrefetch}>
+                  <Text style={[styles.replyTreeProgressText, { color: colors.brand }]}>重试</Text>
+                </Pressable>
               </View>
             ) : null}
           </View>

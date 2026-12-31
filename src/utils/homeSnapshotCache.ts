@@ -172,6 +172,8 @@ export function trimPageForSnapshot(
 ): PaginatedResult<TopicSummary> | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Partial<PaginatedResult<TopicSummary>>;
+  // RSS 兜底停用期间，不恢复旧版本保存的 RSS 首页快照。
+  if (candidate.source === 'rss') return null;
   if (!Array.isArray(candidate.items) || candidate.items.length === 0) {
     return null;
   }
@@ -190,8 +192,8 @@ export function trimPageForSnapshot(
     return null;
   }
 
-  const source: PaginatedResult<TopicSummary>['source'] =
-    candidate.source === 'rss' ? 'rss' : 'web';
+  // RSS 恢复时可恢复原逻辑：candidate.source === 'rss' ? 'rss' : 'web'。
+  const source: PaginatedResult<TopicSummary>['source'] = 'web';
 
   return {
     items,
