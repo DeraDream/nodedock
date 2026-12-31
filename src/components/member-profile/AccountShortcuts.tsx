@@ -12,6 +12,7 @@ import { radius, type AppColors } from '@/theme/tokens';
 export interface AccountShortcutsProps {
   colors: AppColors;
   balance?: BalanceInfo | null;
+  profileCoin?: number;
   /** 渲染在 Telegram 风格彩色封面内时使用半透明磨砂暗色卡片与高对比白色文字 */
   onCover?: boolean;
 }
@@ -22,8 +23,13 @@ export interface AccountShortcutsProps {
  * - 三等分对称指标栏：鸡腿明细 / 星辰账簿 / 签到统计，下方衔接全宽等级进度条
  * - 双等分并排入口：我的关注 / 我的粉丝
  */
-export function AccountShortcuts({ colors, balance, onCover = false }: AccountShortcutsProps) {
-  const coin = balance ? (balance.coin ?? balance.bronze ?? 0) : null;
+export function AccountShortcuts({
+  colors,
+  balance,
+  profileCoin,
+  onCover = false,
+}: AccountShortcutsProps) {
+  const coin = balance?.coin ?? balance?.bronze ?? profileCoin ?? null;
   const stardust = balance ? (balance.stardust ?? balance.gold ?? 0) : null;
 
   const panelBg = onCover ? 'rgba(0, 0, 0, 0.18)' : colors.surface2;
@@ -132,9 +138,9 @@ export function AccountShortcuts({ colors, balance, onCover = false }: AccountSh
           </Pressable>
         </View>
 
-        {balance ? (
+        {coin !== null && Number.isFinite(coin) && coin >= 0 ? (
           <View style={[styles.progressSection, { borderTopColor: dividerColor }]}>
-            <LevelProgressBar balance={balance} onCover={onCover} />
+            <LevelProgressBar balance={balance ?? undefined} coin={coin} onCover={onCover} />
           </View>
         ) : null}
       </View>

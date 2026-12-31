@@ -19,6 +19,7 @@ export interface DevicePrefs {
   silentChallengeVerify: boolean;
   imageCacheLimitMB: number;
   showPinnedTopics: boolean;
+  extendedLevels: boolean;
   showUserSignatures: boolean;
   autoMinimizeTabBar: boolean;
   telegramClient: TelegramClient;
@@ -33,6 +34,7 @@ const DEFAULT_PREFS: DevicePrefs = {
   silentChallengeVerify: true,
   imageCacheLimitMB: 0,
   showPinnedTopics: true,
+  extendedLevels: false,
   showUserSignatures: true,
   autoMinimizeTabBar: true,
   telegramClient: 'system',
@@ -41,6 +43,7 @@ const DEFAULT_PREFS: DevicePrefs = {
 let snapshot: DevicePrefs = DEFAULT_PREFS;
 let loaded = false;
 let loadPromise: Promise<DevicePrefs> | null = null;
+let pendingUpdates: Partial<DevicePrefs> = {};
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -76,6 +79,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       autoMinimize,
       telegram,
       signatures,
+      extendedLevels,
     ] = await Promise.all([
       getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
       getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
@@ -86,6 +90,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       getPrefItem(STORAGE_KEYS.AUTO_MINIMIZE_TAB_BAR),
       getPrefItem(STORAGE_KEYS.TELEGRAM_CLIENT),
       getPrefItem(STORAGE_KEYS.SHOW_USER_SIGNATURES),
+      getPrefItem(STORAGE_KEYS.EXTENDED_LEVELS),
     ]);
     snapshot = {
       imageWifiOnly: wifiOnly === '1',
@@ -94,10 +99,13 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       silentChallengeVerify: silent !== '0',
       imageCacheLimitMB: parseCacheLimit(cacheLimit),
       showPinnedTopics: showPinned !== '0',
+      extendedLevels: extendedLevels === '1',
       showUserSignatures: signatures !== '0',
       autoMinimizeTabBar: autoMinimize !== '0',
       telegramClient: resolveTelegramClient(telegram),
+      ...pendingUpdates,
     };
+    pendingUpdates = {};
     loaded = true;
     emit();
     return snapshot;
@@ -110,6 +118,7 @@ export function getDevicePrefs(): DevicePrefs {
 }
 
 function update(patch: Partial<DevicePrefs>, key: string, value: string) {
+  if (!loaded || loadPromise) pendingUpdates = { ...pendingUpdates, ...patch };
   snapshot = { ...snapshot, ...patch };
   emit();
   void setPrefItem(key, value);
@@ -142,6 +151,10 @@ export function setSilentChallengeVerify(enabled: boolean): void {
 export function setImageCacheLimitMB(limit: number): void {
   const value = parseCacheLimit(String(limit));
   update({ imageCacheLimitMB: value }, STORAGE_KEYS.IMAGE_CACHE_LIMIT_MB, String(value));
+}
+
+export function setExtendedLevels(enabled: boolean): void {
+  update({ extendedLevels: enabled }, STORAGE_KEYS.EXTENDED_LEVELS, enabled ? '1' : '0');
 }
 
 export function setShowPinnedTopics(enabled: boolean): void {

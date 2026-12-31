@@ -6,6 +6,8 @@ import { memberAvatarUrl } from '@/api/account';
 import { AvatarImage } from '@/components/AvatarImage';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
+import { useDevicePrefs } from '@/store/devicePrefs';
+import { displayLevel } from '@/utils/levelProgress';
 import type { MemberListItem } from '@/utils/accountParsers';
 
 /** 用户列表的一行（关注 / 粉丝 / 用户搜索共用）。 */
@@ -21,8 +23,10 @@ export function MemberListRow({
   action?: { label: string; onPress: (member: MemberListItem) => void; busy?: boolean };
 }) {
   const { colors } = useAppTheme();
+  const { extendedLevels } = useDevicePrefs();
+  const rank = displayLevel(member.rank, member.coin, extendedLevels);
   const meta = [
-    member.rank !== undefined ? `Lv.${member.rank}` : null,
+    rank !== undefined ? `Lv.${rank}${rank >= 7 ? ' 续算' : ''}` : null,
     member.posts !== undefined ? `主题 ${member.posts}` : null,
     member.comments !== undefined ? `回复 ${member.comments}` : null,
     member.fans !== undefined ? `粉丝 ${member.fans}` : null,

@@ -16,6 +16,7 @@ import {
 import { buildDynamicSignPayload, computeDynamicSign } from '@/utils/dynamicSign';
 import {
   computeLevelProgress,
+  displayLevel,
   formatLevelProgress,
   levelFromCoin,
   levelThreshold,
@@ -45,6 +46,15 @@ describe('等级进度', () => {
     expect(levelFromCoin(99999)).toBe(6);
   });
 
+  it('鸡腿优先，缺失时回退 rank', () => {
+    expect(displayLevel(6, 0, true)).toBe(0);
+    expect(displayLevel(1, 4900, true)).toBe(7);
+    expect(displayLevel(1, 4900, false)).toBe(6);
+    expect(displayLevel(4, undefined, true)).toBe(4);
+    expect(displayLevel(9, undefined, true)).toBe(6);
+    expect(displayLevel(undefined, undefined, true)).toBeUndefined();
+  });
+
   it('Lv4、1758 鸡腿还差 742', () => {
     const p = computeLevelProgress(4, 1758);
     expect(p).toMatchObject({ level: 4, nextLevel: 5, start: 1600, target: 2500, remaining: 742 });
@@ -57,12 +67,19 @@ describe('等级进度', () => {
     expect(max.isMax).toBe(true);
     expect(max.fraction).toBe(1);
     expect(formatLevelProgress(max)).toBe('Lv6 已满级');
-    expect(computeLevelProgress(9, 10).isMax).toBe(true);
-    // 刚升级但等级还没刷新：进度限制在 0–1
+    expect(computeLevelProgress(9, 10).level).toBe(0);
     const stale = computeLevelProgress(3, 1700);
-    expect(stale.fraction).toBe(1);
-    expect(formatLevelProgress(stale)).toBe('Lv3 → Lv4，即将升级');
-    expect(computeLevelProgress(2, 100).fraction).toBe(0);
+    expect(stale.level).toBe(4);
+    expect(stale.fraction).toBeCloseTo(100 / 900);
+    expect(computeLevelProgress(2, 100).level).toBe(1);
+    expect([3599, 3600, 4899, 4900, 6400, 8100].map((c) => levelFromCoin(c, true))).toEqual([
+      5, 6, 6, 7, 8, 9,
+    ]);
+    expect(computeLevelProgress(6, 4900, true)).toMatchObject({
+      level: 7,
+      nextLevel: 8,
+      fraction: 0,
+    });
     expect(computeLevelProgress(undefined, 450)).toMatchObject({ level: 2, remaining: 450 });
   });
 });

@@ -75,6 +75,7 @@ import {
   setImageWifiOnly,
   setListSwipeActions,
   setShowPinnedTopics,
+  setExtendedLevels,
   setShowUserSignatures,
   setSilentChallengeVerify,
   useDevicePrefs,
@@ -169,7 +170,7 @@ const SETTINGS_GROUP_KEYWORDS = {
   appearance:
     '外观 主题 主题模式 主题色 自定义颜色 文字大小 字体 图标 应用图标 动画 启动过渡动画 底部导航栏 滚动时自动收起底部栏 自动隐藏',
   reading:
-    '阅读 列表 列表样式 列表显示摘要 显示今日热议 正文图片 仅 Wi-Fi 自动加载图片 剪贴板 识别剪贴板中的帖子链接 首页卡片左滑操作 显示置顶帖 显示用户签名 签名 回复样式 外链打开方式 Telegram 默认客户端',
+    '阅读 等级 续算 列表 列表样式 列表显示摘要 显示今日热议 正文图片 仅 Wi-Fi 自动加载图片 剪贴板 识别剪贴板中的帖子链接 首页卡片左滑操作 显示置顶帖 显示用户签名 签名 回复样式 外链打开方式 Telegram 默认客户端',
   preview: '排版 预览 字体',
   checkin: '每日签到 自动签到 随机 鸡腿',
   network: '网络 cloudflare 安全验证 网络自检 网络检测 诊断',
@@ -249,6 +250,7 @@ export function NativeSettingsScreen({
     clipboardLinkDetect,
     listSwipeActions,
     showPinnedTopics,
+    extendedLevels,
     showUserSignatures,
     silentChallengeVerify,
     autoMinimizeTabBar,
@@ -799,6 +801,14 @@ export function NativeSettingsScreen({
                 />
               </Toggle>
 
+              <Toggle isOn={extendedLevels} onIsOnChange={setExtendedLevels}>
+                <SettingsIconTitle
+                  title="续算显示等级"
+                  subtitle="Lv7 及以上为本地续算，并非官方等级"
+                  systemName="chart.bar.fill"
+                  color="purple"
+                />
+              </Toggle>
               <Toggle isOn={showUserSignatures} onIsOnChange={setShowUserSignatures}>
                 <SettingsIconTitle title="显示用户签名" systemName="signature" color="blue" />
               </Toggle>

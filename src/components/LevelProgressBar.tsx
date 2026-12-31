@@ -1,29 +1,41 @@
-import { Host, ProgressView } from '@expo/ui/swift-ui';
-import { tint } from '@expo/ui/swift-ui/modifiers';
 import React, { useMemo } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import type { BalanceInfo } from '@/api';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { levelGradientColor } from '@/theme/memberLevel';
+import { useDevicePrefs } from '@/store/devicePrefs';
 import { computeLevelProgress, formatLevelProgress } from '@/utils/levelProgress';
 
-/** 自己主页上的等级进度：iOS 用原生 ProgressView（SwiftUI），其他平台用简单进度条。 */
+/** 已知鸡腿数时显示等级区间进度。 */
 export function LevelProgressBar({
   balance,
+  coin: coinProp,
+  rank: rankProp,
   onCover = false,
 }: {
-  balance: BalanceInfo;
+  balance?: BalanceInfo;
+  coin?: number;
+  rank?: number;
   onCover?: boolean;
 }) {
   const { colors } = useAppTheme();
+  const { extendedLevels } = useDevicePrefs();
+  const coin = coinProp ?? balance?.coin ?? balance?.bronze;
+  const rank = rankProp ?? balance?.rank ?? balance?.silver;
   const progress = useMemo(
-    () => computeLevelProgress(balance.rank ?? balance.silver, balance.coin ?? balance.bronze ?? 0),
-    [balance.bronze, balance.coin, balance.rank, balance.silver],
+    () =>
+      typeof coin === 'number' && Number.isFinite(coin) && coin >= 0
+        ? computeLevelProgress(rank, coin, extendedLevels)
+        : null,
+    [coin, rank, extendedLevels],
   );
+  if (!progress) return null;
   const label = formatLevelProgress(progress);
   const labelColor = onCover ? 'rgba(255, 255, 255, 0.90)' : colors.textSecondary;
   const countColor = onCover ? 'rgba(255, 255, 255, 0.72)' : colors.textTertiary;
-  const barTint = onCover ? '#FFFFFF' : colors.brand;
+  const startColor = levelGradientColor(progress.level);
+  const endColor = levelGradientColor(progress.nextLevel ?? progress.level);
   const trackBg = onCover ? 'rgba(255, 255, 255, 0.22)' : colors.surface2;
 
   return (
@@ -42,20 +54,18 @@ export function LevelProgressBar({
           </Text>
         ) : null}
       </View>
-      {Platform.OS === 'ios' && !onCover ? (
-        <Host matchContents={{ vertical: true }} style={styles.host}>
-          <ProgressView value={progress.fraction} modifiers={[tint(barTint)]} />
-        </Host>
-      ) : (
-        <View style={[styles.track, { backgroundColor: trackBg }]}>
-          <View
-            style={[
-              styles.fill,
-              { backgroundColor: barTint, width: `${Math.round(progress.fraction * 100)}%` },
-            ]}
-          />
-        </View>
-      )}
+      <View style={[styles.track, { backgroundColor: trackBg }]}>
+        <View
+          style={[
+            styles.fill,
+            {
+              backgroundColor: startColor,
+              width: `${progress.fraction * 100}%`,
+              experimental_backgroundImage: `linear-gradient(90deg, ${startColor}, ${endColor})`,
+            },
+          ]}
+        />
+      </View>
     </View>
   );
 }

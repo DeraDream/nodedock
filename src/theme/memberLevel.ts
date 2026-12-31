@@ -7,12 +7,20 @@ const levels = [
   ['#2672D5', '#284CBE', '#204FA8', '#E4EFFF', '#A5CCFF', '#1C3556'], // blue
   ['#A46200', '#B44709', '#8B4B04', '#FFF0D2', '#FFD181', '#473218'], // amber
   ['#A53AD2', '#5143D8', '#6538AE', '#F0E8FF', '#D7B9FF', '#382659'], // violet
+  ['#1266A8', '#173B79', '#174E84', '#E2EEFA', '#A8D5FF', '#1B344E'],
+  ['#B34F62', '#783C68', '#87384F', '#FBE8ED', '#FFB9CA', '#4A2938'],
+  ['#A66A0A', '#70420C', '#805208', '#FFF0D7', '#FFD48C', '#493319'],
+  ['#5948A6', '#193B68', '#4C438E', '#EAE9FA', '#C8C4FF', '#302B4B'],
 ] as const;
 
+export function levelGradientColor(rank: number): string {
+  return rank < 1 ? '#858B94' : levels[Math.min(rank, levels.length) - 1][1];
+}
+
 export function memberLevelColors(rank: number | undefined, dark: boolean) {
-  if (rank === undefined || !Number.isInteger(rank) || rank < 1 || rank > levels.length)
-    return null;
-  const [start, end, lightText, lightFill, darkText, darkFill] = levels[rank - 1];
+  if (rank === undefined || !Number.isInteger(rank) || rank < 1) return null;
+  const [start, end, lightText, lightFill, darkText, darkFill] =
+    levels[Math.min(rank, levels.length) - 1];
   return {
     color: dark ? darkText : lightText,
     backgroundColor: dark ? darkFill : lightFill,

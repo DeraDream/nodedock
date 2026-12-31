@@ -77,7 +77,8 @@ export function DrawerAccountSheet({
                   style={[styles.sheetAccountSub, { color: colors.textSecondary }]}
                   numberOfLines={1}
                 >
-                  Lv.{displayRank ?? 0} · 鸡腿 {displayCoin ?? 0}
+                  Lv.{displayRank ?? 0}
+                  {(displayRank ?? 0) >= 7 ? ' 续算' : ''} · 鸡腿 {displayCoin ?? 0}
                 </Text>
               </View>
               <Ionicons name="checkmark-circle" size={22} color={colors.success} />

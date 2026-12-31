@@ -10,6 +10,8 @@ import { createMemberBadgeQueue } from '@/utils/memberBadgeQueue';
 import { getUserTagColorPreset, useUserTag } from '@/store/userTagsStore';
 import { memberLevelColors } from '@/theme/memberLevel';
 import { useAppTheme } from '@/theme/ThemeProvider';
+import { useDevicePrefs } from '@/store/devicePrefs';
+import { displayLevel } from '@/utils/levelProgress';
 
 export const MemberBadgeRefreshContext = createContext<string | undefined>(undefined);
 
@@ -55,7 +57,10 @@ export function UserMetaBadges({
     }, [fetchEnabled, refreshScope, showTrustMeta, uid, username]),
   );
 
-  const rank = showTrustMeta && Number.isFinite(cachedMeta?.rank) ? cachedMeta?.rank : undefined;
+  const { extendedLevels } = useDevicePrefs();
+  const rank = showTrustMeta
+    ? displayLevel(cachedMeta?.rank, cachedMeta?.coin, extendedLevels)
+    : undefined;
   const days = showTrustMeta ? formatJoinDays(cachedMeta?.created) : null;
   if (rank === undefined && !days && !userTag) return null;
 
@@ -85,6 +90,7 @@ export function UserMetaBadges({
                 numberOfLines={1}
               >
                 Lv.{rank}
+                {rank >= 7 ? ' 续算' : ''}
               </Text>
             </View>
           ) : null}

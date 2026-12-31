@@ -27,7 +27,7 @@ it.each([false, true])('provides six distinct legible level badges (dark=%s)', (
 });
 
 it('keeps missing and unsupported levels neutral', () => {
-  for (const rank of [undefined, 0, -1, 1.5, 7, NaN]) {
+  for (const rank of [undefined, 0, -1, 1.5, NaN]) {
     expect(memberLevelColors(rank, false)).toBeNull();
   }
 });

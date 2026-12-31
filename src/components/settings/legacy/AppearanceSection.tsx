@@ -14,6 +14,7 @@ import {
   setListSwipeActions,
   setSilentChallengeVerify,
   useDevicePrefs,
+  setExtendedLevels,
 } from '@/store/devicePrefs';
 import type {
   ContentImageMode,
@@ -563,8 +564,13 @@ export function AppearanceSection({
 }
 
 function DevicePrefSwitches({ colors }: { colors: AppColors }) {
-  const { imageWifiOnly, clipboardLinkDetect, listSwipeActions, silentChallengeVerify } =
-    useDevicePrefs();
+  const {
+    imageWifiOnly,
+    clipboardLinkDetect,
+    listSwipeActions,
+    silentChallengeVerify,
+    extendedLevels,
+  } = useDevicePrefs();
   const launchAnimSupported = isLaunchAnimationSupported();
   const [launchAnimEnabled, setLaunchAnimEnabled] = useState(true);
 
@@ -593,6 +599,12 @@ function DevicePrefSwitches({ colors }: { colors: AppColors }) {
           },
         ]
       : []),
+    {
+      key: 'extendedLevels',
+      title: '续算显示等级（Lv7+ 非官方等级）',
+      value: extendedLevels,
+      onChange: setExtendedLevels,
+    },
     {
       key: 'wifi',
       title: '仅 Wi-Fi 自动加载图片',

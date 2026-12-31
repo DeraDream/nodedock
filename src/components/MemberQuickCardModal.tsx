@@ -22,6 +22,9 @@ import { members, rememberMemberUid } from '@/api';
 import { fetchMemberProfileDetail, findMembers, memberAvatarUrl } from '@/api/account';
 import { useBlockUserMenu } from '@/hooks/useBlockUserMenu';
 import { AvatarImage } from '@/components/AvatarImage';
+import { LevelProgressBar } from '@/components/LevelProgressBar';
+import { useDevicePrefs } from '@/store/devicePrefs';
+import { displayLevel } from '@/utils/levelProgress';
 import { ProBadge } from '@/components/ProBadge';
 import { RoleBadges } from '@/components/RoleBadges';
 import { StardustTransferSheet } from '@/components/StardustTransferSheet';
@@ -110,7 +113,9 @@ function MemberQuickCardSheet({
   const openBlockUserMenu = useBlockUserMenu();
   const [transferAccountKey, setTransferAccountKey] = useState<string | null>(null);
   const cachedMeta = useCachedMemberMeta(target.username);
-  const level = memberLevelColors(cachedMeta?.rank, colors.isDark);
+  const { extendedLevels } = useDevicePrefs();
+  const rank = displayLevel(cachedMeta?.rank, cachedMeta?.coin, extendedLevels);
+  const level = memberLevelColors(rank, colors.isDark);
   const existingTag = useUserTag(target.username);
 
   const [loadingInfo, setLoadingInfo] = useState(false);
@@ -439,7 +444,7 @@ function MemberQuickCardSheet({
                       <Text
                         style={[styles.statValue, { color: level?.color ?? colors.textPrimary }]}
                       >
-                        {cachedMeta?.rank !== undefined ? `Lv.${cachedMeta.rank}` : '—'}
+                        {rank !== undefined ? `Lv.${rank}${rank >= 7 ? ' 续算' : ''}` : '—'}
                       </Text>
                       <Text style={[styles.statLabel, { color: colors.textTertiary }]}>等级</Text>
                     </View>
@@ -478,6 +483,14 @@ function MemberQuickCardSheet({
                       </>
                     ) : null}
                   </View>
+
+                  {typeof cachedMeta?.coin === 'number' &&
+                  Number.isFinite(cachedMeta.coin) &&
+                  cachedMeta.coin >= 0 ? (
+                    <View style={{ marginHorizontal: 4, marginBottom: 12 }}>
+                      <LevelProgressBar coin={cachedMeta.coin} rank={cachedMeta.rank} />
+                    </View>
+                  ) : null}
 
                   {/* 3. 本地自定义标签与备注区域 */}
                   <View

@@ -6,6 +6,8 @@ import { DrumstickIcon } from '@/components/DrumstickIcon';
 import { memberLevelColors } from '@/theme/memberLevel';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
+import { useDevicePrefs } from '@/store/devicePrefs';
+import { displayLevel } from '@/utils/levelProgress';
 
 interface BalanceBadgeProps {
   balance: BalanceInfo;
@@ -16,7 +18,10 @@ interface BalanceBadgeProps {
 export function BalanceBadge({ balance, compact = false, style }: BalanceBadgeProps) {
   const { colors } = useAppTheme();
 
-  const rank = balance.rank ?? balance.silver ?? 0;
+  const { extendedLevels } = useDevicePrefs();
+  const rank =
+    displayLevel(balance.rank ?? balance.silver, balance.coin ?? balance.bronze, extendedLevels) ??
+    0;
   const level = memberLevelColors(rank, colors.isDark);
   const coin = balance.coin ?? balance.bronze ?? 0;
   const stardust = balance.stardust ?? balance.gold ?? 0;
@@ -43,6 +48,7 @@ export function BalanceBadge({ balance, compact = false, style }: BalanceBadgePr
             allowFontScaling={false}
           >
             Lv.{rank}
+            {rank >= 7 ? ' 续算' : ''}
           </Text>
         </View>
       ) : null}

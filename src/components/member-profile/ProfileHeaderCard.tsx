@@ -15,6 +15,9 @@ import Animated, {
 import type { BalanceInfo, Member } from '@/api';
 import { AvatarImage } from '@/components/AvatarImage';
 import { AccountShortcuts } from '@/components/member-profile/AccountShortcuts';
+import { LevelProgressBar } from '@/components/LevelProgressBar';
+import { useDevicePrefs } from '@/store/devicePrefs';
+import { displayLevel } from '@/utils/levelProgress';
 import { ProfileCoverPattern } from '@/components/member-profile/ProfileCoverPattern';
 import { openMemberQuickCard } from '@/components/MemberQuickCardModal';
 import { ProBadge } from '@/components/ProBadge';
@@ -77,8 +80,16 @@ export function ProfileHeaderCard({
   onOpenReadme,
 }: ProfileHeaderCardProps) {
   const { width } = useWindowDimensions();
-  const selfBalanceRank = myBalance ? (myBalance.rank ?? myBalance.silver ?? 0) : 0;
-  const rank = isSelf ? selfBalanceRank || (member?.rank ?? 0) : (member?.rank ?? 0);
+  const { extendedLevels } = useDevicePrefs();
+  const profileCoin = isSelf
+    ? (myBalance?.coin ?? myBalance?.bronze ?? coin ?? member?.coin)
+    : coin;
+  const rank =
+    displayLevel(
+      isSelf ? (myBalance?.rank ?? myBalance?.silver ?? member?.rank) : member?.rank,
+      profileCoin,
+      extendedLevels,
+    ) ?? 0;
   const level = memberLevelColors(rank, colors.isDark);
   const joinDaysLabel = formatJoinDays(member?.created);
   const userTag = useUserTag(member?.username ?? username);
@@ -166,6 +177,7 @@ export function ProfileHeaderCard({
               <View style={[styles.levelPill, level?.badge]}>
                 <Text style={styles.levelPillText} allowFontScaling={false}>
                   Lv.{rank}
+                  {rank >= 7 ? ' 续算' : ''}
                 </Text>
               </View>
             ) : null}
@@ -229,6 +241,15 @@ export function ProfileHeaderCard({
             </View>
           ) : null}
         </View>
+
+        {!isSelf &&
+        typeof profileCoin === 'number' &&
+        Number.isFinite(profileCoin) &&
+        profileCoin >= 0 ? (
+          <View style={{ width: '100%', marginTop: 12 }}>
+            <LevelProgressBar coin={profileCoin} rank={member?.rank} onCover />
+          </View>
+        ) : null}
 
         {/* Peer Actions (!isOwnProfile) or Self Account Shortcuts */}
         {!isOwnProfile && targetUsername ? (
@@ -313,7 +334,9 @@ export function ProfileHeaderCard({
           </View>
         ) : null}
 
-        {isSelf ? <AccountShortcuts colors={colors} balance={myBalance} onCover /> : null}
+        {isSelf ? (
+          <AccountShortcuts colors={colors} balance={myBalance} profileCoin={profileCoin} onCover />
+        ) : null}
         {member?.username || targetUsername || username ? (
           <Pressable
             accessibilityRole="button"

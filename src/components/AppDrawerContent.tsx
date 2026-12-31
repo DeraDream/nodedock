@@ -18,6 +18,8 @@ import { styles } from '@/components/drawer/styles';
 import { openNativeSeekMailModal, useSeekMailEntry } from '@/hooks/useSeekMailEntry';
 import { markDailyCheckinCompleted } from '@/services/autoCheckin';
 import { useAuth } from '@/store/AuthProvider';
+import { useDevicePrefs } from '@/store/devicePrefs';
+import { displayLevel } from '@/utils/levelProgress';
 import { useReadLater } from '@/store/readLater';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
@@ -56,8 +58,13 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
   const displayAvatar = member?.avatar ?? webSession?.avatar;
   const displayUid = member?.id ?? webSession?.uid;
   const displayBio = member?.bio?.trim() || undefined;
-  const displayRank = myBalance?.rank ?? member?.rank ?? webSession?.rank;
+  const { extendedLevels } = useDevicePrefs();
   const displayCoin = myBalance?.coin ?? myBalance?.bronze ?? member?.coin ?? webSession?.coin;
+  const displayRank = displayLevel(
+    myBalance?.rank ?? myBalance?.silver ?? member?.rank ?? webSession?.rank,
+    displayCoin,
+    extendedLevels,
+  );
   const displayStardust =
     myBalance?.stardust ?? myBalance?.gold ?? member?.stardust ?? webSession?.stardust;
   const unreadNotifications = isAuthenticated ? (myBalance?.unreadNotifications ?? 0) : 0;
