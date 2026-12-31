@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>SVG 清晰度对照 · NodeDock</title>
+  <title>SVG 缩放对照 · NodeDock</title>
   <style>
     :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: #f4f6f5; color: #1a1a1b; }
     * { box-sizing: border-box; }
@@ -18,8 +18,13 @@
     .number { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 8px; background: #e7f6eb; color: #268a49; font-size: 13px; font-weight: 700; }
     h2 { font-size: 16px; margin: 0; }
     .caption { margin: 0 0 12px 33px; color: #69716d; font-size: 13px; line-height: 1.5; }
-    .stage { width: 100%; background: #eef0ef; border-radius: 10px; overflow: hidden; }
-    img { display: block; width: 100%; height: auto; }
+    .stage { position: relative; width: 100%; aspect-ratio: 720 / 324; background: #eef0ef; border-radius: 10px; overflow: hidden; }
+    .canvas { position: absolute; top: 0; left: 0; border: 0; transform-origin: top left; }
+    .scale-1 { width: 100%; height: 100%; }
+    .scale-15 { width: 150%; height: 150%; transform: scale(0.666666667); }
+    .scale-2 { width: 200%; height: 200%; transform: scale(.5); }
+    .scale-3 { width: 300%; height: 300%; transform: scale(.333333333); }
+    img { display: block; width: 100%; height: 100%; }
     .note { font-size: 13px; color: #69716d; line-height: 1.65; margin: 22px 2px 0; }
     a { color: #268a49; }
     @media (prefers-color-scheme: dark) {
@@ -34,25 +39,30 @@
 </head>
 <body>
 <main>
-  <div class="eyebrow">NODEDOCK · 图片显示测试</div>
-  <h1>SVG 清晰度对照</h1>
-  <p class="intro">请用 iPhone Safari 比较三张图。它们显示宽度相同，请重点看小字和条码，再留意右侧橙色区域的动画。</p>
+  <div class="eyebrow">NODEDOCK · WEBKIT 渲染尺寸测试</div>
+  <h1>SVG 缩放对照</h1>
+  <p class="intro">四张图使用同一份<strong>未修改的原始 SVG</strong>，最终显示大小相同。请用 iPhone Safari 比较文字、条码清晰度，并观察橙色区域的动画。</p>
   <section class="card">
-    <div class="label"><span class="number">1</span><h2>原版</h2></div>
-    <p class="caption">原始 SVG，阴影应用于整组内容。</p>
-    <div class="stage"><img src="original.svg" alt="原版资产验证卡片"></div>
+    <div class="label"><span class="number">1</span><h2>原始尺寸（1×）</h2></div>
+    <p class="caption">直接按显示宽度绘制，作为对照。</p>
+    <div class="stage"><iframe class="canvas scale-1" src="frame.html" title="原始尺寸渲染的资产卡片" scrolling="no"></iframe></div>
   </section>
   <section class="card">
-    <div class="label"><span class="number">2</span><h2>仅背景有阴影</h2></div>
-    <p class="caption">阴影移到白色底板，文字、条码和动画不再套阴影滤镜。</p>
-    <div class="stage"><img src="background-shadow.svg" alt="仅背景有阴影的资产验证卡片"></div>
+    <div class="label"><span class="number">2</span><h2>1.5× 布局后缩小</h2></div>
+    <p class="caption">内部放大到 1.5 倍，再整体缩回相同的显示尺寸。</p>
+    <div class="stage"><iframe class="canvas scale-15" src="frame.html" title="1.5 倍布局后缩小的资产卡片" scrolling="no"></iframe></div>
   </section>
   <section class="card">
-    <div class="label"><span class="number">3</span><h2>关闭阴影</h2></div>
-    <p class="caption">仅去掉整组阴影，用于判断滤镜是否导致模糊。</p>
-    <div class="stage"><img src="no-shadow.svg" alt="没有阴影的资产验证卡片"></div>
+    <div class="label"><span class="number">3</span><h2>2× 布局后缩小</h2></div>
+    <p class="caption">内部放大到 2 倍，再整体缩回相同的显示尺寸。</p>
+    <div class="stage"><iframe class="canvas scale-2" src="frame.html" title="2 倍布局后缩小的资产卡片" scrolling="no"></iframe></div>
   </section>
-  <p class="note">三个版本基于同一份公开 SVG 快照制作，资产状态不是实时数据；只用于比较显示效果。此页面不会修改原帖或官网图片。<a href="https://agent-api.nodeseek.org/open/server/5a4ba41d2b8c.svg?style=boarding">查看原始 SVG</a></p>
+  <section class="card">
+    <div class="label"><span class="number">4</span><h2>3× 布局后缩小</h2></div>
+    <p class="caption">内部放大到 3 倍，再整体缩回相同的显示尺寸。</p>
+    <div class="stage"><iframe class="canvas scale-3" src="frame.html" title="3 倍布局后缩小的资产卡片" scrolling="no"></iframe></div>
+  </section>
+  <p class="note">本页使用同一份公开 SVG 快照，未更改 SVG 内容或滤镜，资产状态不是实时数据。网页中的 CSS 缩放只能用于初步验证，浏览器不保证按放大倍数提高实际渲染分辨率；即使这里变清晰，也需在 App 的 WKWebView 中再次实测。<a href="https://agent-api.nodeseek.org/open/server/5a4ba41d2b8c.svg?style=boarding">查看原始 SVG</a></p>
 </main>
 </body>
 </html>
