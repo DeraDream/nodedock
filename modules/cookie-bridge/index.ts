@@ -125,7 +125,10 @@ interface CookieBridgeNativeModule {
   dismissToast?(): void;
   requestStoreReview?(): Promise<boolean>;
   getSeekMailStateAsync?(): Promise<NativeSeekMailState>;
-  presentSeekMail?(colorScheme?: string | null): Promise<NativeSeekMailState>;
+  presentSeekMail?(
+    colorScheme?: string | null,
+    accentColor?: string | null,
+  ): Promise<NativeSeekMailState>;
   clearSeekMailData?(): Promise<boolean>;
 }
 
@@ -138,7 +141,10 @@ export async function openTelegramUniversalLink(url: string): Promise<boolean> {
   return nativeModule?.openTelegramUniversalLink?.(url) ?? false;
 }
 
-export async function inspectNativeCacheDirectory(): Promise<{ imageCacheBytes: number; otherCacheBytes: number } | null> {
+export async function inspectNativeCacheDirectory(): Promise<{
+  imageCacheBytes: number;
+  otherCacheBytes: number;
+} | null> {
   try {
     return (await nativeModule?.inspectCacheDirectory?.()) ?? null;
   } catch {
@@ -316,9 +322,7 @@ export async function getNativePrivacyLockState(): Promise<NativePrivacyLockStat
   return DEFAULT_PRIVACY_LOCK_STATE;
 }
 
-export async function toggleNativePrivacyLock(
-  enabling: boolean,
-): Promise<TogglePrivacyLockResult> {
+export async function toggleNativePrivacyLock(enabling: boolean): Promise<TogglePrivacyLockResult> {
   if (Platform.OS !== 'ios' || typeof nativeModule?.togglePrivacyLock !== 'function') {
     return { allowed: false, state: DEFAULT_PRIVACY_LOCK_STATE };
   }
@@ -396,7 +400,8 @@ export async function nativeUploadNodeSeekAvatar(params: {
   );
 }
 
-export type NativeMediaMenuActionType = 'save' | 'saveAll' | 'copy' | 'share' | 'qr' | 'openBrowser';
+export type NativeMediaMenuActionType =
+  'save' | 'saveAll' | 'copy' | 'share' | 'qr' | 'openBrowser';
 
 export interface NativeMediaContextMenuViewProps extends ViewProps {
   mediaKind?: 'image' | 'gif' | 'video';
@@ -416,13 +421,7 @@ export const NativeMediaContextMenuView: React.ComponentType<NativeMediaContextM
     : null;
 
 export type NativeTopicMenuActionType =
-  | 'readLater'
-  | 'favorite'
-  | 'markRead'
-  | 'copyLink'
-  | 'share'
-  | 'hideTopic'
-  | 'open';
+  'readLater' | 'favorite' | 'markRead' | 'copyLink' | 'share' | 'hideTopic' | 'open';
 
 export interface NativeTopicContextMenuViewProps extends ViewProps {
   inReadLater?: boolean;
@@ -642,11 +641,12 @@ export async function getNativeSeekMailState(): Promise<NativeSeekMailState> {
 
 export async function presentNativeSeekMail(
   colorScheme?: 'light' | 'dark' | null,
+  accentColor?: string | null,
 ): Promise<NativeSeekMailState> {
   if (Platform.OS !== 'ios' || typeof nativeModule?.presentSeekMail !== 'function') {
     return { configured: false, unreadCount: 0, badgeEnabled: true };
   }
-  const raw = await nativeModule.presentSeekMail(colorScheme ?? null);
+  const raw = await nativeModule.presentSeekMail(colorScheme ?? null, accentColor ?? null);
   return {
     configured: Boolean(raw?.configured),
     unreadCount: typeof raw?.unreadCount === 'number' ? Math.max(0, raw.unreadCount) : 0,

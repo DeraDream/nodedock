@@ -320,7 +320,9 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
               icon="mail-outline"
               title="NodeSeek 邮箱"
               badge={seekMail.drawerBadge}
-              onPress={() => closeAndRun(() => void openNativeSeekMailModal(colors.isDark))}
+              onPress={() =>
+                closeAndRun(() => void openNativeSeekMailModal(colors.isDark, colors.brand))
+              }
             />
           ) : null}
         </View>

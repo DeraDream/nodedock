@@ -114,10 +114,38 @@ enum SeekMailFormat {
 /// 黑白主题的反色胶囊按钮：.label 底、.systemBackground 字。
 @MainActor
 enum SeekMailStyle {
+    static var accent: UIColor = UIColor(red: 1, green: 0.27, blue: 0, alpha: 1)
+    static let canvas = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.102, green: 0.102, blue: 0.106, alpha: 1)
+            : UIColor(red: 0.965, green: 0.969, blue: 0.973, alpha: 1)
+    }
+    static let card = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.153, green: 0.153, blue: 0.161, alpha: 1)
+            : .white
+    }
+    static let surface = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.204, green: 0.208, blue: 0.212, alpha: 1)
+            : UIColor(red: 0.949, green: 0.953, blue: 0.961, alpha: 1)
+    }
+
+    static func setAccent(hex: String?) {
+        let value = (hex ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard value.count == 6, let rgb = UInt32(value, radix: 16) else {
+            accent = UIColor(red: 1, green: 0.27, blue: 0, alpha: 1)
+            return
+        }
+        accent = UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                         green: CGFloat((rgb >> 8) & 255) / 255,
+                         blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    }
+
     static func codeButtonConfiguration(_ title: String, compact: Bool) -> UIButton.Configuration {
         var configuration = UIButton.Configuration.filled()
-        configuration.baseBackgroundColor = .label
-        configuration.baseForegroundColor = .systemBackground
+        configuration.baseBackgroundColor = accent.withAlphaComponent(0.12)
+        configuration.baseForegroundColor = accent
         configuration.cornerStyle = .capsule
         configuration.contentInsets = compact
             ? NSDirectionalEdgeInsets(top: 4, leading: 9, bottom: 4, trailing: 9)
@@ -166,8 +194,8 @@ final class SeekMailCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private func setup() {
-        unreadDot.backgroundColor = .label
-        unreadDot.layer.cornerRadius = 4
+        unreadDot.backgroundColor = SeekMailStyle.accent
+        unreadDot.layer.cornerRadius = 3
         unreadDot.translatesAutoresizingMaskIntoConstraints = false
 
         senderLabel.font = SeekMailFont.of(.body)
@@ -208,14 +236,14 @@ final class SeekMailCell: UITableViewCell {
         contentView.addSubview(unreadDot)
         contentView.addSubview(row)
         NSLayoutConstraint.activate([
-            unreadDot.widthAnchor.constraint(equalToConstant: 8),
-            unreadDot.heightAnchor.constraint(equalToConstant: 8),
+            unreadDot.widthAnchor.constraint(equalToConstant: 6),
+            unreadDot.heightAnchor.constraint(equalToConstant: 6),
             unreadDot.centerXAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
             unreadDot.centerYAnchor.constraint(equalTo: senderLabel.centerYAnchor),
             row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             row.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
-            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
-            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10)
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12)
         ])
         separatorInset = UIEdgeInsets(top: 0, left: 24, bottom: 0, right: 0)
     }
@@ -223,7 +251,7 @@ final class SeekMailCell: UITableViewCell {
     func configure(mail: SeekMail, recipient: SeekMailboxDisplay?, keyword: String) {
         unreadDot.isHidden = mail.isRead
         let sender = mail.fromName ?? mail.fromAddress
-        senderLabel.font = SeekMailFont.of(.body).withWeight(mail.isRead ? .regular : .semibold)
+        senderLabel.font = SeekMailFont.of(.subheadline).withWeight(mail.isRead ? .medium : .semibold)
         senderLabel.attributedText = SeekMailFormat.highlighted(sender, keyword: keyword, font: senderLabel.font, color: .label)
         flagView.isHidden = mail.isFlagged == false
         attachmentView.isHidden = mail.hasAttachments == false
@@ -234,7 +262,7 @@ final class SeekMailCell: UITableViewCell {
         let subjectFont = SeekMailFont.of(.subheadline).withWeight(mail.isRead ? .regular : .semibold)
         subjectLabel.attributedText = SeekMailFormat.highlighted(subject, keyword: keyword, font: subjectFont, color: .label)
 
-        let previewFont = SeekMailFont.of(.subheadline)
+        let previewFont = SeekMailFont.of(.footnote)
         let preview = NSMutableAttributedString()
         if let recipient {
             preview.append(NSAttributedString(string: "→ \(recipient.title) · ", attributes: [
@@ -436,6 +464,7 @@ final class SeekMailMailboxTagsView: UIView {
     private static let settingsWidth: CGFloat = 44
     private var tags: [SeekMailMailboxTag] = []
     private var selectedID: Int64?
+    private var needsSelectedScroll = true
     private var buttons: [UIButton] = []
     private var stableWidths: [CGFloat] = []
     private var measuredFontSize: CGFloat = 0
@@ -449,7 +478,7 @@ final class SeekMailMailboxTagsView: UIView {
         super.init(frame: frame)
         backgroundColor = .systemBackground
         accessibilityIdentifier = "seek-mail-tags"
-        scrollView.showsVerticalScrollIndicator = true
+        scrollView.showsHorizontalScrollIndicator = false
         scrollView.alwaysBounceVertical = false
         addSubview(scrollView)
         toggleButton.accessibilityIdentifier = "seek-mail-tags-toggle"
@@ -482,6 +511,9 @@ final class SeekMailMailboxTagsView: UIView {
                 scrollView.addSubview(button)
                 return button
             }
+        }
+        if self.selectedID != selectedID || self.tags.map(\.id) != tags.map(\.id) {
+            needsSelectedScroll = true
         }
         self.tags = tags
         self.selectedID = selectedID
@@ -527,7 +559,6 @@ final class SeekMailMailboxTagsView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        scrollView.frame = bounds
         guard bounds.width > 0 else { return }
         // 设置按钮占住右侧一列，标签只在左侧排布
         let settingsX = bounds.width - 6 - Self.settingsWidth
@@ -536,7 +567,8 @@ final class SeekMailMailboxTagsView: UIView {
         settingsDivider.frame = CGRect(x: settingsX - 1 / UIScreen.main.scale, y: Self.insets.top + (Self.rowHeight - dividerHeight) / 2,
                                        width: 1 / UIScreen.main.scale, height: dividerHeight)
         settingsDivider.isHidden = buttons.isEmpty
-        let available = settingsDivider.frame.minX - 8 - Self.insets.left
+        scrollView.frame = CGRect(x: 0, y: 0, width: max(0, settingsDivider.frame.minX - 8), height: bounds.height)
+        let available = max(1, scrollView.bounds.width - Self.insets.left)
         let fontSize = SeekMailFont.system(14).pointSize
         if measuredFontSize != fontSize {
             stableWidths = []
@@ -549,39 +581,21 @@ final class SeekMailMailboxTagsView: UIView {
         }
         let widths = stableWidths.map { min($0, available) }
 
-        var visible = Array(buttons.indices)
-        var toggleTitle: String?
-        if flow(widths, available: available).rows > Self.collapsedRows {
-            if isExpanded {
-                toggleTitle = SeekMailL10n.text("收起")
-            } else {
-                (visible, toggleTitle) = collapsedPlan(widths: widths, available: available)
-            }
+        var x = Self.insets.left
+        for (index, button) in buttons.enumerated() {
+            button.isHidden = false
+            button.frame = CGRect(x: x, y: Self.insets.top, width: widths[index], height: Self.rowHeight)
+            x += widths[index] + Self.spacing
         }
-
-        var itemWidths = visible.map { widths[$0] }
-        if let toggleTitle {
-            styleToggle(title: toggleTitle)
-            itemWidths.append(ceil(toggleButton.sizeThatFits(CGSize(width: available, height: Self.rowHeight)).width))
-        }
-        let plan = flow(itemWidths, available: available)
-        buttons.forEach { $0.isHidden = true }
-        for (order, index) in visible.enumerated() {
-            buttons[index].isHidden = false
-            buttons[index].frame = plan.frames[order]
-        }
-        toggleButton.isHidden = toggleTitle == nil
-        if toggleTitle != nil, let frame = plan.frames.last { toggleButton.frame = frame }
-
-        // 还没有邮箱时也保留一行，让设置入口可用
-        let rows = max(plan.rows, 1)
-        let contentHeight = Self.insets.top + CGFloat(rows) * Self.rowHeight
-            + CGFloat(rows - 1) * Self.spacing + Self.insets.bottom
-        scrollView.contentSize = CGSize(width: bounds.width, height: contentHeight)
-        let maxHeight = (window?.bounds.height ?? UIScreen.main.bounds.height) * 0.5
-        let height = min(contentHeight, maxHeight)
-        scrollView.isScrollEnabled = contentHeight > height
+        toggleButton.isHidden = true
+        let height = Self.insets.top + Self.rowHeight + Self.insets.bottom
+        scrollView.contentSize = CGSize(width: x + Self.insets.right, height: height)
+        scrollView.isScrollEnabled = scrollView.contentSize.width > scrollView.bounds.width
         if heightConstraint.constant != height { heightConstraint.constant = height }
+        if needsSelectedScroll, let index = tags.firstIndex(where: { $0.id == selectedID }), buttons.indices.contains(index) {
+            needsSelectedScroll = false
+            scrollView.scrollRectToVisible(buttons[index].frame.insetBy(dx: -8, dy: 0), animated: false)
+        }
     }
 
     /// 折叠时尽量多放标签，但要和「展开 N 个」一起挤进两行；选中的邮箱在被折叠的部分时，换到可见的最后一位。
@@ -630,8 +644,8 @@ final class SeekMailMailboxTagsView: UIView {
     private func style(_ button: UIButton, tag: SeekMailMailboxTag, selected: Bool) {
         var configuration = UIButton.Configuration.filled()
         configuration.cornerStyle = .capsule
-        configuration.baseBackgroundColor = selected ? .label : .secondarySystemBackground
-        let foreground: UIColor = selected ? .systemBackground : .label
+        configuration.baseBackgroundColor = selected ? SeekMailStyle.accent.withAlphaComponent(0.12) : SeekMailStyle.surface
+        let foreground: UIColor = selected ? SeekMailStyle.accent : .label
         configuration.baseForegroundColor = foreground
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
         configuration.titleLineBreakMode = .byTruncatingMiddle

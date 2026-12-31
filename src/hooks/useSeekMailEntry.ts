@@ -54,12 +54,12 @@ export async function refreshSeekMailEntryState(): Promise<NativeSeekMailState> 
   return next;
 }
 
-export async function openNativeSeekMailModal(isDark: boolean): Promise<void> {
+export async function openNativeSeekMailModal(isDark: boolean, accentColor: string): Promise<void> {
   if (!isNativeSeekMailSupported()) {
     return;
   }
   try {
-    const next = await presentNativeSeekMail(isDark ? 'dark' : 'light');
+    const next = await presentNativeSeekMail(isDark ? 'dark' : 'light', accentColor);
     emitIfChanged(next);
     // Delayed follow-up refresh in case SeekMailHomeViewController triggered force unread check on dismiss
     setTimeout(() => {

@@ -4,7 +4,6 @@ import { Image as ExpoImage } from 'expo-image';
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -41,7 +40,6 @@ import {
   showRegularLinkActions,
 } from '@/components/rich-content/mentions';
 import { StardustCard } from '@/components/rich-content/StardustCard';
-import { SvgRendererComparison } from '@/components/rich-content/SvgRendererComparison';
 import { TopicLinkContext } from '@/components/rich-content/TopicLinkContext';
 import { VoteCard } from '@/components/rich-content/VoteCard';
 import {
@@ -69,7 +67,6 @@ import {
   useNodeSeekCookieVersion,
 } from '@/utils/nodeseekImage';
 import { searchSelectedText } from '@/utils/selectionSearch';
-import { isSvgComparisonTarget } from '@/utils/svgComparisonTarget';
 import { extractStardustReceipts, stripStardustMarkers } from '@/utils/stardustMarker';
 import { openNativeOrFallbackVideo } from '@/utils/videoPlayer';
 import { extractVoteIds, stripVoteMarkers } from '@/utils/voteMarker';
@@ -735,33 +732,18 @@ const LinkedImageContext = createContext<LinkedImageContextValue | null>(null);
 function LinkedImage({ uri, alt, href }: { uri: string; alt: string; href: string }) {
   const images = useContext(LinkedImageContext);
   const topicContext = useContext(TopicLinkContext);
-  const { colors, typography } = useAppTheme();
   if (!images) return null;
-  const size = images.sizes[uri] ?? imageSizeCache.get(uri);
-  const compare = Platform.OS === 'ios' && Boolean(topicContext) && isSvgComparisonTarget(uri);
-  const openLink = () => openRichContentLink(href, topicContext);
   return (
     <View style={styles.imageSlot}>
-      {compare ? (
-        <Text
-          style={[
-            typography.metadata,
-            { color: colors.textSecondary, fontWeight: '600', marginBottom: spacing.xs },
-          ]}
-        >
-          WKWebView（当前渲染）
-        </Text>
-      ) : null}
       <BlockImage
         uri={uri}
         alt={alt || undefined}
         allUris={images.uris}
         maxWidth={images.width}
-        cachedSize={size}
+        cachedSize={images.sizes[uri] ?? imageSizeCache.get(uri)}
         onMeasure={images.onMeasure}
-        onPress={openLink}
+        onPress={() => openRichContentLink(href, topicContext)}
       />
-      {compare ? <SvgRendererComparison uri={uri} size={size} onPress={openLink} /> : null}
     </View>
   );
 }

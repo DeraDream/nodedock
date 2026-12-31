@@ -695,8 +695,8 @@ public class CookieBridgeModule: Module {
       Self.handleGetSeekMailState(promise: promise)
     }
 
-    AsyncFunction("presentSeekMail") { (colorScheme: String?, promise: Promise) in
-      Self.handlePresentSeekMail(colorScheme: colorScheme, promise: promise)
+    AsyncFunction("presentSeekMail") { (colorScheme: String?, accentColor: String?, promise: Promise) in
+      Self.handlePresentSeekMail(colorScheme: colorScheme, accentColor: accentColor, promise: promise)
     }
 
     AsyncFunction("clearSeekMailData") { (promise: Promise) in
@@ -959,7 +959,7 @@ public class CookieBridgeModule: Module {
     }
   }
 
-  private static func handlePresentSeekMail(colorScheme: String?, promise: Promise) {
+  private static func handlePresentSeekMail(colorScheme: String?, accentColor: String?, promise: Promise) {
     DispatchQueue.main.async {
       MainActor.assumeIsolated {
         SeekMailUnreadMonitor.shared.start()
@@ -968,8 +968,10 @@ public class CookieBridgeModule: Module {
           return
         }
 
+        SeekMailStyle.setAccent(hex: accentColor)
         let homeVC = SeekMailHomeViewController()
         let nav = SeekMailNavigationController(rootViewController: homeVC)
+        nav.view.tintColor = SeekMailStyle.accent
         nav.modalPresentationStyle = .fullScreen
         if colorScheme == "dark" {
           nav.overrideUserInterfaceStyle = .dark

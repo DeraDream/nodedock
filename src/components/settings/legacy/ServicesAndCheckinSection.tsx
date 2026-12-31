@@ -100,7 +100,7 @@ export function ServicesAndCheckinSection({
             <Pressable
               onPress={() => {
                 void Haptics.selectionAsync();
-                void openNativeSeekMailModal(colors.isDark);
+                void openNativeSeekMailModal(colors.isDark, colors.brand);
               }}
               style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.6 : 1 }]}
             >

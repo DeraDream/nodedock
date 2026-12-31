@@ -1446,7 +1446,7 @@ final class SeekMailFolderTabsView: UIView {
         row.alignment = .fill
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
-        indicator.backgroundColor = .label
+        indicator.backgroundColor = SeekMailStyle.accent
         scrollView.addSubview(indicator)
         let separator = UIView()
         separator.backgroundColor = .separator
@@ -1489,7 +1489,7 @@ final class SeekMailFolderTabsView: UIView {
         for (index, button) in buttons.enumerated() {
             let isSelected = scopes[index] == selected
             var configuration = UIButton.Configuration.plain()
-            configuration.baseForegroundColor = isSelected ? .label : .secondaryLabel
+            configuration.baseForegroundColor = isSelected ? SeekMailStyle.accent : .secondaryLabel
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
             var title = AttributedString(titles[index])
             title.font = AppTypography.font(exactPointSize: 15, weight: isSelected ? .semibold : .regular)
@@ -1861,7 +1861,7 @@ final class SeekMailDetailViewController: UIViewController {
     private func makeHeader(_ mail: SeekMail) -> UIView {
         let subject = UILabel()
         subject.text = mail.subject.isEmpty ? SeekMailL10n.text("（无主题）") : mail.subject
-        subject.font = SeekMailFont.of(.title2).withSymbolicTraits(.traitBold)
+        subject.font = SeekMailFont.of(.title3).withSymbolicTraits(.traitBold)
         subject.numberOfLines = 0
         subject.accessibilityIdentifier = "seek-mail-detail-subject"
 
@@ -1902,8 +1902,8 @@ final class SeekMailDetailViewController: UIViewController {
 
         let header = UIStackView(arrangedSubviews: [subject, sender, time, recipient])
         header.axis = .vertical
-        header.spacing = 4
-        header.setCustomSpacing(10, after: subject)
+        header.spacing = 5
+        header.setCustomSpacing(14, after: subject)
         return header
     }
 
@@ -1923,25 +1923,25 @@ final class SeekMailDetailViewController: UIViewController {
         return row
     }
 
-    /// 验证码反色条，一键复制。
+    /// 验证码使用项目强调色，一键复制。
     private func makeCodeBar(_ code: String) -> UIView {
         let bar = UIView()
-        bar.backgroundColor = .label
+        bar.backgroundColor = SeekMailStyle.accent.withAlphaComponent(0.10)
         bar.layer.cornerRadius = 12
         bar.layer.cornerCurve = .continuous
         let title = UILabel()
         title.text = SeekMailL10n.text("验证码")
         title.font = SeekMailFont.of(.footnote)
-        title.textColor = .systemBackground.withAlphaComponent(0.7)
+        title.textColor = .secondaryLabel
         let codeLabel = UILabel()
         codeLabel.text = code
-        codeLabel.font = SeekMailFont.digits(24, weight: .bold)
-        codeLabel.textColor = .systemBackground
+        codeLabel.font = SeekMailFont.digits(22, weight: .semibold)
+        codeLabel.textColor = SeekMailStyle.accent
         codeLabel.adjustsFontSizeToFitWidth = true
         codeLabel.accessibilityIdentifier = "seek-mail-detail-code"
         var configuration = UIButton.Configuration.filled()
-        configuration.baseBackgroundColor = .systemBackground
-        configuration.baseForegroundColor = .label
+        configuration.baseBackgroundColor = SeekMailStyle.accent.withAlphaComponent(0.12)
+        configuration.baseForegroundColor = SeekMailStyle.accent
         configuration.cornerStyle = .capsule
         configuration.title = SeekMailL10n.text("复制")
         let copy = UIButton(configuration: configuration)
@@ -1992,7 +1992,8 @@ final class SeekMailDetailViewController: UIViewController {
         let remoteImages = SeekMailDetailContent.remoteImageCount(in: html)
         if remoteImages > 0, allowsRemoteImages == false {
             var configuration = UIButton.Configuration.gray()
-            configuration.baseForegroundColor = .label
+            configuration.baseBackgroundColor = SeekMailStyle.surface
+            configuration.baseForegroundColor = .secondaryLabel
             configuration.cornerStyle = .medium
             configuration.image = UIImage(systemName: "photo")
             configuration.imagePadding = 6
@@ -2288,10 +2289,11 @@ final class SeekMailComposeViewController: UIViewController {
     private let ccToggle = UIButton(type: .system)
     private let subjectField = UITextField()
     private let bodyView = UITextView()
+    private let bodyPlaceholder = UILabel()
     private let errorLabel = UILabel()
     private lazy var keyboardToolbar: UIToolbar = {
         let toolbar = UIToolbar()
-        toolbar.tintColor = .label
+        toolbar.tintColor = SeekMailStyle.accent
         let dismiss = UIBarButtonItem(
             image: UIImage(systemName: "keyboard.chevron.compact.down"),
             style: .plain, target: self, action: #selector(dismissComposeKeyboard)
@@ -2325,13 +2327,13 @@ final class SeekMailComposeViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         keyboardDismissCoordinator = KeyboardDismissCoordinator(rootView: view, backgrounds: [view, scrollView])
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = SeekMailStyle.canvas
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
             self?.cancelTapped()
         })
+        navigationItem.leftBarButtonItem?.tintColor = SeekMailStyle.accent
         sendItem.style = .done
-        // 黑白主题：主按钮用文字色，不用系统蓝
-        sendItem.tintColor = .label
+        sendItem.tintColor = SeekMailStyle.accent
         sendItem.accessibilityIdentifier = "seek-mail-compose-send"
         navigationItem.rightBarButtonItem = sendItem
         setupLayout()
@@ -2357,7 +2359,7 @@ final class SeekMailComposeViewController: UIViewController {
         view.addSubview(scrollView)
 
         var senderConfiguration = UIButton.Configuration.plain()
-        senderConfiguration.baseForegroundColor = .label
+        senderConfiguration.baseForegroundColor = SeekMailStyle.accent
         senderConfiguration.image = UIImage(systemName: "chevron.up.chevron.down")
         senderConfiguration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
         senderConfiguration.imagePlacement = .trailing
@@ -2376,8 +2378,10 @@ final class SeekMailComposeViewController: UIViewController {
 
         var ccConfiguration = UIButton.Configuration.plain()
         ccConfiguration.title = SeekMailL10n.text("抄送")
-        ccConfiguration.baseForegroundColor = .secondaryLabel
-        ccConfiguration.contentInsets = .zero
+        ccConfiguration.baseForegroundColor = SeekMailStyle.accent
+        ccConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+        ccConfiguration.background.backgroundColor = SeekMailStyle.accent.withAlphaComponent(0.10)
+        ccConfiguration.background.cornerRadius = 8
         ccToggle.configuration = ccConfiguration
         ccToggle.accessibilityIdentifier = "seek-mail-compose-cc-toggle"
         ccToggle.setContentHuggingPriority(.required, for: .horizontal)
@@ -2386,9 +2390,10 @@ final class SeekMailComposeViewController: UIViewController {
         bodyView.inputAccessoryView = keyboardToolbar
         bodyView.font = SeekMailFont.of(.body)
         bodyView.textColor = .label
+        bodyView.tintColor = SeekMailStyle.accent
         bodyView.backgroundColor = .clear
         bodyView.isScrollEnabled = false
-        bodyView.textContainerInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+        bodyView.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         bodyView.textContainer.lineFragmentPadding = 0
         bodyView.delegate = self
         bodyView.accessibilityIdentifier = "seek-mail-compose-body"
@@ -2414,9 +2419,39 @@ final class SeekMailComposeViewController: UIViewController {
         ccRow.isHidden = true
         let subjectRow = makeRow(title: SeekMailL10n.text("主题"), content: subjectField)
 
-        let stack = UIStackView(arrangedSubviews: [senderRow, toRow, ccRow, subjectRow, errorLabel, bodyView])
+        let fields = UIStackView(arrangedSubviews: [senderRow, toRow, ccRow, subjectRow])
+        fields.axis = .vertical
+        fields.backgroundColor = SeekMailStyle.card
+        fields.layer.cornerRadius = 16
+        fields.layer.cornerCurve = .continuous
+        fields.clipsToBounds = true
+
+        let bodyCard = UIView()
+        bodyCard.backgroundColor = SeekMailStyle.card
+        bodyCard.layer.cornerRadius = 16
+        bodyCard.layer.cornerCurve = .continuous
+        bodyView.translatesAutoresizingMaskIntoConstraints = false
+        bodyCard.addSubview(bodyView)
+        bodyPlaceholder.text = SeekMailL10n.text("写下邮件内容…")
+        bodyPlaceholder.font = SeekMailFont.of(.body)
+        bodyPlaceholder.textColor = .placeholderText
+        bodyPlaceholder.isUserInteractionEnabled = false
+        bodyPlaceholder.isAccessibilityElement = false
+        bodyPlaceholder.translatesAutoresizingMaskIntoConstraints = false
+        bodyCard.addSubview(bodyPlaceholder)
+        NSLayoutConstraint.activate([
+            bodyView.topAnchor.constraint(equalTo: bodyCard.topAnchor),
+            bodyView.bottomAnchor.constraint(equalTo: bodyCard.bottomAnchor),
+            bodyView.leadingAnchor.constraint(equalTo: bodyCard.leadingAnchor),
+            bodyView.trailingAnchor.constraint(equalTo: bodyCard.trailingAnchor),
+            bodyPlaceholder.topAnchor.constraint(equalTo: bodyCard.topAnchor, constant: 16),
+            bodyPlaceholder.leadingAnchor.constraint(equalTo: bodyCard.leadingAnchor, constant: 16),
+            bodyPlaceholder.trailingAnchor.constraint(lessThanOrEqualTo: bodyCard.trailingAnchor, constant: -16)
+        ])
+
+        let stack = UIStackView(arrangedSubviews: [fields, errorLabel, bodyCard])
         stack.axis = .vertical
-        stack.setCustomSpacing(8, after: subjectRow)
+        stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         scrollView.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -2424,7 +2459,7 @@ final class SeekMailComposeViewController: UIViewController {
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            stack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 16),
             stack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -16),
             stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
@@ -2435,7 +2470,8 @@ final class SeekMailComposeViewController: UIViewController {
     private func configure(_ field: UITextField, placeholder: String, identifier: String, keyboard: UIKeyboardType) {
         field.inputAccessoryView = keyboardToolbar
         field.placeholder = placeholder
-        field.font = SeekMailFont.of(.body)
+        field.font = SeekMailFont.of(.subheadline)
+        field.tintColor = SeekMailStyle.accent
         field.keyboardType = keyboard
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
@@ -2448,7 +2484,7 @@ final class SeekMailComposeViewController: UIViewController {
     private func makeRow(title: String, content: UIView, trailing: UIView? = nil) -> UIView {
         let label = UILabel()
         label.text = title
-        label.font = SeekMailFont.of(.body)
+        label.font = SeekMailFont.of(.subheadline)
         label.textColor = .secondaryLabel
         label.setContentHuggingPriority(.required, for: .horizontal)
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -2457,14 +2493,14 @@ final class SeekMailComposeViewController: UIViewController {
         row.spacing = 10
         row.alignment = .center
         row.isLayoutMarginsRelativeArrangement = true
-        row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0)
+        row.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
         let separator = UIView()
         separator.backgroundColor = .separator
         separator.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(separator)
         NSLayoutConstraint.activate([
-            separator.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            separator.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 16),
+            separator.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -16),
             separator.bottomAnchor.constraint(equalTo: row.bottomAnchor),
             separator.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
             row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
@@ -2487,6 +2523,7 @@ final class SeekMailComposeViewController: UIViewController {
         ccField.text = content.cc
         subjectField.text = content.subject
         bodyView.text = content.body
+        bodyPlaceholder.isHidden = !content.body.isEmpty
         if content.cc.isEmpty == false { showCC() }
     }
 
@@ -2526,6 +2563,7 @@ final class SeekMailComposeViewController: UIViewController {
         content.cc = ccField.text ?? ""
         content.subject = subjectField.text ?? ""
         content.body = bodyView.text ?? ""
+        bodyPlaceholder.isHidden = !content.body.isEmpty
         errorLabel.isHidden = true
         // 有改动时禁止下滑直接关掉，改为走放弃确认
         navigationController?.isModalInPresentation = hasEdits
@@ -2910,14 +2948,14 @@ final class SeekMailSettingsViewController: UIViewController {
     private enum Section: Int, CaseIterable { case display, mailboxes, key, remove }
     private enum Row {
         case tabBadge, autoRefresh
-        case createMailbox, storage, manage
+        case createMailbox, storage, mailboxCount, manage
         case replaceKey
         case removeKey
     }
 
     private enum StorageState {
         case loading
-        case loaded(String)
+        case loaded(SeekMailQuota)
         case failed
     }
 
@@ -2951,7 +2989,8 @@ final class SeekMailSettingsViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = SeekMailStyle.canvas
+        tableView.backgroundColor = SeekMailStyle.canvas
         tableView.dataSource = self
         tableView.delegate = self
         tableView.accessibilityIdentifier = "seek-mail-settings-list"
@@ -2978,7 +3017,7 @@ final class SeekMailSettingsViewController: UIViewController {
     private func rows(in section: Section) -> [Row] {
         switch section {
         case .display: return [.tabBadge, .autoRefresh]
-        case .mailboxes: return [.createMailbox, .storage, .manage]
+        case .mailboxes: return [.createMailbox, .storage, .mailboxCount, .manage]
         case .key: return [.replaceKey]
         case .remove: return [.removeKey]
         }
@@ -2989,17 +3028,16 @@ final class SeekMailSettingsViewController: UIViewController {
     private func loadStorage() {
         storageTask?.cancel()
         storageState = .loading
-        reloadRow(.storage)
+        reloadQuotaRows()
         storageTask = Task { [weak self, provider] in
             let quota = try? await provider.quota()
             guard let self, Task.isCancelled == false else { return }
-            if let storage = quota?.storage {
-                let percent = storage.usagePercent ?? Int(Double(storage.used) / Double(max(storage.quota, 1)) * 100)
-                storageState = .loaded("\(SeekMailFormat.bytes(storage.used)) / \(SeekMailFormat.bytes(storage.quota)) · \(percent)%")
+            if let quota {
+                storageState = .loaded(quota)
             } else {
                 storageState = .failed
             }
-            reloadRow(.storage)
+            reloadQuotaRows()
         }
     }
 
@@ -3010,6 +3048,51 @@ final class SeekMailSettingsViewController: UIViewController {
                 tableView.reloadRows(at: [IndexPath(row: index, section: section.rawValue)], with: .none)
             }
         }
+    }
+
+    private func reloadQuotaRows() {
+        guard isViewLoaded else { return }
+        let section = Section.mailboxes
+        let paths = [Row.storage, .mailboxCount].compactMap { row in
+            rows(in: section).firstIndex(of: row).map { IndexPath(row: $0, section: section.rawValue) }
+        }
+        tableView.reloadRows(at: paths, with: .none)
+    }
+
+    private func storageCell(_ storage: SeekMailQuota.Storage) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        cell.backgroundColor = SeekMailStyle.card
+        cell.selectionStyle = .none
+        cell.accessibilityIdentifier = "seek-mail-settings-storage"
+        let title = UILabel()
+        title.text = SeekMailL10n.text("存储用量")
+        title.font = SeekMailFont.of(.subheadline)
+        let detail = UILabel()
+        detail.font = SeekMailFont.of(.footnote)
+        detail.textColor = .secondaryLabel
+        detail.numberOfLines = 0
+        let ratio = storage.quota > 0 ? max(0, Double(storage.used) / Double(storage.quota)) : 0
+        let percent = storage.usagePercent.map { max(0, $0) } ?? Int(min(ratio * 100, Double(Int32.max)))
+        detail.text = "\(SeekMailFormat.bytes(storage.used)) / \(SeekMailFormat.bytes(storage.quota)) · \(percent)%"
+        let progress = UIProgressView(progressViewStyle: .default)
+        progress.progressTintColor = SeekMailStyle.accent
+        progress.trackTintColor = SeekMailStyle.surface
+        progress.progress = Float(min(ratio, 1))
+        progress.isAccessibilityElement = false
+        let stack = UIStackView(arrangedSubviews: [title, detail, progress])
+        stack.axis = .vertical
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: cell.contentView.layoutMarginsGuide.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -12)
+        ])
+        cell.isAccessibilityElement = true
+        cell.accessibilityLabel = "\(title.text ?? ""), \(detail.text ?? "")"
+        return cell
     }
 
     // MARK: - 自动刷新
@@ -3104,11 +3187,14 @@ extension SeekMailSettingsViewController: UITableViewDataSource, UITableViewDele
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard let section = Section(rawValue: indexPath.section) else { return UITableViewCell() }
         let row = rows(in: section)[indexPath.row]
+        if row == .storage, case .loaded(let quota) = storageState, let storage = quota.storage {
+            return storageCell(storage)
+        }
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         var content = UIListContentConfiguration.valueCell()
-        content.textProperties.font = SeekMailFont.of(.body)
+        content.textProperties.font = SeekMailFont.of(.subheadline)
         content.textProperties.numberOfLines = 0
-        content.secondaryTextProperties.font = SeekMailFont.of(.body)
+        content.secondaryTextProperties.font = SeekMailFont.of(.footnote)
         content.secondaryTextProperties.color = .secondaryLabel
         content.secondaryTextProperties.numberOfLines = 0
 
@@ -3117,6 +3203,7 @@ extension SeekMailSettingsViewController: UITableViewDataSource, UITableViewDele
             content.text = SeekMailL10n.text("入口显示未读角标")
             let toggle = UISwitch()
             toggle.isOn = SeekMailTabBadgeSetting.isEnabled(defaults: defaults)
+            toggle.onTintColor = SeekMailStyle.accent
             toggle.accessibilityIdentifier = "seek-mail-settings-tab-badge"
             toggle.addTarget(self, action: #selector(tabBadgeChanged(_:)), for: .valueChanged)
             cell.accessoryView = toggle
@@ -3136,12 +3223,24 @@ extension SeekMailSettingsViewController: UITableViewDataSource, UITableViewDele
                 spinner.startAnimating()
                 cell.accessoryView = spinner
                 cell.selectionStyle = .none
-            case .loaded(let text):
-                content.secondaryText = text
+            case .loaded:
+                content.secondaryText = SeekMailL10n.text("暂无数据")
                 cell.selectionStyle = .none
             case .failed:
                 content.secondaryText = SeekMailL10n.text("暂时无法获取，点按重试")
             }
+        case .mailboxCount:
+            content.text = SeekMailL10n.text("邮箱数量")
+            switch storageState {
+            case .loading:
+                content.secondaryText = SeekMailL10n.text("加载中…")
+            case .loaded(let quota):
+                content.secondaryText = quota.mailboxes.map { SeekMailL10n.format("%@ 个", String($0.count)) }
+                    ?? SeekMailL10n.text("暂无数据")
+            case .failed:
+                content.secondaryText = SeekMailL10n.text("暂时无法获取，点按重试")
+            }
+            if case .failed = storageState {} else { cell.selectionStyle = .none }
         case .manage:
             content.text = SeekMailL10n.text("在网页中管理")
             let icon = UIImageView(image: UIImage(systemName: "arrow.up.right.square"))
@@ -3154,11 +3253,29 @@ extension SeekMailSettingsViewController: UITableViewDataSource, UITableViewDele
         case .removeKey:
             content = UIListContentConfiguration.cell()
             content.text = SeekMailL10n.text("移除 Key 并退出")
-            content.textProperties.font = SeekMailFont.of(.body)
+            content.textProperties.font = SeekMailFont.of(.subheadline)
             content.textProperties.color = .systemRed
             content.textProperties.alignment = .center
             content.textProperties.numberOfLines = 0
         }
+        let symbol: String?
+        switch row {
+        case .tabBadge: symbol = "bell.badge"
+        case .autoRefresh: symbol = "arrow.clockwise"
+        case .createMailbox: symbol = "envelope.badge.plus"
+        case .storage: symbol = "externaldrive"
+        case .mailboxCount: symbol = "tray.2"
+        case .manage: symbol = "safari"
+        case .replaceKey: symbol = "key"
+        case .removeKey: symbol = nil
+        }
+        if let symbol {
+            content.image = UIImage(systemName: symbol)
+            content.imageProperties.tintColor = SeekMailStyle.accent
+            content.imageProperties.maximumSize = CGSize(width: 20, height: 20)
+            content.imageToTextPadding = 12
+        }
+        cell.backgroundColor = SeekMailStyle.card
         cell.contentConfiguration = content
         cell.accessibilityIdentifier = "seek-mail-settings-\(row)"
         return cell
@@ -3168,7 +3285,7 @@ extension SeekMailSettingsViewController: UITableViewDataSource, UITableViewDele
         guard let section = Section(rawValue: indexPath.section) else { return false }
         switch rows(in: section)[indexPath.row] {
         case .tabBadge, .autoRefresh: return false
-        case .storage:
+        case .storage, .mailboxCount:
             if case .failed = storageState { return true }
             return false
         default: return true
@@ -3180,7 +3297,7 @@ extension SeekMailSettingsViewController: UITableViewDataSource, UITableViewDele
         guard let section = Section(rawValue: indexPath.section) else { return }
         switch rows(in: section)[indexPath.row] {
         case .createMailbox: presentCreateMailbox()
-        case .storage: loadStorage()
+        case .storage, .mailboxCount: loadStorage()
         case .manage: present(SFSafariViewController(url: SeekMailLinks.manage), animated: true)
         case .replaceKey: actions.replaceKey()
         case .removeKey: confirmRemoveKey()

@@ -1152,7 +1152,7 @@ export function NativeSettingsScreen({
                   value={seekMail.settingsValue}
                   onPress={() => {
                     selectionHaptic();
-                    void openNativeSeekMailModal(colors.isDark);
+                    void openNativeSeekMailModal(colors.isDark, colors.brand);
                   }}
                 />
               ) : null}
