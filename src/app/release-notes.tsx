@@ -1,15 +1,17 @@
 import Ionicons from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
+import { Image } from 'expo-image';
 import { router, usePreventRemove } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { getCurrentAppIconAsset } from '@/components/app-icon-picker';
 import releaseNotes from '@/data/release-notes.generated.json';
 import { STORAGE_KEYS } from '@/store/storage';
 import { useAppTheme } from '@/theme/ThemeProvider';
-import { radius, spacing } from '@/theme/tokens';
+import { spacing } from '@/theme/tokens';
 import { parseReleaseNotes, releaseNotesForVersion } from '@/utils/releaseNotes';
 import { toastError } from '@/utils/toast';
 
@@ -20,6 +22,7 @@ export default function ReleaseNotesScreen() {
   const insets = useSafeAreaInsets();
   const version = Constants.expoConfig?.version ?? '';
   const [saving, setSaving] = useState(false);
+  const [appIcon] = useState(() => getCurrentAppIconAsset());
   const savingRef = useRef(false);
   const disableClosePrevention = usePreventRemove(true, () => {});
   const entries = useMemo(() => releaseNotesForVersion(RELEASES, version), [version]);
@@ -48,29 +51,23 @@ export default function ReleaseNotesScreen() {
         indicatorStyle={colors.isDark ? 'white' : 'black'}
       >
         <View style={styles.hero}>
-          <View style={[styles.heroIcon, { backgroundColor: colors.surface2 }]}>
-            <Ionicons name="sparkles-outline" size={23} color={colors.brand} />
-          </View>
+          <Image
+            source={appIcon.source}
+            style={[styles.heroIcon, { backgroundColor: colors.surface2 }]}
+            contentFit="cover"
+            accessibilityIgnoresInvertColors
+          />
           <View style={styles.heroText}>
-            <Text style={[typography.metadata, styles.eyebrow, { color: colors.textTertiary }]}>
-              NODEDOCK · 版本更新
-            </Text>
             <Text
               accessibilityRole="header"
               style={[typography.largeTitle, styles.heading, { color: colors.textPrimary }]}
             >
-              本次更新
+              NodeDock
             </Text>
-          </View>
-          <View style={[styles.versionBadge, { backgroundColor: colors.surface2 }]}>
             <Text
-              style={[
-                typography.metadata,
-                styles.versionBadgeText,
-                { color: colors.textSecondary },
-              ]}
+              style={[typography.metadata, styles.versionText, { color: colors.textSecondary }]}
             >
-              v{version}
+              版本 v{version}
             </Text>
           </View>
         </View>
@@ -149,7 +146,11 @@ function ReleaseVersion({
         <View key={`${section.title}-${sectionIndex}`} style={styles.section}>
           <Text
             accessibilityRole="header"
-            style={[typography.metadata, styles.sectionTitle, { color: colors.brand }]}
+            style={[
+              typography.body,
+              styles.sectionTitle,
+              { color: colors.brand, fontSize: 15 * fontScale, lineHeight: 21 * fontScale },
+            ]}
           >
             {section.title}
           </Text>
@@ -199,34 +200,29 @@ function ReleaseVersion({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  scroll: { paddingHorizontal: spacing.xl, paddingTop: spacing.xxl, paddingBottom: spacing.xl },
+  scroll: { paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.xl },
   hero: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   heroIcon: {
     width: 44,
     height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 11,
   },
   heroText: { flex: 1, gap: 2 },
-  eyebrow: { fontWeight: '600' },
   heading: { fontWeight: '700' },
-  versionBadge: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 },
-  versionBadgeText: { fontWeight: '600', fontVariant: ['tabular-nums'] },
   heroDivider: {
     height: StyleSheet.hairlineWidth,
-    marginTop: spacing.xl,
-    marginBottom: spacing.xl,
+    marginTop: spacing.lg,
+    marginBottom: spacing.lg,
   },
   version: { gap: spacing.lg, paddingBottom: spacing.xl },
   versionText: { fontWeight: '700', fontVariant: ['tabular-nums'] },
   section: { gap: spacing.lg },
   sectionTitle: { fontWeight: '700' },
-  item: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  item: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   itemIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },

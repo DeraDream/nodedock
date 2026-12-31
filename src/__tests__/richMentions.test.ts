@@ -3,8 +3,14 @@ import {
   MENTION_LINK_CONTEXT_MENUS,
   mentionFromUrl,
 } from '@/components/rich-content/mentions';
+import { buildStickerInlineLines } from '@/components/rich-content/stickerInline';
 import { openExternalUrl } from '@/utils/externalLink';
 
+jest.mock('@/api', () => ({
+  DEFAULT_API_HOST: 'https://www.nodeseek.com',
+  decodeHtmlEntities: (value: string) => value,
+  replaceNodeSeekStickerTokens: (value: string) => value,
+}));
 jest.mock('@/components/MemberQuickCardModal', () => ({ openMemberQuickCard: jest.fn() }));
 jest.mock('@/utils/externalLink', () => ({ openExternalUrl: jest.fn() }));
 jest.mock('@/utils/toast', () => ({ toastSuccess: jest.fn() }));
@@ -25,6 +31,22 @@ describe('rich content mentions', () => {
     expect(linkifyMentions(`[@${name}](/space/123)`)).toBe(expected);
     expect(mentionFromUrl(`https://mention.nodedock.invalid/${encoded}`)).toBe(name);
     expect(mentionFromUrl('https://mention.nodedock.invalid/a%2Fb')).toBeNull();
+  });
+
+  it('recognizes mentions alongside inline stickers without changing emails or external links', () => {
+    const lines = buildStickerInlineLines(
+      '@kktt22 帮忙\n@dblw 谢谢\n@admin![表情](https://www.nodeseek.com/static/image/sticker/test.gif)\na@example.com [@alice](https://example.com)',
+    );
+    expect(lines?.slice(0, 3).map((line) => line.tokens[0])).toEqual([
+      { type: 'link', text: '@kktt22', url: 'https://mention.nodedock.invalid/kktt22' },
+      { type: 'link', text: '@dblw', url: 'https://mention.nodedock.invalid/dblw' },
+      { type: 'link', text: '@admin', url: 'https://mention.nodedock.invalid/admin' },
+    ]);
+    expect(lines?.[2].tokens[1].type).toBe('sticker');
+    expect(lines?.[3].tokens).toEqual([
+      { type: 'text', value: 'a@example.com ' },
+      { type: 'link', text: '@alice', url: 'https://example.com' },
+    ]);
   });
 
   it('preserves code, links, URLs and email addresses', () => {

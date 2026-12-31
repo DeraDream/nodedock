@@ -1,4 +1,5 @@
 import { decodeHtmlEntities, DEFAULT_API_HOST, replaceNodeSeekStickerTokens } from '@/api';
+import { linkifyMentions } from '@/components/rich-content/mentions';
 import { isNodeSeekStickerUrl } from '@/utils/nodeseekImage';
 
 /**
@@ -62,7 +63,7 @@ export function buildStickerInlineLines(
   const lines: StickerInlineLine[] = [];
   let stickerCount = 0;
 
-  for (const lineText of source.split('\n')) {
+  for (const lineText of linkifyMentions(source).split('\n')) {
     const tokens: StickerInlineToken[] = [];
     let lastIndex = 0;
     INLINE_TOKEN_REGEX.lastIndex = 0;
