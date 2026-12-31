@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>SVG 清晰度对照 · NodeDock</title>
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: #f4f6f5; color: #1a1a1b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: max(24px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom)); }
+    main { max-width: 752px; margin: 0 auto; }
+    .eyebrow { color: #268a49; font-size: 13px; font-weight: 650; letter-spacing: .03em; }
+    h1 { font-size: 24px; line-height: 1.3; margin: 8px 0 12px; }
+    .intro { color: #626a66; font-size: 15px; line-height: 1.6; margin: 0 0 22px; }
+    .card { padding: 16px; margin-bottom: 14px; border: 1px solid #e5e9e6; border-radius: 16px; background: #fff; }
+    .label { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
+    .number { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 8px; background: #e7f6eb; color: #268a49; font-size: 13px; font-weight: 700; }
+    h2 { font-size: 16px; margin: 0; }
+    .caption { margin: 0 0 12px 33px; color: #69716d; font-size: 13px; line-height: 1.5; }
+    .stage { width: 100%; background: #eef0ef; border-radius: 10px; overflow: hidden; }
+    img { display: block; width: 100%; height: auto; }
+    .note { font-size: 13px; color: #69716d; line-height: 1.65; margin: 22px 2px 0; }
+    a { color: #268a49; }
+    @media (prefers-color-scheme: dark) {
+      :root { background: #171a18; color: #e2e6e3; }
+      .eyebrow, a { color: #5bd27d; }
+      .intro, .caption, .note { color: #a6ada9; }
+      .card { background: #242725; border-color: #363b37; }
+      .number { background: #263d2d; color: #6bd88b; }
+      .stage { background: #333734; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">NODEDOCK · 图片显示测试</div>
+  <h1>SVG 清晰度对照</h1>
+  <p class="intro">请用 iPhone Safari 比较三张图。它们显示宽度相同，请重点看小字和条码，再留意右侧橙色区域的动画。</p>
+  <section class="card">
+    <div class="label"><span class="number">1</span><h2>原版</h2></div>
+    <p class="caption">原始 SVG，阴影应用于整组内容。</p>
+    <div class="stage"><img src="original.svg" alt="原版资产验证卡片"></div>
+  </section>
+  <section class="card">
+    <div class="label"><span class="number">2</span><h2>仅背景有阴影</h2></div>
+    <p class="caption">阴影移到白色底板，文字、条码和动画不再套阴影滤镜。</p>
+    <div class="stage"><img src="background-shadow.svg" alt="仅背景有阴影的资产验证卡片"></div>
+  </section>
+  <section class="card">
+    <div class="label"><span class="number">3</span><h2>关闭阴影</h2></div>
+    <p class="caption">仅去掉整组阴影，用于判断滤镜是否导致模糊。</p>
+    <div class="stage"><img src="no-shadow.svg" alt="没有阴影的资产验证卡片"></div>
+  </section>
+  <p class="note">三个版本基于同一份公开 SVG 快照制作，资产状态不是实时数据；只用于比较显示效果。此页面不会修改原帖或官网图片。<a href="https://agent-api.nodeseek.org/open/server/5a4ba41d2b8c.svg?style=boarding">查看原始 SVG</a></p>
+</main>
+</body>
+</html>

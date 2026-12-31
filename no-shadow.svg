@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="324" viewBox="0 0 720 324" role="img" aria-label="服务器资产验证 74.52.*.*">
+  <defs>
+    <style>
+      @keyframes s25-color { 0%, 100% { fill: #FFBD44; } 25% { fill: #FB6902; } 50% { fill: #FF4141; } 75% { fill: #FB6902; } }
+      @keyframes s25-sheen { 0%, 55%, 100% { transform: translateX(-220px) rotate(20deg); } 28% { transform: translateX(780px) rotate(20deg); } }
+      .s25-ribbon { animation: s25-color 10s ease-in-out infinite; }
+      .s25-glare { animation: s25-sheen 10s ease-in-out infinite; }
+    </style>
+    <filter id="s25-sh" x="-5%" y="-6%" width="110%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.13"/>
+    </filter>
+    <linearGradient id="s25-light" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="s25-clip"><rect x="18" y="18" width="684" height="288" rx="20"/></clipPath>
+  </defs>
+  <g>
+    <g clip-path="url(#s25-clip)">
+      <rect x="18" y="18" width="684" height="288" fill="#FFFFFF"/>
+      <rect class="s25-ribbon" x="622" y="18" width="80" height="288" fill="#FB6902"/>
+      <g transform="translate(646, 40)" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="2" width="28" height="8.5" rx="2.2" fill="#FFFFFF" fill-opacity="0.18"/>
+        <circle cx="7.5" cy="6.25" r="1.3" fill="#FFFFFF" stroke="none"/><line x1="15" y1="6.25" x2="24.5" y2="6.25"/>
+        <rect x="2" y="13.5" width="28" height="8.5" rx="2.2" fill="#FFFFFF" fill-opacity="0.18"/>
+        <circle cx="7.5" cy="17.75" r="1.3" fill="#FFFFFF" stroke="none"/><line x1="15" y1="17.75" x2="24.5" y2="17.75"/>
+        <rect x="2" y="25" width="28" height="8.5" rx="2.2" fill="#FFFFFF" fill-opacity="0.18"/>
+        <circle cx="7.5" cy="29.25" r="1.3" fill="#FFFFFF" stroke="none"/><line x1="15" y1="29.25" x2="24.5" y2="29.25"/>
+      </g>
+      <path d="M662 252L676 276H648Z" fill="#FFFFFF"/>
+      <rect x="40" y="40.0" width="44" height="2" fill="#181818"/><rect x="40" y="44.4" width="44" height="1.2" fill="#181818"/><rect x="40" y="47.2" width="44" height="1.5" fill="#181818"/><rect x="40" y="50.3" width="44" height="2.5" fill="#181818"/><rect x="40" y="55.2" width="44" height="1.2" fill="#181818"/><rect x="40" y="58.0" width="44" height="1.5" fill="#181818"/><rect x="40" y="61.1" width="44" height="3" fill="#181818"/><rect x="40" y="66.5" width="44" height="1.2" fill="#181818"/><rect x="40" y="69.3" width="44" height="1.5" fill="#181818"/><rect x="40" y="72.4" width="44" height="3" fill="#181818"/><rect x="40" y="77.8" width="44" height="1.2" fill="#181818"/><rect x="40" y="80.6" width="44" height="1.5" fill="#181818"/><rect x="40" y="83.7" width="44" height="1.2" fill="#181818"/><rect x="40" y="87.3" width="44" height="3" fill="#181818"/><rect x="40" y="91.9" width="44" height="1.5" fill="#181818"/><rect x="40" y="95.0" width="44" height="3" fill="#181818"/><rect x="40" y="100.4" width="44" height="1.5" fill="#181818"/><rect x="40" y="103.5" width="44" height="2.4" fill="#181818"/><rect x="40" y="107.5" width="44" height="1.5" fill="#181818"/><rect x="40" y="111.4" width="44" height="2" fill="#181818"/><rect x="40" y="115.0" width="44" height="1.2" fill="#181818"/><rect x="40" y="117.8" width="44" height="2.4" fill="#181818"/><rect x="40" y="122.6" width="44" height="2" fill="#181818"/><rect x="40" y="126.2" width="44" height="1.5" fill="#181818"/><rect x="40" y="129.3" width="44" height="2.4" fill="#181818"/><rect x="40" y="134.1" width="44" height="2" fill="#181818"/><rect x="40" y="137.7" width="44" height="1.5" fill="#181818"/><rect x="40" y="140.8" width="44" height="3" fill="#181818"/><rect x="40" y="146.2" width="44" height="1.5" fill="#181818"/><rect x="40" y="149.3" width="44" height="1.2" fill="#181818"/><rect x="40" y="152.1" width="44" height="2" fill="#181818"/><rect x="40" y="156.5" width="44" height="1.5" fill="#181818"/><rect x="40" y="159.6" width="44" height="3" fill="#181818"/><rect x="40" y="164.2" width="44" height="1.2" fill="#181818"/><rect x="40" y="167.8" width="44" height="1.5" fill="#181818"/><rect x="40" y="170.9" width="44" height="1.5" fill="#181818"/><rect x="40" y="174.0" width="44" height="2" fill="#181818"/><rect x="40" y="178.4" width="44" height="1.5" fill="#181818"/><rect x="40" y="181.5" width="44" height="1.5" fill="#181818"/><rect x="40" y="184.6" width="44" height="1.5" fill="#181818"/><rect x="40" y="188.5" width="44" height="3" fill="#181818"/><rect x="40" y="193.1" width="44" height="1.2" fill="#181818"/><rect x="40" y="195.9" width="44" height="3" fill="#181818"/><rect x="40" y="201.3" width="44" height="1.5" fill="#181818"/><rect x="40" y="204.4" width="44" height="1.5" fill="#181818"/><rect x="40" y="207.5" width="44" height="2" fill="#181818"/><rect x="40" y="211.9" width="44" height="1.2" fill="#181818"/><rect x="40" y="214.7" width="44" height="1.5" fill="#181818"/><rect x="40" y="217.8" width="44" height="2" fill="#181818"/><rect x="40" y="222.2" width="44" height="2.5" fill="#181818"/><rect x="40" y="226.3" width="44" height="1.5" fill="#181818"/><rect x="40" y="229.4" width="44" height="2" fill="#181818"/><rect x="40" y="233.8" width="44" height="1.2" fill="#181818"/><rect x="40" y="236.6" width="44" height="1.5" fill="#181818"/><rect x="40" y="239.7" width="44" height="3" fill="#181818"/><rect x="40" y="245.1" width="44" height="1.2" fill="#181818"/><rect x="40" y="247.9" width="44" height="1.2" fill="#181818"/><rect x="40" y="250.7" width="44" height="2.4" fill="#181818"/><rect x="40" y="255.5" width="44" height="2" fill="#181818"/><rect x="40" y="259.1" width="44" height="3" fill="#181818"/>
+      <line x1="108" y1="26" x2="108" y2="298" stroke="#E5E5E5" stroke-width="2.2" stroke-dasharray="6 5"/>
+      <circle cx="108" cy="18" r="11" fill="#E8E8E8"/>
+      <circle cx="108" cy="306" r="11" fill="#E8E8E8"/>
+      <g transform="translate(136, 48)" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+        <text font-size="12" fill="#AEAEAE">Authoritative Exit · IPv4</text>
+        <text y="36" font-size="32" font-weight="800" fill="#2D2D2D">74.52.*.*</text>
+        <text y="57" font-size="12.5" font-weight="600" fill="#2D2D2D">● 在线 1天 · KVM · ROOT</text>
+        <g transform="translate(232, 16) scale(1.6)" fill="none" stroke="#AEAEAE" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m18 8 4 4-4 4M2 12h20"/>
+        </g>
+        <text x="458" text-anchor="end" font-size="12" fill="#AEAEAE">neburst - Neburst Limite…</text>
+        <text x="458" y="36" text-anchor="end" font-size="30" font-weight="800" fill="#2D2D2D">AS200772</text>
+        <text x="458" y="57" text-anchor="end" font-size="12.5" font-weight="600" fill="#2D2D2D">售卖中 · Region HK</text>
+      </g>
+      <line x1="136" y1="128" x2="594" y2="128" stroke="#ECECEC" stroke-width="2"/>
+      <g transform="translate(136, 150)" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif">
+        <text font-size="11" fill="#AEAEAE">Server ID</text>
+        <text y="19" font-family="'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', 'Noto Sans Mono CJK SC', monospace" font-size="13.5" font-weight="700" fill="#212121">#5A4BA41D2B8C</text>
+        <text x="156" font-size="11" fill="#AEAEAE">Processor</text>
+        <text x="156" y="19" font-size="13.5" font-weight="700" fill="#212121">AMD EPYC 7663 56-Core</text>
+        <text x="458" text-anchor="end" font-size="11" fill="#AEAEAE">Holder</text>
+        <text x="458" y="19" text-anchor="end" font-size="13.5" font-weight="700" fill="#212121">arimrs</text>
+        <g transform="translate(0, 52)">
+          <text font-size="11" fill="#AEAEAE">Cores / Arch</text>
+          <text y="19" font-family="'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', 'Noto Sans Mono CJK SC', monospace" font-size="13" font-weight="700" fill="#212121">1 vCPU · amd64</text>
+          <text x="128" font-size="11" fill="#AEAEAE">Memory / Disk</text>
+          <text x="128" y="19" font-family="'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', 'Noto Sans Mono CJK SC', monospace" font-size="13" font-weight="700" fill="#212121">1.9 GiB / 20.0 GiB</text>
+          <text x="282" font-size="11" fill="#AEAEAE">Operating System</text>
+          <text x="282" y="19" font-size="12.5" font-weight="700" fill="#212121">Ubuntu 24.04.5 LTS</text>
+        </g>
+        <text y="116" font-size="11.5" fill="#8C8C8C">关联 1 人 · 1 次验真  ·  2026.12.31 04:42 UTC</text>
+        <text x="458" y="116" text-anchor="end" font-size="12.5" font-weight="800" fill="#FB6902">资产售卖中 · 查看详情 →</text>
+      </g>
+      <rect class="s25-glare" x="0" y="-40" width="90" height="420" fill="url(#s25-light)"/>
+    </g>
+    <rect x="18" y="18" width="684" height="288" rx="20" fill="none" stroke="#E6E6E6" stroke-width="1"/>
+  </g>
+</svg>
