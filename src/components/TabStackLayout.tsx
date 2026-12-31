@@ -85,6 +85,10 @@ export function TabStackLayout() {
         }}
       />
       <Stack.Screen
+        name="member-rulings"
+        options={{ title: '管理记录', headerBackButtonDisplayMode: 'minimal' }}
+      />
+      <Stack.Screen
         name="history"
         options={{
           title: '浏览历史',

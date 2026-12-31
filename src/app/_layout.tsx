@@ -16,6 +16,7 @@ import { CloudflareSilentVerifier } from '@/components/CloudflareSilentVerifier'
 import { HomeSnapshotSync } from '@/components/HomeSnapshotSync';
 import { MemberQuickCardHost } from '@/components/MemberQuickCardModal';
 import { NodeSeekWebActionHost } from '@/components/NodeSeekWebActionHost';
+import { ReleaseNotesGate } from '@/components/ReleaseNotesGate';
 import { UserListsSnapshotSync } from '@/components/UserListsSnapshotSync';
 import { useDuo } from '@/hooks/useDuo';
 import { useKeywordAlertForegroundCheck } from '@/hooks/useKeywordAlertForegroundCheck';
@@ -163,6 +164,15 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen
+          name="release-notes"
+          options={{
+            title: '版本更新',
+            headerShown: false,
+            presentation: 'modal',
+            gestureEnabled: false,
+          }}
+        />
+        <Stack.Screen
           name="agreement"
           options={{
             title: '欢迎使用 NodeDock',
@@ -199,6 +209,7 @@ function RootNavigator() {
       <NodeSeekWebActionHost />
       <CloudflareSilentVerifier />
       <AgreementGate />
+      <ReleaseNotesGate />
       <ClipboardLinkDetector />
       <HomeSnapshotSync />
       <UserListsSnapshotSync />

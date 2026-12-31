@@ -229,7 +229,10 @@ export const topics = {
 } as const;
 
 export const members = {
-  get(username: string, options?: { includeProfileDetail?: boolean }): Promise<Member> {
+  get(
+    username: string,
+    options?: { includeProfileDetail?: boolean; identifierType?: 'username' | 'uid' },
+  ): Promise<Member> {
     return web.members.get(username, options);
   },
 

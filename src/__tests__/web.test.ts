@@ -110,6 +110,45 @@ describe('web.topics.detail / replies', () => {
   });
 });
 
+describe('known member UID', () => {
+  it('fetches a profile by explicit UID without a username lookup', async () => {
+    mockRequestWeb.mockRejectedValue(new Error('unavailable'));
+    mockRequestJson.mockResolvedValue({
+      success: true,
+      detail: { member_id: 44153, member_name: 'Blinker', rank: 3, coin: 1154 },
+    });
+
+    const member = await web.members.get('44153', {
+      identifierType: 'uid',
+      includeProfileDetail: true,
+    });
+    expect(member).toMatchObject({ id: 44153, username: 'Blinker', rank: 3, coin: 1154 });
+    expect(mockRequestWeb).toHaveBeenCalledWith('/space/44153', expect.anything());
+    expect(mockRequestJson).toHaveBeenCalledTimes(1);
+    expect(mockRequestJson).toHaveBeenCalledWith(
+      '/api/account/getInfo/44153?readme=1',
+      expect.anything(),
+    );
+  });
+
+  it('uses the UID from a connection without searching for the username', async () => {
+    rememberMemberUid('Blinker', 44153);
+    mockRequestWeb.mockRejectedValue(new Error('unavailable'));
+    mockRequestJson.mockResolvedValue({
+      success: true,
+      detail: { member_id: 44153, member_name: 'Blinker', rank: 3, coin: 88 },
+    });
+
+    const member = await web.members.get('Blinker', { includeProfileDetail: true });
+    expect(member).toMatchObject({ id: 44153, username: 'Blinker', rank: 3, coin: 88 });
+    expect(mockRequestWeb).toHaveBeenCalledWith('/space/44153', expect.anything());
+    expect(mockRequestJson).toHaveBeenCalledWith(
+      '/api/account/getInfo/44153?readme=1',
+      expect.anything(),
+    );
+  });
+});
+
 describe('numeric usernames', () => {
   it('resolves the exact username to its UID for profile, topics and replies', async () => {
     mockRequestWeb.mockRejectedValue(new Error('unavailable'));

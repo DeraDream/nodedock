@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { TopicSummary } from '@/api/types';
 import { useAuth } from '@/store/AuthProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
+import { fillSavedTopicMember } from '@/utils/savedTopicMember';
 
 /** 稍后阅读：只存在本机，按账号分开保存。 */
 export const MAX_READ_LATER_ITEMS = 300;
@@ -74,8 +75,10 @@ export function addReadLater(
   now: number,
   max = MAX_READ_LATER_ITEMS,
 ): ReadLaterItem[] {
-  const rest = list.filter((item) => item.id !== topic.id);
-  return [toReadLaterItem(topic, now), ...rest].slice(0, max);
+  const existing = list.find((item) => item.id === topic.id);
+  const item = toReadLaterItem(topic, now);
+  const rest = list.filter((entry) => entry.id !== topic.id);
+  return [existing ? fillSavedTopicMember(item, existing) : item, ...rest].slice(0, max);
 }
 
 export function removeReadLater(list: readonly ReadLaterItem[], topicId: number): ReadLaterItem[] {
@@ -87,6 +90,7 @@ interface ReadLaterContextValue {
   isLoaded: boolean;
   isInReadLater: (topicId: number) => boolean;
   add: (topic: TopicSummary) => void;
+  enrichTopicMember: (topic: TopicSummary) => void;
   remove: (topicId: number) => void;
   /** 已在列表则移除，否则加入；返回操作后是否在列表中。 */
   toggle: (topic: TopicSummary) => boolean;
@@ -98,6 +102,7 @@ const ReadLaterContext = createContext<ReadLaterContextValue>({
   isLoaded: false,
   isInReadLater: () => false,
   add: () => {},
+  enrichTopicMember: () => {},
   remove: () => {},
   toggle: () => false,
   clear: () => {},
@@ -143,6 +148,18 @@ export function ReadLaterProvider({ children }: { children: React.ReactNode }) {
     (topic: TopicSummary) => commit(addReadLater(items, topic, Date.now())),
     [items, commit],
   );
+  const enrichTopicMember = useCallback(
+    (topic: TopicSummary) => {
+      setState((previous) => {
+        if (!previous || previous.accountKey !== accountKey) return previous;
+        const next = previous.items.map((item) => fillSavedTopicMember(item, topic));
+        if (next.every((item, index) => item === previous.items[index])) return previous;
+        void setScopedPrefItem(STORAGE_KEYS.READ_LATER, accountKey, JSON.stringify(next));
+        return { accountKey, items: next };
+      });
+    },
+    [accountKey],
+  );
   const remove = useCallback(
     (topicId: number) => {
       if (!idSet.has(topicId)) return;
@@ -164,8 +181,8 @@ export function ReadLaterProvider({ children }: { children: React.ReactNode }) {
   const clear = useCallback(() => commit([]), [commit]);
 
   const value = useMemo(
-    () => ({ items, isLoaded, isInReadLater, add, remove, toggle, clear }),
-    [items, isLoaded, isInReadLater, add, remove, toggle, clear],
+    () => ({ items, isLoaded, isInReadLater, add, enrichTopicMember, remove, toggle, clear }),
+    [items, isLoaded, isInReadLater, add, enrichTopicMember, remove, toggle, clear],
   );
 
   return <ReadLaterContext.Provider value={value}>{children}</ReadLaterContext.Provider>;

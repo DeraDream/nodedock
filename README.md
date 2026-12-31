@@ -49,6 +49,10 @@ xcrun devicectl list devices
 DEVICE_ID=<你的设备UDID> ./run-ios-device.sh
 ```
 
+### 版本更新说明
+
+更新 `CHANGELOG.md` 时，以 `## 版本号` 区分版本，并可用 `### 新增`、`### 修复` 等标题分类。启动或构建 Metro 时会自动生成离线数据；单独运行测试前可执行 `node scripts/generate-release-notes.cjs` 同步数据。`未发布` 内容不会展示。
+
 ## 开源致谢（Acknowledgments）
 
 NodeDock 基于 MIT 协议开源，在架构演进与功能设计过程中致谢以下开源项目与社区开发者：

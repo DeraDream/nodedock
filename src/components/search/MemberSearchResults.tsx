@@ -4,7 +4,6 @@ import React, { useCallback } from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { NodeSeekApiError } from '@/api/client';
-import { rememberMemberUid } from '@/api/web';
 import { useMemberFind } from '@/api/accountHooks';
 import { MemberListRow } from '@/components/account/MemberListRow';
 import { EmptyState } from '@/components/EmptyState';
@@ -27,8 +26,10 @@ export function MemberSearchResults({
   const { data = [], error, isFetching, refetch } = useMemberFind(query, hasWebSession);
 
   const openMember = useCallback((member: MemberListItem) => {
-    rememberMemberUid(member.username, member.uid);
-    router.push({ pathname: '/member/[username]', params: { username: member.username } });
+    router.push({
+      pathname: '/member/[username]',
+      params: { username: member.username, uid: String(member.uid) },
+    });
   }, []);
 
   const pending = isFetching;

@@ -2,7 +2,7 @@
   "expo": {
     "name": "NodeDock",
     "slug": "ns2",
-    "version": "1.2.9",
+    "version": "1.2.10",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -19,7 +19,7 @@
       "icon": "./assets/app-icons/dark-1.png",
       "bundleIdentifier": "com.dododook.nodedock",
       "associatedDomains": ["applinks:go.yforward7.top"],
-      "buildNumber": "51",
+      "buildNumber": "52",
       "supportsTablet": false,
       "infoPlist": {
         "CFBundleDevelopmentRegion": "zh-Hans",

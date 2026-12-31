@@ -314,6 +314,27 @@ export function ProfileHeaderCard({
         ) : null}
 
         {isSelf ? <AccountShortcuts colors={colors} balance={myBalance} onCover /> : null}
+        {member?.username || targetUsername || username ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="查看管理记录"
+            onPress={() =>
+              router.push({
+                pathname: '/member-rulings',
+                params: { username: member?.username || targetUsername || username || '' },
+              })
+            }
+            style={({ pressed }) => [
+              styles.peerFrostedPill,
+              styles.readmeEntry,
+              { opacity: pressed ? 0.74 : 1 },
+            ]}
+          >
+            <Ionicons name="list-outline" size={16} color="#FFFFFF" />
+            <Text style={[styles.peerPillLabel, { color: '#FFFFFF', flex: 1 }]}>管理记录</Text>
+            <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
+          </Pressable>
+        ) : null}
         {readme?.trim() ? (
           <Pressable
             accessibilityRole="button"

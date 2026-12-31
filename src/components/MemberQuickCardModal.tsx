@@ -268,7 +268,13 @@ function MemberQuickCardSheet({
   const handleOpenFullProfile = useCallback(() => {
     rememberMemberUid(target.username, effectiveUid);
     onClose();
-    router.push({ pathname: '/member/[username]', params: { username: target.username } });
+    router.push({
+      pathname: '/member/[username]',
+      params: {
+        username: target.username,
+        ...(effectiveUid ? { uid: String(effectiveUid) } : {}),
+      },
+    });
   }, [onClose, target.username, effectiveUid]);
 
   const handleOpenDirectMessage = useCallback(() => {
@@ -661,6 +667,27 @@ function MemberQuickCardSheet({
                     ) : null}
                   </View>
 
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`查看 ${target.username} 的管理记录`}
+                    onPress={() => {
+                      onClose();
+                      router.push({
+                        pathname: '/member-rulings',
+                        params: { username: target.username },
+                      });
+                    }}
+                    style={({ pressed }) => [
+                      styles.rulingsEntry,
+                      { backgroundColor: colors.surface2, opacity: pressed ? 0.72 : 1 },
+                    ]}
+                  >
+                    <Ionicons name="list-outline" size={18} color={colors.textSecondary} />
+                    <Text style={[typography.body, { color: colors.textPrimary, flex: 1 }]}>
+                      管理记录
+                    </Text>
+                    <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+                  </Pressable>
                   {/* 4. 底部跳转操作栏 */}
                   <View style={styles.bottomActionsRow}>
                     <Pressable
@@ -1053,6 +1080,15 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12.5,
     fontWeight: '600',
+  },
+  rulingsEntry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
   },
   bottomActionsRow: {
     flexDirection: 'row',

@@ -562,7 +562,7 @@ export interface BrowsingHistoryTabProps {
   onOpenTopic: (topic: TopicSummary) => void;
   onHistoryLongPress: (topic: TopicSummary) => void;
   onOpenNode: (nodeName: string) => void;
-  onOpenMember: (memberUsername: string) => void;
+  onOpenMember: (memberUsername: string, uid?: number) => void;
 }
 
 export function BrowsingHistoryTab({

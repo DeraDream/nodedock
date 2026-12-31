@@ -158,8 +158,11 @@ export function NodeDetailContent({
 
   const handleOpenTopic = openTopic ?? defaultOpenTopic;
 
-  const handleOpenMember = (username: string) => {
-    router.push({ pathname: '/member/[username]', params: { username } });
+  const handleOpenMember = (username: string, uid?: number) => {
+    router.push({
+      pathname: '/member/[username]',
+      params: { username, ...(uid ? { uid: String(uid) } : {}) },
+    });
   };
 
   const handleExpandFullScreen = () => {

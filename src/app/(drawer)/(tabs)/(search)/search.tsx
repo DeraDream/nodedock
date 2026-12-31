@@ -307,9 +307,12 @@ export default function SearchScreen({
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
   }, []);
 
-  const handleOpenMember = useCallback((username: string) => {
+  const handleOpenMember = useCallback((username: string, uid?: number) => {
     void Haptics.selectionAsync();
-    router.push({ pathname: '/member/[username]', params: { username } });
+    router.push({
+      pathname: '/member/[username]',
+      params: { username, ...(uid ? { uid: String(uid) } : {}) },
+    });
   }, []);
 
   const handleSelectChip = useCallback(

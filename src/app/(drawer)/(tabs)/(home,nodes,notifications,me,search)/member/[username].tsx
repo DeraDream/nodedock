@@ -13,8 +13,10 @@ import { useDuoSplitLayout } from '@/hooks/useDuo';
 import { useIosHeaderInset } from '@/hooks/useIosHeaderInset';
 
 export default function MemberDetailScreen() {
-  const { username } = useLocalSearchParams<{ username: string }>();
+  const { username, uid } = useLocalSearchParams<{ username: string; uid?: string }>();
   const memberUsername = username ?? '';
+  const parsedUid = Number(uid);
+  const memberUid = Number.isSafeInteger(parsedUid) && parsedUid > 0 ? parsedUid : undefined;
   const isFocused = useIsFocused();
   const { isSplitMode } = useDuoSplitLayout();
   const collapseProgress = useSharedValue(0);
@@ -23,7 +25,7 @@ export default function MemberDetailScreen() {
     data: member,
     isLoading: isLoadingMember,
     refetch: refetchMember,
-  } = useMemberProfile(memberUsername);
+  } = useMemberProfile(memberUsername, memberUid);
 
   const useImmersiveIosCover = Platform.OS === 'ios' && !isSplitMode;
   const iosHeaderInset = useIosHeaderInset(useImmersiveIosCover);

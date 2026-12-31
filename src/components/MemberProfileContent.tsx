@@ -309,8 +309,11 @@ export function MemberProfileContent({
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
   }, []);
 
-  const handleOpenMember = useCallback((memberUsername: string) => {
-    router.push({ pathname: '/member/[username]', params: { username: memberUsername } });
+  const handleOpenMember = useCallback((memberUsername: string, uid?: number) => {
+    router.push({
+      pathname: '/member/[username]',
+      params: { username: memberUsername, ...(uid ? { uid: String(uid) } : {}) },
+    });
   }, []);
 
   const handleOpenReplyTopic = useCallback(

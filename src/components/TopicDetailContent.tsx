@@ -88,7 +88,8 @@ import { useIosHeaderInset } from '@/hooks/useIosHeaderInset';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { prewarmNodeSeekActionPage } from '@/services/nodeseekWebActionBridge';
 import { useAuth } from '@/store/AuthProvider';
-import { useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
+import { useBrowsingHistory, useBrowsingHistoryActions } from '@/store/BrowsingHistoryProvider';
+import { useReadLater } from '@/store/readLater';
 import { useModeration } from '@/store/ModerationProvider';
 import { useAppTheme, type ReplyDisplayMode } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
@@ -135,7 +136,9 @@ export function TopicDetailContent({
   const queryClient = useQueryClient();
   const isFocused = useIsFocused();
   const { hasWebSession, webSession, accountKey, isAuthenticated, isHydrated } = useAuth();
-  const { recordTopicView } = useBrowsingHistoryActions();
+  const { recordTopicView, enrichTopicMember: enrichHistoryMember } = useBrowsingHistoryActions();
+  const { isLoaded: isHistoryLoaded } = useBrowsingHistory();
+  const { isLoaded: isReadLaterLoaded, enrichTopicMember: enrichReadLaterMember } = useReadLater();
   const {
     eulaAccepted,
     acceptEula,
@@ -376,11 +379,27 @@ export function TopicDetailContent({
   const isTopicUnavailable = isTopicModerated || Boolean(topic?.isPrivate);
 
   useEffect(() => {
-    if (isTopicPreview || !topic || topic.id !== topicId || isTopicUnavailable) return;
+    if (!isHistoryLoaded || isTopicPreview || !topic || topic.id !== topicId || isTopicUnavailable)
+      return;
     if (recordedTopicIdRef.current === topic.id) return;
     recordedTopicIdRef.current = topic.id;
     recordTopicView(topic);
-  }, [topic, topicId, isTopicPreview, isTopicUnavailable, recordTopicView]);
+  }, [topic, topicId, isTopicPreview, isTopicUnavailable, isHistoryLoaded, recordTopicView]);
+
+  useEffect(() => {
+    if (isTopicPreview || !topic || topic.id !== topicId || isTopicUnavailable) return;
+    if (isHistoryLoaded) enrichHistoryMember(topic);
+    if (isReadLaterLoaded) enrichReadLaterMember(topic);
+  }, [
+    topic,
+    topicId,
+    isTopicPreview,
+    isTopicUnavailable,
+    isHistoryLoaded,
+    isReadLaterLoaded,
+    enrichHistoryMember,
+    enrichReadLaterMember,
+  ]);
 
   const syncHeaderBackdropVisibility = useCallback(() => {
     const shouldShow =
@@ -1190,9 +1209,12 @@ export function TopicDetailContent({
     await submitReplyNow(trimmed);
   };
 
-  const handleOpenMember = (username?: string) => {
+  const handleOpenMember = (username?: string, uid?: number) => {
     if (!username) return;
-    router.push({ pathname: '/member/[username]', params: { username } });
+    router.push({
+      pathname: '/member/[username]',
+      params: { username, ...(uid ? { uid: String(uid) } : {}) },
+    });
   };
 
   const headerComponent = topic ? (

@@ -32,7 +32,10 @@ export default function ConnectionsScreen() {
   const { refreshControl } = usePullToRefresh({ onRefresh: () => refetch() });
 
   const openMember = useCallback((member: MemberListItem) => {
-    router.push({ pathname: '/member/[username]', params: { username: member.username } });
+    router.push({
+      pathname: '/member/[username]',
+      params: { username: member.username, uid: String(member.uid) },
+    });
   }, []);
 
   const changeFollow = useCallback(

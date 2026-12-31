@@ -60,8 +60,11 @@ export default function BrowsingHistoryScreen() {
     router.push({ pathname: '/node/[name]', params: { name: nodeName } });
   }, []);
 
-  const handleOpenMember = useCallback((username: string) => {
-    router.push({ pathname: '/member/[username]', params: { username } });
+  const handleOpenMember = useCallback((username: string, uid?: number) => {
+    router.push({
+      pathname: '/member/[username]',
+      params: { username, ...(uid ? { uid: String(uid) } : {}) },
+    });
   }, []);
 
   const handleLongPressItem = useCallback(

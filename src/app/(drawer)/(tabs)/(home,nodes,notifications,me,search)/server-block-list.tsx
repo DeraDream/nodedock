@@ -311,7 +311,10 @@ function ServerBlockListContent() {
                         onPress={() =>
                           router.push({
                             pathname: '/member/[username]',
-                            params: { username: member.block_member_name },
+                            params: {
+                              username: member.block_member_name,
+                              uid: String(member.block_member_id),
+                            },
                           })
                         }
                       >
@@ -384,7 +387,10 @@ function ServerBlockListContent() {
                     onPress={() =>
                       router.push({
                         pathname: '/member/[username]',
-                        params: { username: member.block_member_name },
+                        params: {
+                          username: member.block_member_name,
+                          uid: String(member.block_member_id),
+                        },
                       })
                     }
                   >

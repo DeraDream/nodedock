@@ -66,6 +66,7 @@ export const STORAGE_KEYS = {
   MODERATION: 'ns2_moderation_v1',
   EULA_ACCEPTED: 'ns2_eula_accepted_v2',
   FIRST_LAUNCH_AT: 'ns2_first_launch_at',
+  RELEASE_NOTES_SEEN_VERSION: 'ns2_release_notes_seen_version_v1',
   STORE_REVIEW_PROMPTED: 'ns2_store_review_prompted_v1',
   PROFILE_COVER_COLOR: 'ns2_profile_cover_color_v1',
 } as const;

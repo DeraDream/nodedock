@@ -21,7 +21,7 @@ interface TopicCardProps {
   onPress: (topic: TopicSummary) => void;
   onLongPress?: (topic: TopicSummary) => void;
   onPressNode?: (nodeName: string) => void;
-  onPressMember?: (username: string) => void;
+  onPressMember?: (username: string, uid?: number) => void;
   showPreview?: boolean;
   timestampLabel?: string;
   selected?: boolean;
@@ -116,7 +116,7 @@ export function TopicCard({
             if (isDrawerGestureBlockingTap()) return;
             if (topic.member?.username && onPressMember) {
               void Haptics.selectionAsync();
-              onPressMember(topic.member.username);
+              onPressMember(topic.member.username, topic.member.id);
             }
           }}
           style={({ pressed }) => [

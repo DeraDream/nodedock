@@ -131,8 +131,11 @@ export default function ReadLaterScreen() {
           onPress={handleOpenTopic}
           onLongPress={handleLongPress}
           onPressNode={(name) => router.push({ pathname: '/node/[name]', params: { name } })}
-          onPressMember={(username) =>
-            router.push({ pathname: '/member/[username]', params: { username } })
+          onPressMember={(username, uid) =>
+            router.push({
+              pathname: '/member/[username]',
+              params: { username, ...(uid ? { uid: String(uid) } : {}) },
+            })
           }
           showPreview={false}
           dimWhenRead={false}

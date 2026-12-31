@@ -194,8 +194,11 @@ function MessageThread({ peerUid, name }: { peerUid: number; name?: string }) {
 
   const handleOpenPeer = useCallback(() => {
     if (!peerName) return;
-    router.push({ pathname: '/member/[username]', params: { username: peerName } });
-  }, [peerName]);
+    router.push({
+      pathname: '/member/[username]',
+      params: { username: peerName, ...(peerUid > 0 ? { uid: String(peerUid) } : {}) },
+    });
+  }, [peerName, peerUid]);
 
   const checkImageConfig = () => {
     if (isConfigured) return true;

@@ -32,6 +32,7 @@ import type {
 } from '@/api/types';
 import {
   invalidatePostPageCache,
+  rememberMemberUid,
   type CreateTopicParams,
   type MemberActionState,
   type SearchSortMode,
@@ -801,11 +802,15 @@ export function useDeleteNotification() {
   });
 }
 
-export function useMemberProfile(username?: string) {
+export function useMemberProfile(username?: string, uid?: number) {
   const { isHydrated } = useAuth();
+  if (uid) rememberMemberUid(username, uid);
   return useQuery({
-    queryKey: queryKeys.member(username ?? ''),
-    queryFn: () => members.get(username!, { includeProfileDetail: true }),
+    queryKey: uid ? [...queryKeys.member(username ?? ''), uid] : queryKeys.member(username ?? ''),
+    queryFn: () =>
+      uid
+        ? members.get(String(uid), { includeProfileDetail: true, identifierType: 'uid' })
+        : members.get(username!, { includeProfileDetail: true }),
     enabled: isHydrated && Boolean(username),
     staleTime: QUERY_STALE_TIME.MEMBER,
   });

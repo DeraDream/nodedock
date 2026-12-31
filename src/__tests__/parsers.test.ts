@@ -173,6 +173,23 @@ describe('帖子列表', () => {
 describe('帖子详情（temp-script 路径）', () => {
   const parsed = parseNodeSeekPostPageHtml(loadFixture('post-page-1.html'), 500001, 1);
 
+  it('后续页从 postData.op 和 comments.poster 保留楼主及回复者 UID', () => {
+    const postData = {
+      postId: 123,
+      title: '测试',
+      postPage: 5,
+      op: { uid: 61983, name: 'RakSmart机房' },
+      comments: [
+        { commentId: 1, floorIndex: 41, poster: { uid: 81165, name: 'icode官方' } },
+        { commentId: 2, floorIndex: 46, poster: { uid: 61983, name: 'RakSmart机房' } },
+      ],
+    };
+    const html = `<script id="temp-script">${JSON.stringify({ postData })}</script>`;
+    const result = parseNodeSeekPostPageHtml(html, 123, 5);
+    expect(result.detail.member).toMatchObject({ id: 61983, username: 'RakSmart机房' });
+    expect(result.repliesPage.items.map((reply) => reply.member.id)).toEqual([81165, 61983]);
+  });
+
   it('解析主楼元数据', () => {
     expect(parsed.detail).toMatchObject({
       id: 500001,

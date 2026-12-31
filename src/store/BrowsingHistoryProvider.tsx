@@ -4,6 +4,7 @@ import type { TopicSummary } from '@/api';
 import { useAuth } from '@/store/AuthProvider';
 import { getScopedPrefItem, setScopedPrefItem, STORAGE_KEYS } from '@/store/storage';
 import { restoreHistoryEntry } from '@/utils/historyView';
+import { fillSavedTopicMember } from '@/utils/savedTopicMember';
 
 export interface BrowsingHistoryItem extends TopicSummary {
   /** Unix timestamp in milliseconds when the user last viewed this topic. */
@@ -14,6 +15,7 @@ interface BrowsingHistoryContextValue {
   items: BrowsingHistoryItem[];
   isLoaded: boolean;
   recordTopicView: (topic: TopicSummary) => void;
+  enrichTopicMember: (topic: TopicSummary) => void;
   removeHistoryItem: (topicId: number) => void;
   restoreHistoryItem: (item: BrowsingHistoryItem) => void;
   clearHistory: () => Promise<void>;
@@ -21,7 +23,7 @@ interface BrowsingHistoryContextValue {
 
 type BrowsingHistoryActionsContextValue = Pick<
   BrowsingHistoryContextValue,
-  'recordTopicView' | 'removeHistoryItem' | 'clearHistory'
+  'recordTopicView' | 'enrichTopicMember' | 'removeHistoryItem' | 'clearHistory'
 >;
 
 const MAX_HISTORY_ITEMS = 200;
@@ -30,6 +32,7 @@ const BrowsingHistoryContext = createContext<BrowsingHistoryContextValue>({
   items: [],
   isLoaded: false,
   recordTopicView: () => {},
+  enrichTopicMember: () => {},
   removeHistoryItem: () => {},
   restoreHistoryItem: () => {},
   clearHistory: async () => {},
@@ -40,6 +43,7 @@ const ReadTopicIdsContext = createContext<ReadonlySet<number>>(new Set());
 
 const BrowsingHistoryActionsContext = createContext<BrowsingHistoryActionsContextValue>({
   recordTopicView: () => {},
+  enrichTopicMember: () => {},
   removeHistoryItem: () => {},
   clearHistory: async () => {},
 });
@@ -186,10 +190,24 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
       if (!topic || !topic.id || !topic.title?.trim()) return;
       const nextItem = toHistoryItem(topic, Date.now());
       setItems((prev) => {
-        const next = [nextItem, ...prev.filter((item) => item.id !== topic.id)].slice(
+        const existing = prev.find((item) => item.id === topic.id);
+        const merged = existing ? fillSavedTopicMember(nextItem, existing) : nextItem;
+        const next = [merged, ...prev.filter((item) => item.id !== topic.id)].slice(
           0,
           MAX_HISTORY_ITEMS,
         );
+        void setScopedPrefItem(STORAGE_KEYS.BROWSING_HISTORY, accountKey, JSON.stringify(next));
+        return next;
+      });
+    },
+    [accountKey],
+  );
+
+  const enrichTopicMember = useCallback(
+    (topic: TopicSummary) => {
+      setItems((prev) => {
+        const next = prev.map((item) => fillSavedTopicMember(item, topic));
+        if (next.every((item, index) => item === prev[index])) return prev;
         void setScopedPrefItem(STORAGE_KEYS.BROWSING_HISTORY, accountKey, JSON.stringify(next));
         return next;
       });
@@ -233,10 +251,11 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
   const actionsValue = useMemo<BrowsingHistoryActionsContextValue>(
     () => ({
       recordTopicView,
+      enrichTopicMember,
       removeHistoryItem,
       clearHistory,
     }),
-    [recordTopicView, removeHistoryItem, clearHistory],
+    [recordTopicView, enrichTopicMember, removeHistoryItem, clearHistory],
   );
 
   const value = useMemo<BrowsingHistoryContextValue>(
@@ -244,11 +263,20 @@ export function BrowsingHistoryProvider({ children }: { children: React.ReactNod
       items,
       isLoaded,
       recordTopicView,
+      enrichTopicMember,
       removeHistoryItem,
       restoreHistoryItem,
       clearHistory,
     }),
-    [items, isLoaded, recordTopicView, removeHistoryItem, restoreHistoryItem, clearHistory],
+    [
+      items,
+      isLoaded,
+      recordTopicView,
+      enrichTopicMember,
+      removeHistoryItem,
+      restoreHistoryItem,
+      clearHistory,
+    ],
   );
 
   return (

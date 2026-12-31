@@ -38,7 +38,7 @@ export interface TopicHeaderProps {
   onToggleReverseReplies: () => void;
   treePrefetchProgress?: ReplyTreePrefetchProgress | null;
   onTitleLayout?: (event: LayoutChangeEvent) => void;
-  onOpenMember: (username?: string) => void;
+  onOpenMember: (username?: string, uid?: number) => void;
   onOpenEditTopic: () => void;
   onSelectReplyMode: (nextMode: ReplyDisplayMode) => void;
 }
@@ -94,7 +94,7 @@ export function TopicHeader({
                   isPro: topic.member.isPro,
                 });
               } else {
-                onOpenMember(topic.member?.username);
+                onOpenMember(topic.member?.username, topic.member?.id);
               }
             }}
             style={({ pressed }) => [styles.authorPressable, pressed && { opacity: 0.65 }]}

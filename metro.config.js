@@ -1,5 +1,8 @@
 const { getDefaultConfig } = require('expo/metro-config');
 
+// Bundle the same release notes maintained in CHANGELOG.md for offline use.
+require('./scripts/generate-release-notes.cjs');
+
 const config = getDefaultConfig(__dirname);
 const originalGetTransformOptions = config.transformer?.getTransformOptions;
 
