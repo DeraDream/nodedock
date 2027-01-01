@@ -12,6 +12,7 @@ import {
   setClipboardLinkDetect,
   setImageWifiOnly,
   setListSwipeActions,
+  setShowFeedSortButton,
   setSilentChallengeVerify,
   useDevicePrefs,
   setExtendedLevels,
@@ -568,6 +569,7 @@ function DevicePrefSwitches({ colors }: { colors: AppColors }) {
     imageWifiOnly,
     clipboardLinkDetect,
     listSwipeActions,
+    showFeedSortButton,
     silentChallengeVerify,
     extendedLevels,
   } = useDevicePrefs();
@@ -622,6 +624,12 @@ function DevicePrefSwitches({ colors }: { colors: AppColors }) {
       title: '首页卡片左滑操作',
       value: listSwipeActions,
       onChange: setListSwipeActions,
+    },
+    {
+      key: 'feedSort',
+      title: '频道排序快捷按钮',
+      value: showFeedSortButton,
+      onChange: setShowFeedSortButton,
     },
     {
       key: 'silent',

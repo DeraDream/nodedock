@@ -238,11 +238,17 @@ export function FeedTabPanel({
     return subscribeHomeTabRetap(handleHomeListAction);
   }, [handleHomeListAction, isTabFocused]);
 
+  const handleSortChange = useCallback(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []);
+
   useHomeListActionController({
     enabled: isTabFocused,
     scrollY: currentTabScrollY,
     refreshing: refreshing || isLoading,
     onPress: handleHomeListAction,
+    nodeName: feedKey.startsWith('node:') ? feedKey.slice(5) : undefined,
+    onSortChange: handleSortChange,
   });
 
   const handleOpenTopic = useOpenTopic(onSelectTopic);

@@ -74,6 +74,7 @@ import {
   setClipboardLinkDetect,
   setImageWifiOnly,
   setListSwipeActions,
+  setShowFeedSortButton,
   setShowPinnedTopics,
   setExtendedLevels,
   setShowUserSignatures,
@@ -249,6 +250,7 @@ export function NativeSettingsScreen({
     imageWifiOnly,
     clipboardLinkDetect,
     listSwipeActions,
+    showFeedSortButton,
     showPinnedTopics,
     extendedLevels,
     showUserSignatures,
@@ -798,6 +800,21 @@ export function NativeSettingsScreen({
                   subtitle="关闭时左右滑动切换板块（长按帖子可弹出快捷菜单）；开启后接管首页横滑"
                   systemName="hand.draw.fill"
                   color="orange"
+                />
+              </Toggle>
+
+              <Toggle
+                isOn={showFeedSortButton}
+                onIsOnChange={(next) => {
+                  selectionHaptic();
+                  setShowFeedSortButton(next);
+                }}
+              >
+                <SettingsIconTitle
+                  title="频道排序快捷按钮"
+                  subtitle="在首页频道显示新帖 / 回复切换按钮"
+                  systemName="arrow.up.arrow.down"
+                  color="blue"
                 />
               </Toggle>
 

@@ -8,6 +8,8 @@ interface HomeListController {
   scrollY: SharedValue<number>;
   refreshing: boolean;
   onPress: () => void;
+  nodeName?: string;
+  onSortChange?: () => void;
 }
 
 type RegisterController = (controller: HomeListController) => () => void;
@@ -34,6 +36,8 @@ export function HomeListActionProvider({ children }: { children: React.ReactNode
             scrollY={active.scrollY}
             refreshing={active.refreshing}
             onPress={active.onPress}
+            nodeName={active.nodeName}
+            onSortChange={active.onSortChange}
           />
         ) : null}
       </View>
@@ -46,12 +50,14 @@ export function useHomeListActionController({
   scrollY,
   refreshing,
   onPress,
+  nodeName,
+  onSortChange,
 }: HomeListController & { enabled: boolean }) {
   const register = useContext(HomeListActionContext);
   useEffect(() => {
     if (!enabled || !register) return;
-    return register({ scrollY, refreshing, onPress });
-  }, [enabled, register, scrollY, refreshing, onPress]);
+    return register({ scrollY, refreshing, onPress, nodeName, onSortChange });
+  }, [enabled, register, scrollY, refreshing, onPress, nodeName, onSortChange]);
 }
 
 const styles = StyleSheet.create({ container: { flex: 1 } });

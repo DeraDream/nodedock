@@ -134,6 +134,7 @@ function ReplyItemBody({
   const lastAncestorLevel = (threadRow?.ancestorContinues.length ?? 0) - 1;
   const parentSpineX =
     lastAncestorLevel >= 0 ? THREAD_GEOMETRY.avatarCenterX(lastAncestorLevel) : 0;
+  const cappedLaneX = (lane: number) => avatarLeft - 8 - lane * 5;
 
   return (
     <View
@@ -168,15 +169,57 @@ function ReplyItemBody({
         ) : null,
       )}
 
-      {/* Curved Reddit elbow bending from parent spine into this avatar's left edge */}
+      {/* Lines for real parent/child links after visual indentation reaches its cap. */}
+      {threadRow?.cappedThroughLanes?.map((lane) => (
+        <View
+          key={`capped-${lane}`}
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: cappedLaneX(lane) - 0.75,
+            top: 0,
+            bottom: 0,
+            width: 1.5,
+            backgroundColor: spineColor,
+          }}
+        />
+      ))}
+      {threadRow?.cappedOutgoingLane !== undefined && !threadRow.isCollapsed ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: cappedLaneX(threadRow.cappedOutgoingLane) - 0.75,
+            bottom: 0,
+            width: ownSpineX - cappedLaneX(threadRow.cappedOutgoingLane) - 6,
+            height: toggleCenterFromBottom,
+            borderLeftWidth: 1.5,
+            borderTopWidth: 1.5,
+            borderTopLeftRadius: 6,
+            borderColor: spineColor,
+          }}
+        />
+      ) : null}
+
+      {/* Curved elbow from the actual parent's line to the avatar's left edge. */}
       {lastAncestorLevel >= 0 ? (
         <View
           pointerEvents="none"
           style={{
             position: 'absolute',
-            left: parentSpineX - 0.75,
+            left:
+              (threadRow?.cappedIncomingLane !== undefined
+                ? cappedLaneX(threadRow.cappedIncomingLane)
+                : parentSpineX) - 0.75,
             top: 0,
-            width: Math.max(THREAD_GEOMETRY.ELBOW_RADIUS, avatarLeft - parentSpineX - 1),
+            width: Math.max(
+              THREAD_GEOMETRY.ELBOW_RADIUS,
+              avatarLeft -
+                (threadRow?.cappedIncomingLane !== undefined
+                  ? cappedLaneX(threadRow.cappedIncomingLane)
+                  : parentSpineX) -
+                1,
+            ),
             height: avatarMidY + 0.75,
             borderLeftWidth: 1.5,
             borderBottomWidth: 1.5,
@@ -200,7 +243,9 @@ function ReplyItemBody({
               backgroundColor: spineColor,
             }}
           />
-          {threadRow.extendsOwnLine && !threadRow.isCollapsed ? (
+          {threadRow.extendsOwnLine &&
+          threadRow.cappedOutgoingLane === undefined &&
+          !threadRow.isCollapsed ? (
             <View
               pointerEvents="none"
               style={{

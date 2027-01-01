@@ -19,6 +19,7 @@ export interface DevicePrefs {
   silentChallengeVerify: boolean;
   imageCacheLimitMB: number;
   showPinnedTopics: boolean;
+  showFeedSortButton: boolean;
   extendedLevels: boolean;
   showUserSignatures: boolean;
   autoMinimizeTabBar: boolean;
@@ -34,6 +35,7 @@ const DEFAULT_PREFS: DevicePrefs = {
   silentChallengeVerify: true,
   imageCacheLimitMB: 0,
   showPinnedTopics: true,
+  showFeedSortButton: true,
   extendedLevels: false,
   showUserSignatures: true,
   autoMinimizeTabBar: true,
@@ -80,6 +82,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       telegram,
       signatures,
       extendedLevels,
+      showFeedSortButton,
     ] = await Promise.all([
       getPrefItem(STORAGE_KEYS.IMAGE_WIFI_ONLY),
       getPrefItem(STORAGE_KEYS.CLIPBOARD_LINK_DETECT),
@@ -91,6 +94,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       getPrefItem(STORAGE_KEYS.TELEGRAM_CLIENT),
       getPrefItem(STORAGE_KEYS.SHOW_USER_SIGNATURES),
       getPrefItem(STORAGE_KEYS.EXTENDED_LEVELS),
+      getPrefItem(STORAGE_KEYS.SHOW_FEED_SORT_BUTTON),
     ]);
     snapshot = {
       imageWifiOnly: wifiOnly === '1',
@@ -99,6 +103,7 @@ export function loadDevicePrefs(): Promise<DevicePrefs> {
       silentChallengeVerify: silent !== '0',
       imageCacheLimitMB: parseCacheLimit(cacheLimit),
       showPinnedTopics: showPinned !== '0',
+      showFeedSortButton: showFeedSortButton !== '0',
       extendedLevels: extendedLevels === '1',
       showUserSignatures: signatures !== '0',
       autoMinimizeTabBar: autoMinimize !== '0',
@@ -159,6 +164,10 @@ export function setExtendedLevels(enabled: boolean): void {
 
 export function setShowPinnedTopics(enabled: boolean): void {
   update({ showPinnedTopics: enabled }, STORAGE_KEYS.SHOW_PINNED_TOPICS, enabled ? '1' : '0');
+}
+
+export function setShowFeedSortButton(enabled: boolean): void {
+  update({ showFeedSortButton: enabled }, STORAGE_KEYS.SHOW_FEED_SORT_BUTTON, enabled ? '1' : '0');
 }
 
 export function setShowUserSignatures(enabled: boolean): void {

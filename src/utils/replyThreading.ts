@@ -63,6 +63,12 @@ export interface ReplyThreadRow {
    * `true` 表示该祖先在后续行仍有未结束的兄弟子树，脊线需贯穿整行高度。
    */
   ancestorContinues: boolean[];
+  /** 连到同一显示层级父楼的线路编号；封顶后仍保留真实父子关系。 */
+  cappedIncomingLane?: number;
+  /** 从当前折叠按钮出发的封顶线路。 */
+  cappedOutgoingLane?: number;
+  /** 贯穿当前行的封顶线路。 */
+  cappedThroughLanes?: number[];
   /** 当前回复下方紧跟可见子回复，需从当前头像底部向下延伸自身脊线 */
   extendsOwnLine: boolean;
   /** 是否拥有至少一条子回复（含已折叠状态） */
@@ -229,6 +235,24 @@ export function buildReplyThreadRows(
     }
   }
 
+  // At the indentation cap, route each parent's children back to that parent's
+  // toggle instead of treating all visually aligned replies as siblings.
+  const visibleOffset = new Map(order.map((item, offset) => [item.index, offset]));
+  const cappedRoutes: { start: number; end: number; lane: number; children: number[] }[] = [];
+  for (let offset = 0; offset < order.length; offset += 1) {
+    const item = order[offset];
+    if (item.depth !== maxDepth) continue;
+    const children = childrenIdx[item.index]
+      .map((idx) => visibleOffset.get(idx))
+      .filter((child): child is number => child !== undefined);
+    if (!children.length) continue;
+    const end = Math.max(...children);
+    const used = new Set(cappedRoutes.filter((route) => route.end > offset).map((r) => r.lane));
+    let lane = 0;
+    while (used.has(lane)) lane += 1;
+    cappedRoutes.push({ start: offset, end, lane, children });
+  }
+
   const rows: ReplyThreadRow[] = order.map((item, offset) => {
     const reply = replies[item.index];
     const floor = reply.floor ?? item.index + 1;
@@ -249,6 +273,11 @@ export function buildReplyThreadRows(
       parentFloor,
       unresolvedParentFloor: unresolvedParentFloors[item.index],
       ancestorContinues: continuesByOffset[offset],
+      cappedIncomingLane: cappedRoutes.find((route) => route.children.includes(offset))?.lane,
+      cappedOutgoingLane: cappedRoutes.find((route) => route.start === offset)?.lane,
+      cappedThroughLanes: cappedRoutes
+        .filter((route) => route.start < offset && offset < route.end)
+        .map((route) => route.lane),
       extendsOwnLine,
       hasChildren,
       descendantCount: descendants[item.index],
