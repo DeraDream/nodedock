@@ -411,10 +411,40 @@ describe('web topic reactions', () => {
 });
 
 describe('web.search.topics', () => {
+  it('频道与分页参数随搜索请求发送，全部频道不带 category', async () => {
+    mockRequestWeb.mockResolvedValue(loadFixture('post-list.html'));
+    await web.search.topics('jps', 1, 'sumup', undefined, 'info');
+    expect(mockRequestWeb.mock.calls[0][0]).toBe('/search?q=jps&category=info');
+    await web.search.topics('jps', 2, 'sumup', undefined, 'info');
+    expect(mockRequestWeb.mock.calls[1][0]).toBe('/search?q=jps&category=info&page=2');
+    await web.search.topics('jps');
+    expect(mockRequestWeb.mock.calls[2][0]).toBe('/search?q=jps');
+  });
   it('空关键词不发请求', async () => {
     const result = await web.search.topics('   ');
     expect(result.items).toEqual([]);
     expect(mockRequestWeb).not.toHaveBeenCalled();
+  });
+
+  it('官网提示搜索词太短时展示对应错误', async () => {
+    mockRequestWeb.mockResolvedValueOnce('<html><body>搜索词太短 😭</body></html>');
+    await expect(web.search.topics('a')).rejects.toMatchObject({
+      message: '搜索词太短',
+      status: 404,
+    });
+  });
+
+  it('官网返回空搜索结果时不视为错误', async () => {
+    mockRequestWeb.mockResolvedValueOnce(
+      '<html><body>未找到有效帖子，请更换搜索词后重试</body></html>',
+    );
+    await expect(web.search.topics('asdas')).resolves.toMatchObject({ items: [], hasMore: false });
+  });
+
+  it('其他 404 仍然原样报错', async () => {
+    const error = new NodeSeekApiError('请求失败 (404)', 404, 'API_ERROR');
+    mockRequestWeb.mockRejectedValueOnce(error);
+    await expect(web.search.topics('asdas')).rejects.toBe(error);
   });
 
   it('质询时不在 RSS 中搜索', async () => {

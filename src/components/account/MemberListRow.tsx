@@ -26,7 +26,7 @@ export function MemberListRow({
   const { extendedLevels } = useDevicePrefs();
   const rank = displayLevel(member.rank, member.coin, extendedLevels);
   const meta = [
-    rank !== undefined ? `Lv.${rank}${rank >= 7 ? ' 续算' : ''}` : null,
+    rank !== undefined ? `Lv.${rank}` : null,
     member.posts !== undefined ? `主题 ${member.posts}` : null,
     member.comments !== undefined ? `回复 ${member.comments}` : null,
     member.fans !== undefined ? `粉丝 ${member.fans}` : null,

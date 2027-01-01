@@ -583,6 +583,14 @@ function isReadableWebResponse(
   html: string,
 ): boolean {
   if (status >= 200 && status < 300) return true;
+  // 搜索词过短时官网返回 404，但响应正文包含可供搜索页展示的提示。
+  if (
+    method === 'GET' &&
+    status === 404 &&
+    /^(?:https?:\/\/[^/]+)?\/search(?:[?#]|$)/i.test(path) &&
+    html.includes('搜索词太短')
+  )
+    return true;
   return (
     method === 'GET' &&
     (status === 403 || status === 404) &&

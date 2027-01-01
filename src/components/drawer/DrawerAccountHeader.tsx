@@ -120,7 +120,6 @@ export function DrawerAccountHeader({
                   allowFontScaling={false}
                 >
                   Lv.{displayRank}
-                  {displayRank >= 7 ? ' 续算' : ''}
                 </Text>
               </View>
             ) : null}
@@ -223,7 +222,6 @@ export function DrawerAccountHeader({
               allowFontScaling={false}
             >
               Lv.{displayRank ?? 0}
-              {(displayRank ?? 0) >= 7 ? ' 续算' : ''}
             </Text>
             <Text
               style={[styles.statLabel, { color: colors.textSecondary }]}

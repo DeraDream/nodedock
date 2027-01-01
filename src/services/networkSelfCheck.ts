@@ -49,12 +49,20 @@ type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export async function checkTarget(
   target: SelfCheckTarget,
-  options: { fetchImpl?: FetchLike; timeoutMs?: number; now?: () => number } = {},
+  options: {
+    fetchImpl?: FetchLike;
+    timeoutMs?: number;
+    now?: () => number;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<SelfCheckResult> {
   const fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
   const timeoutMs = options.timeoutMs ?? SELF_CHECK_TIMEOUT_MS;
   const now = options.now ?? (() => Date.now());
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener('abort', abort);
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -96,6 +104,7 @@ export async function checkTarget(
     };
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener('abort', abort);
   }
 }
 

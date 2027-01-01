@@ -58,7 +58,6 @@ export function computeLevelProgress(
 }
 
 export function formatLevelProgress(progress: LevelProgress): string {
-  const suffix = progress.level >= 7 ? '（续算）' : '';
   if (progress.isMax) return `Lv${progress.level} 已满级`;
-  return `Lv${progress.level}${suffix} → Lv${progress.nextLevel}${progress.nextLevel! >= 7 ? '（续算）' : ''}，还差 ${progress.remaining} 🍗`;
+  return `Lv${progress.level} → Lv${progress.nextLevel}，还差 ${progress.remaining} 🍗`;
 }

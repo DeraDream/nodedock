@@ -126,7 +126,7 @@ export function DrawerAccountSheet({
                             foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                           ]}
                         >
-                          {`Lv.${displayRank ?? 0}${(displayRank ?? 0) >= 7 ? ' 续算' : ''} · 鸡腿 ${displayCoin ?? 0}`}
+                          {`Lv.${displayRank ?? 0} · 鸡腿 ${displayCoin ?? 0}`}
                         </Text>
                       </VStack>
                       <Spacer />

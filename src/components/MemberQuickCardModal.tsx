@@ -444,7 +444,7 @@ function MemberQuickCardSheet({
                       <Text
                         style={[styles.statValue, { color: level?.color ?? colors.textPrimary }]}
                       >
-                        {rank !== undefined ? `Lv.${rank}${rank >= 7 ? ' 续算' : ''}` : '—'}
+                        {rank !== undefined ? `Lv.${rank}` : '—'}
                       </Text>
                       <Text style={[styles.statLabel, { color: colors.textTertiary }]}>等级</Text>
                     </View>

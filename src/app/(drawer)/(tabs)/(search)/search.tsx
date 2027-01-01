@@ -59,6 +59,11 @@ import { getSearchTopicLinkTarget, type SearchTopicLinkTarget } from '@/utils/se
 import { getSplitLeftPaneWidth, LIST_SPLIT_PANE_WIDTH } from '@/utils/splitLayout';
 import { scheduleTabBarScrollSync } from '@/utils/tabBarScrollSync';
 import { useHasVisitedScreen } from '@/hooks/useHasVisitedScreen';
+import {
+  SEARCH_CATEGORIES,
+  parseSearchHistory,
+  type SearchHistoryItem,
+} from '@/utils/searchCategory';
 
 type SearchScope = 'sumup' | 'created' | 'nodes' | 'users';
 
@@ -98,7 +103,12 @@ export default function SearchScreen({
   const [inputText, setInputText] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [scope, setScope] = useState<SearchScope>('sumup');
-  const [history, setHistory] = useState<string[]>([]);
+  const [history, setHistory] = useState<SearchHistoryItem[]>([]);
+  const [draftCategory, setDraftCategory] = useState('');
+  const [submittedCategory, setSubmittedCategory] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [accessoryBottom, setAccessoryBottom] = useState(0);
+  const screenRef = useRef<React.ElementRef<typeof View>>(null);
   const [visibleNodeCount, setVisibleNodeCount] = useState(NODES_PAGE_SIZE);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [hotKind, setHotKind] = useState<HotListKind>('daily');
@@ -136,6 +146,12 @@ export default function SearchScreen({
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const showSub = Keyboard.addListener(showEvent, (event) => {
       setKeyboardHeight(event.endCoordinates?.height ?? 0);
+      const keyboardTop = event.endCoordinates.screenY;
+      screenRef.current?.measureInWindow((_x, y, _width, height) => {
+        setAccessoryBottom(
+          Math.max(0, y + height - keyboardTop) + (Platform.OS === 'ios' ? 56 : 0),
+        );
+      });
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardHeight(0);
@@ -160,7 +176,7 @@ export default function SearchScreen({
       try {
         const parsed = JSON.parse(raw) as unknown;
         if (Array.isArray(parsed)) {
-          setHistory(parsed.filter((item): item is string => typeof item === 'string'));
+          setHistory(parseSearchHistory(parsed, MAX_HISTORY));
         } else {
           setHistory([]);
         }
@@ -174,7 +190,7 @@ export default function SearchScreen({
   }, [accountKey, isHydrated]);
 
   const persistHistory = useCallback(
-    (next: string[]) => {
+    (next: SearchHistoryItem[]) => {
       setHistory(next);
       void setScopedPrefItem(STORAGE_KEYS.SEARCH_HISTORY, accountKey, JSON.stringify(next));
     },
@@ -182,13 +198,17 @@ export default function SearchScreen({
   );
 
   const recordSearch = useCallback(
-    (term: string) => {
+    (term: string, category: string) => {
       const trimmed = term.trim();
       if (!trimmed) return;
       setSubmittedQuery(trimmed);
+      setSubmittedCategory(category);
       setVisibleNodeCount(NODES_PAGE_SIZE);
       setHistory((prev) => {
-        const next = [trimmed, ...prev.filter((item) => item !== trimmed)].slice(0, MAX_HISTORY);
+        const next = [
+          { term: trimmed, category },
+          ...prev.filter((item) => item.term !== trimmed || item.category !== category),
+        ].slice(0, MAX_HISTORY);
         void setScopedPrefItem(STORAGE_KEYS.SEARCH_HISTORY, accountKey, JSON.stringify(next));
         return next;
       });
@@ -229,7 +249,11 @@ export default function SearchScreen({
     error: topicsError,
     refetch: refetchTopics,
     fetchNextPage: fetchMoreTopics,
-  } = useSearchTopics(scope === 'nodes' || scope === 'users' ? '' : activeQuery, sortMode);
+  } = useSearchTopics(
+    scope === 'nodes' || scope === 'users' ? '' : activeQuery,
+    sortMode,
+    submittedCategory,
+  );
 
   const {
     data: allNodesData,
@@ -318,11 +342,13 @@ export default function SearchScreen({
   }, []);
 
   const handleSelectChip = useCallback(
-    (term: string) => {
+    ({ term, category }: SearchHistoryItem) => {
       void Haptics.selectionAsync();
       setInputText(term);
+      setDraftCategory(category);
+      setScope('sumup');
       searchBarRef.current?.setText(term);
-      recordSearch(term);
+      recordSearch(term, category);
     },
     [recordSearch],
   );
@@ -331,6 +357,18 @@ export default function SearchScreen({
     setScope(key as SearchScope);
     setVisibleNodeCount(NODES_PAGE_SIZE);
   }, []);
+
+  const handleSearchAgain = useCallback(() => {
+    searchBarRef.current?.focus();
+  }, []);
+
+  const handleResultCategory = useCallback(
+    (category: string) => {
+      setDraftCategory(category);
+      recordSearch(activeQuery, category);
+    },
+    [activeQuery, recordSearch],
+  );
 
   const getRankColor = useCallback(
     (index: number) => {
@@ -342,7 +380,8 @@ export default function SearchScreen({
     [colors.accentWarm, colors.brand, colors.textTertiary, colors.warning],
   );
 
-  const bottomPadding = spacing.lg + keyboardHeight;
+  const bottomPadding =
+    spacing.lg + keyboardHeight + (keyboardHeight > 0 && searchFocused ? 52 : 0);
 
   const discoveryPullRefresh = usePullToRefresh({
     onRefresh: async () => {
@@ -410,10 +449,10 @@ export default function SearchScreen({
                 </Pressable>
               </View>
               <View style={styles.historyWrap}>
-                {history.map((term) => (
+                {history.map((item) => (
                   <Pressable
-                    key={term}
-                    onPress={() => handleSelectChip(term)}
+                    key={`${item.category}:${item.term}`}
+                    onPress={() => handleSelectChip(item)}
                     style={({ pressed }) => [
                       styles.chip,
                       {
@@ -426,8 +465,24 @@ export default function SearchScreen({
                       style={[styles.chipText, { color: colors.textPrimary }]}
                       numberOfLines={1}
                     >
-                      {term}
+                      {item.term}
                     </Text>
+                    {item.category ? (
+                      <Text
+                        style={{
+                          color: colors.brand,
+                          backgroundColor: colors.surface2,
+                          paddingHorizontal: 4,
+                          borderRadius: 4,
+                          fontSize: 11,
+                        }}
+                      >
+                        {
+                          SEARCH_CATEGORIES.find((category) => category.key === item.category)
+                            ?.label
+                        }
+                      </Text>
+                    ) : null}
                   </Pressable>
                 ))}
               </View>
@@ -741,6 +796,11 @@ export default function SearchScreen({
                 onSelect={handleSelectScope}
                 equalDistribution
               />
+              <FilterPills
+                options={SEARCH_CATEGORIES}
+                selectedKey={submittedCategory}
+                onSelect={handleResultCategory}
+              />
               {linkTarget ? (
                 <TopicLinkResultRow target={linkTarget} onPress={openLinkTarget} />
               ) : directTopicId > 0 ? (
@@ -788,6 +848,15 @@ export default function SearchScreen({
           ListEmptyComponent={
             isLoadingTopics || isRefetchingTopics ? (
               <TopicListSkeleton count={6} />
+            ) : topicsError instanceof Error && topicsError.message === '搜索词太短' ? (
+              <EmptyState
+                align="top"
+                icon="search-outline"
+                title="搜索词太短"
+                description="请更换搜索词后重试"
+                actionLabel="重新搜索"
+                onAction={handleSearchAgain}
+              />
             ) : topicsError ? (
               <EmptyState
                 align="top"
@@ -811,6 +880,8 @@ export default function SearchScreen({
                 icon="search-outline"
                 title="未找到相关主题"
                 description="试试更换关键词，或切换到「节点」查找"
+                actionLabel="重新搜索"
+                onAction={handleSearchAgain}
               />
             )
           }
@@ -858,7 +929,9 @@ export default function SearchScreen({
             searchBarRef.current?.setText(appliedDeepLinkQuery.trim());
           }
           searchBarInteracted.current = true;
+          setSearchFocused(true);
         }}
+        onBlur={() => setSearchFocused(false)}
         onChangeText={(event) => {
           const text = event.nativeEvent.text;
           setInputText(text);
@@ -877,7 +950,7 @@ export default function SearchScreen({
             return;
           }
           setInputText(text);
-          recordSearch(text);
+          recordSearch(text, scope === 'nodes' || scope === 'users' ? '' : draftCategory);
         }}
         onCancelButtonPress={() => {
           setInputText('');
@@ -886,15 +959,28 @@ export default function SearchScreen({
         }}
       />
 
-      {splitPane.isSplitMode ? (
-        <SplitLayout
-          leftWidth={getSplitLeftPaneWidth(splitPane.width, LIST_SPLIT_PANE_WIDTH)}
-          left={searchBody}
-          right={<SplitTopicPane selection={splitPane.selection} placeholder="search" />}
-        />
-      ) : (
-        searchBody
-      )}
+      <View ref={screenRef} style={{ flex: 1 }}>
+        {splitPane.isSplitMode ? (
+          <SplitLayout
+            leftWidth={getSplitLeftPaneWidth(splitPane.width, LIST_SPLIT_PANE_WIDTH)}
+            left={searchBody}
+            right={<SplitTopicPane selection={splitPane.selection} placeholder="search" />}
+          />
+        ) : (
+          searchBody
+        )}
+        {keyboardHeight > 0 && searchFocused && scope !== 'nodes' && scope !== 'users' ? (
+          <View
+            style={{ position: 'absolute', left: 0, right: 0, bottom: accessoryBottom, zIndex: 20 }}
+          >
+            <FilterPills
+              options={SEARCH_CATEGORIES}
+              selectedKey={draftCategory}
+              onSelect={setDraftCategory}
+            />
+          </View>
+        ) : null}
+      </View>
     </SafeScreen>
   );
 }
@@ -950,6 +1036,7 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: radius.pill,

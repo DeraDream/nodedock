@@ -335,8 +335,9 @@ export const search = {
     page = 1,
     sort: SearchSortMode = 'sumup',
     signal?: AbortSignal,
+    category = '',
   ): Promise<PaginatedResult<TopicSummary>> {
-    return web.search.topics(query, page, sort, signal);
+    return web.search.topics(query, page, sort, signal, category);
   },
 } as const;
 

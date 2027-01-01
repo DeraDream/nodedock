@@ -60,6 +60,6 @@ export const queryKeys = {
   stardustReceiptStatus: (accountKey: string, memberId: number, refId: number) =>
     [...queryKeys.all, 'stardustReceipt', accountKey, memberId, refId] as const,
   checkinStatus: () => [...queryKeys.all, 'my', 'checkinStatus'] as const,
-  searchTopics: (query: string, sort: 'sumup' | 'created') =>
-    [...queryKeys.all, 'search', query, sort] as const,
+  searchTopics: (query: string, sort: 'sumup' | 'created', category = '') =>
+    [...queryKeys.all, 'search', query, sort, category] as const,
 } as const;

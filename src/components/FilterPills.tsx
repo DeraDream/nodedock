@@ -236,6 +236,7 @@ export function FilterPills({
         <ScrollView
           ref={scrollRef}
           horizontal
+          keyboardShouldPersistTaps="always"
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >

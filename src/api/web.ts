@@ -1967,6 +1967,7 @@ export const web = {
       page = 1,
       _sort: SearchSortMode = 'sumup',
       signal?: AbortSignal,
+      category = '',
     ): Promise<PaginatedResult<TopicSummary>> {
       const trimmed = query.trim();
       if (!trimmed) {
@@ -1974,13 +1975,13 @@ export const web = {
       }
 
       const normalizedPage = Math.max(1, Math.floor(page));
-      const searchPath =
-        normalizedPage > 1
-          ? `/search?q=${encodeURIComponent(trimmed)}&page=${normalizedPage}`
-          : `/search?q=${encodeURIComponent(trimmed)}`;
+      const searchPath = `/search?q=${encodeURIComponent(trimmed)}${category ? `&category=${encodeURIComponent(category)}` : ''}${normalizedPage > 1 ? `&page=${normalizedPage}` : ''}`;
 
       try {
         const html = await requestWeb(searchPath, { refererPath: '/', signal });
+        if (html.includes('搜索词太短')) {
+          throw new NodeSeekApiError('搜索词太短', 404, 'API_ERROR');
+        }
         const parsed = parseNodeSeekPostListHtml(html, normalizedPage);
         rememberMembersFromTopics(parsed.items);
         return parsed;

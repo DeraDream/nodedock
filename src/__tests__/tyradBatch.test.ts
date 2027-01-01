@@ -75,11 +75,9 @@ describe('等级进度', () => {
     expect([3599, 3600, 4899, 4900, 6400, 8100].map((c) => levelFromCoin(c, true))).toEqual([
       5, 6, 6, 7, 8, 9,
     ]);
-    expect(computeLevelProgress(6, 4900, true)).toMatchObject({
-      level: 7,
-      nextLevel: 8,
-      fraction: 0,
-    });
+    const extended = computeLevelProgress(6, 4900, true);
+    expect(extended).toMatchObject({ level: 7, nextLevel: 8, fraction: 0 });
+    expect(formatLevelProgress(extended)).toBe('Lv7 → Lv8，还差 1500 🍗');
     expect(computeLevelProgress(undefined, 450)).toMatchObject({ level: 2, remaining: 450 });
   });
 });

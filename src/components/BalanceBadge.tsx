@@ -48,7 +48,6 @@ export function BalanceBadge({ balance, compact = false, style }: BalanceBadgePr
             allowFontScaling={false}
           >
             Lv.{rank}
-            {rank >= 7 ? ' 续算' : ''}
           </Text>
         </View>
       ) : null}

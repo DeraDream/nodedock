@@ -177,7 +177,6 @@ export function ProfileHeaderCard({
               <View style={[styles.levelPill, level?.badge]}>
                 <Text style={styles.levelPillText} allowFontScaling={false}>
                   Lv.{rank}
-                  {rank >= 7 ? ' 续算' : ''}
                 </Text>
               </View>
             ) : null}

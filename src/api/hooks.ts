@@ -960,12 +960,12 @@ export function useToggleFollowMember(username: string) {
   });
 }
 
-export function useSearchTopics(query: string, sort: SearchSortMode = 'sumup') {
+export function useSearchTopics(query: string, sort: SearchSortMode = 'sumup', category = '') {
   const trimmed = query.trim();
   return useInfiniteQuery({
-    queryKey: queryKeys.searchTopics(trimmed, sort),
+    queryKey: queryKeys.searchTopics(trimmed, sort, category),
     queryFn: ({ pageParam, signal }) =>
-      withReadRequestTimeout((s) => search.topics(trimmed, pageParam, sort, s), signal),
+      withReadRequestTimeout((s) => search.topics(trimmed, pageParam, sort, s, category), signal),
     networkMode: 'always',
     retry: false,
     refetchOnReconnect: true,

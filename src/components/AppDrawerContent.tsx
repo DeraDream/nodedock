@@ -16,6 +16,7 @@ import { DrawerAccountSheet, DrawerAppearanceSheet } from '@/components/drawer/D
 import { QingboMenuRow } from '@/components/drawer/QingboMenuRow';
 import { styles } from '@/components/drawer/styles';
 import { openNativeSeekMailModal, useSeekMailEntry } from '@/hooks/useSeekMailEntry';
+import { useSiteLatency } from '@/hooks/useSiteLatency';
 import { markDailyCheckinCompleted } from '@/services/autoCheckin';
 import { useAuth } from '@/store/AuthProvider';
 import { useDevicePrefs } from '@/store/devicePrefs';
@@ -34,6 +35,7 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
   const { isAuthenticated, hasWebSession, webSessionExpired, webSession, accountKey, logout } =
     useAuth();
   const isDrawerOpen = getDrawerStatusFromState(props.state, 'closed') === 'open';
+  const latency = useSiteLatency(isDrawerOpen);
   const { data: rawMember } = useCurrentMember({ enabled: isDrawerOpen });
   const member = matchMemberForUsername(rawMember, webSession?.username);
   const { data: myBalance } = useMyBalance();
@@ -352,6 +354,8 @@ export function AppDrawerContent(props: DrawerContentComponentProps) {
         viewMode={viewMode}
         onSelectViewMode={setViewMode}
         onOpenAppearanceSheet={() => setShowAppearanceSheet(true)}
+        latency={latency}
+        onOpenNetworkCheck={() => closeAndRun(() => router.push('/feedback'))}
       />
 
       <DrawerAccountSheet

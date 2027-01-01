@@ -90,7 +90,6 @@ export function UserMetaBadges({
                 numberOfLines={1}
               >
                 Lv.{rank}
-                {rank >= 7 ? ' 续算' : ''}
               </Text>
             </View>
           ) : null}

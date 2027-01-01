@@ -5,6 +5,7 @@ import {
   SELF_CHECK_TARGETS,
 } from '@/services/networkSelfCheck';
 import { getRecentDiagnosticLogs } from '@/utils/logger';
+import { siteLatencyRetryDelay } from '@/hooks/useSiteLatency';
 
 import { loadFixture } from './helpers/loadFixture';
 
@@ -80,6 +81,26 @@ describe('网络自检', () => {
         }),
     });
     expect(result.verdict).toBe('timeout');
+  });
+
+  it('支持在后台或离线时取消检测', async () => {
+    const controller = new AbortController();
+    const pending = checkTarget(site, {
+      signal: controller.signal,
+      fetchImpl: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    });
+    controller.abort();
+    expect(await pending).toMatchObject({ verdict: 'network_error' });
+  });
+
+  it('自动检测正常每 10 秒，异常退避', () => {
+    expect(siteLatencyRetryDelay({ ...site, verdict: 'ok' })).toBe(10_000);
+    expect(siteLatencyRetryDelay({ ...site, verdict: 'timeout' })).toBe(20_000);
+    expect(siteLatencyRetryDelay({ ...site, verdict: 'challenge' })).toBe(60_000);
+    expect(siteLatencyRetryDelay({ ...site, verdict: 'http_error', status: 429 })).toBe(120_000);
   });
 
   it('格式化结果', () => {
