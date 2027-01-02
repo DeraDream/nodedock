@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { SymbolView } from 'expo-symbols';
 import { useIsFocused } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   runOnJS,
   useAnimatedReaction,
@@ -16,7 +16,12 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDevicePrefs } from '@/store/devicePrefs';
-import { setNodeSortMode, supportsNodeSortToggle, useNodeSortMode } from '@/store/nodeSortPrefs';
+import {
+  setNodeSortMode,
+  supportsNodeSortToggle,
+  useNodeSortMode,
+  type NodeSortMode,
+} from '@/store/nodeSortPrefs';
 import { toastInfo } from '@/utils/toast';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { spacing } from '@/theme/tokens';
@@ -38,7 +43,7 @@ interface HomeListActionButtonProps {
   refreshing: boolean;
   onPress: () => void;
   nodeName?: string;
-  onSortChange?: () => void;
+  onSortChange?: (mode: NodeSortMode) => void;
 }
 
 /** A stationary companion to NativeTabs' bottom-right search button. */
@@ -139,6 +144,14 @@ export function HomeListActionButton({
     />
   );
 
+  const sortIcon = (
+    <Ionicons
+      name={sortMode === 'postTime' ? 'sparkles-outline' : 'chatbubble-ellipses-outline'}
+      size={iconSize}
+      color={iconColor}
+    />
+  );
+
   return (
     <>
       {showFeedSortButton && nodeName && supportsNodeSortToggle(nodeName) ? (
@@ -148,8 +161,8 @@ export function HomeListActionButton({
           onPress={() => {
             const next = sortMode === 'postTime' ? 'replyTime' : 'postTime';
             void Haptics.selectionAsync();
+            onSortChange?.(next);
             setNodeSortMode(nodeName, next);
-            onSortChange?.();
             toastInfo(`已切换为${next === 'postTime' ? '新帖子' : '新回复'}排序`);
           }}
           style={({ pressed }) => [
@@ -170,9 +183,7 @@ export function HomeListActionButton({
                 colorScheme={colors.isDark ? 'dark' : 'light'}
                 style={[styles.circle, styles.searchCircle]}
               >
-                <Text style={[styles.sortText, { color: iconColor }]}>
-                  {sortMode === 'postTime' ? '新帖' : '回复'}
-                </Text>
+                {sortIcon}
               </GlassView>
             ) : (
               <View
@@ -185,9 +196,7 @@ export function HomeListActionButton({
                   },
                 ]}
               >
-                <Text style={[styles.sortText, { color: iconColor }]}>
-                  {sortMode === 'postTime' ? '新帖' : '回复'}
-                </Text>
+                {sortIcon}
               </View>
             )}
           </Animated.View>
@@ -241,7 +250,6 @@ export function HomeListActionButton({
 }
 
 const styles = StyleSheet.create({
-  sortText: { fontSize: 14, fontWeight: '600' },
   position: {
     position: 'absolute',
     zIndex: 10,

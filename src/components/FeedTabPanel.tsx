@@ -23,6 +23,8 @@ import { useFillEmptyFilteredList } from '@/hooks/useFillEmptyFilteredList';
 import { useOpenTopic } from '@/hooks/useOpenTopic';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { useDevicePrefs } from '@/store/devicePrefs';
+import { useAuth } from '@/store/AuthProvider';
+import type { NodeSortMode } from '@/store/nodeSortPrefs';
 import { useModeration } from '@/store/ModerationProvider';
 import { filterTopicList } from '@/utils/topicListFilter';
 import { isChallengeRequiredError, openChallengeVerificationPage } from '@/utils/challengeRecovery';
@@ -55,6 +57,7 @@ export function FeedTabPanel({
   const { showPinnedTopics, autoMinimizeTabBar } = useDevicePrefs();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
   const isTabFocused = useIsTabFocused(feedKey);
   const isScreenFocused = useIsFocused();
   const currentTabScrollY = useCurrentTabScrollY();
@@ -238,9 +241,19 @@ export function FeedTabPanel({
     return subscribeHomeTabRetap(handleHomeListAction);
   }, [handleHomeListAction, isTabFocused]);
 
-  const handleSortChange = useCallback(() => {
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, []);
+  const handleSortChange = useCallback(
+    (next: NodeSortMode) => {
+      // Mark the target cache stale before switching observers: cached items stay visible
+      // while the new ordering is refreshed in the background.
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.feed(feedKey, isAuthenticated, next),
+        exact: true,
+        refetchType: 'none',
+      });
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    },
+    [feedKey, isAuthenticated, queryClient],
+  );
 
   useHomeListActionController({
     enabled: isTabFocused,

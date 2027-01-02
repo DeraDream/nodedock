@@ -11,6 +11,8 @@ const EMPTY_PREFS: NodeSortPrefsMap = {};
 let snapshot: NodeSortPrefsMap = EMPTY_PREFS;
 let loaded = false;
 let loadPromise: Promise<NodeSortPrefsMap> | null = null;
+let pendingChanges: ((prefs: NodeSortPrefsMap) => NodeSortPrefsMap)[] = [];
+let writePromise: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -53,10 +55,7 @@ export function parseNodeSortPrefs(raw: string | null): NodeSortPrefsMap {
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  if (!loaded) {
-    loaded = true;
-    void loadNodeSortPrefs();
-  }
+  if (!loaded) void loadNodeSortPrefs();
   return () => {
     listeners.delete(listener);
   };
@@ -66,8 +65,11 @@ export function loadNodeSortPrefs(): Promise<NodeSortPrefsMap> {
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
     const raw = await getPrefItem(STORAGE_KEYS.NODE_SORT_PREFS);
-    snapshot = parseNodeSortPrefs(raw);
+    snapshot = pendingChanges.reduce((prefs, change) => change(prefs), parseNodeSortPrefs(raw));
+    const changed = pendingChanges.length > 0;
+    pendingChanges = [];
     loaded = true;
+    if (changed) queueWrite(snapshot);
     emit();
     return snapshot;
   })();
@@ -94,7 +96,14 @@ export function getFeedSortMode(feedKey: string, prefs: NodeSortPrefsMap = snaps
   return getNodeSortMode(nodeName, prefs);
 }
 
-function persist(next: NodeSortPrefsMap) {
+function queueWrite(prefs: NodeSortPrefsMap) {
+  const value = JSON.stringify(prefs);
+  writePromise = writePromise
+    .catch(() => {})
+    .then(() => setPrefItem(STORAGE_KEYS.NODE_SORT_PREFS, value));
+}
+
+function cleanPrefs(next: NodeSortPrefsMap): NodeSortPrefsMap {
   const clean: NodeSortPrefsMap = {};
   for (const [k, v] of Object.entries(next)) {
     const slug = normalizeNodeSlugForSort(k);
@@ -102,27 +111,37 @@ function persist(next: NodeSortPrefsMap) {
       clean[slug] = 'postTime';
     }
   }
-  snapshot = Object.keys(clean).length > 0 ? clean : EMPTY_PREFS;
+  return Object.keys(clean).length > 0 ? clean : EMPTY_PREFS;
+}
+
+function applyChange(change: (prefs: NodeSortPrefsMap) => NodeSortPrefsMap) {
+  if (!loaded) {
+    pendingChanges.push(change);
+    void loadNodeSortPrefs();
+  }
+  snapshot = change(snapshot);
   emit();
-  void setPrefItem(STORAGE_KEYS.NODE_SORT_PREFS, JSON.stringify(snapshot));
+  if (loaded) queueWrite(snapshot);
 }
 
 export function setNodeSortMode(nodeName: string, mode: NodeSortMode): void {
   const slug = normalizeNodeSlugForSort(nodeName);
   if (!slug || !supportsNodeSortToggle(slug)) return;
-  const current = getNodeSortMode(slug);
-  if (current === mode) return;
-  const next = { ...snapshot };
-  if (mode === 'postTime') {
-    next[slug] = 'postTime';
-  } else {
-    delete next[slug];
-  }
-  persist(next);
+  if (loaded && getNodeSortMode(slug) === mode) return;
+  applyChange((prefs) => {
+    const next = { ...prefs };
+    if (mode === 'postTime') {
+      next[slug] = 'postTime';
+    } else {
+      delete next[slug];
+    }
+    return cleanPrefs(next);
+  });
 }
 
 export function setNodeSortPrefsBatch(nextMap: NodeSortPrefsMap): void {
-  persist(nextMap);
+  const clean = cleanPrefs(nextMap);
+  applyChange(() => clean);
 }
 
 export function useNodeSortPrefs(): NodeSortPrefsMap {

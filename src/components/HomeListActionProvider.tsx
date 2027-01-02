@@ -3,13 +3,14 @@ import { StyleSheet, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
 import { HomeListActionButton } from '@/components/HomeListActionButton';
+import type { NodeSortMode } from '@/store/nodeSortPrefs';
 
 interface HomeListController {
   scrollY: SharedValue<number>;
   refreshing: boolean;
   onPress: () => void;
   nodeName?: string;
-  onSortChange?: () => void;
+  onSortChange?: (mode: NodeSortMode) => void;
 }
 
 type RegisterController = (controller: HomeListController) => () => void;
